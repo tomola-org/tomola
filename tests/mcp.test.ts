@@ -185,7 +185,7 @@ async function register(metadata: object = {}) {
   for (const field of Object.keys(logoutMetadata)) expect(result).not.toHaveProperty(field);
   return result.client_id as string;
 }
-async function authorizeCode(clientId: string, scope: string) {
+async function authorizeCode(clientId: string, scope: string, consentScope = "read draft offline_access") {
   const verifier = "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij";
   const params = new URLSearchParams({ client_id: clientId, redirect_uri: `${base}/callback`, response_type: "code", scope, code_challenge_method: "S256", code_challenge: createHash("sha256").update(verifier).digest("base64url"), state: "fixture-state", resource: `${base}/mcp` });
   const response = await fetch(`${base}/api/auth/oauth2/authorize?${params}`, { headers: { cookie }, redirect: "manual" });
@@ -195,19 +195,19 @@ async function authorizeCode(clientId: string, scope: string) {
   const query = consentUrl.searchParams.toString();
   const request = await loadConsentRequest(db, auth, query);
   expect(request.clientId).toBe(clientId);
-  expect(request.scopes).toEqual(["read", "draft", "offline_access"]);
+  expect(request.scopes).toEqual(consentScope.split(" "));
   expect(request.redirectOrigin).toBe(new URL(base).origin);
   expect(request.registration).toBe(clientId.startsWith("https:") ? "cimd" : "dcr");
   const consentHeaders = new Headers({ cookie, origin: base });
-  const consent = await auth.api.oauth2Consent({ request: new Request(`${base}/mcp/consent`, { method: "POST", headers: consentHeaders }), body: { accept: true, scope: "read draft offline_access", oauth_query: query }, headers: consentHeaders });
+  const consent = await auth.api.oauth2Consent({ request: new Request(`${base}/mcp/consent`, { method: "POST", headers: consentHeaders }), body: { accept: true, scope: consentScope, oauth_query: query }, headers: consentHeaders });
   const callback = new URL((await authorizationRedirect(consent))!, base);
   expect(callback.pathname).toBe("/callback");
   expect(callback.searchParams.get("iss")).toBe(`${base}/api/auth`);
   expect(callback.searchParams.get("state")).toBe("fixture-state");
   return { code: callback.searchParams.get("code")!, code_verifier: verifier, redirect_uri: `${base}/callback`, resource: `${base}/mcp` };
 }
-async function authorize(clientId: string, credentials: Record<string, string> = {}, scope = "read draft offline_access") {
-  const code = await authorizeCode(clientId, scope);
+async function authorize(clientId: string, credentials: Record<string, string> = {}, scope = "read draft offline_access", consentScope?: string) {
+  const code = await authorizeCode(clientId, scope, consentScope);
   const token = await formPost("/api/auth/oauth2/token", { grant_type: "authorization_code", ...(credentials.client_assertion ? {} : { client_id: clientId }), ...code, ...credentials });
   expect(token.status, await token.clone().text()).toBe(200);
   return await token.json() as { access_token: string; refresh_token: string; scope: string };
@@ -1575,11 +1575,11 @@ describe("connecting an AI tool", () => {
     expect((await refused.json()).error).toBe("invalid_redirect_uri");
   });
 
-  it("advertises media in resource metadata for village icon proposals without requesting it for initial discovery", async () => {
+  it("advertises media independently of villages and preserves the default discovery challenge", async () => {
     const { loader } = await import("~/routes/mcp-metadata");
     const resource = async () => (await loader({ request: new Request(`${base}/.well-known/oauth-protected-resource/mcp`) } as never)).json();
     vi.stubEnv("VILLAGES", "");
-    expect((await resource()).scopes_supported).toEqual(["read", "draft"]);
+    expect((await resource()).scopes_supported).toEqual(["read", "draft", "media"]);
     vi.stubEnv("VILLAGES", "1");
     try { expect((await resource()).scopes_supported).toEqual(["read", "draft", "media"]); }
     finally { vi.stubEnv("VILLAGES", ""); }
@@ -1590,6 +1590,9 @@ describe("connecting an AI tool", () => {
     expect(challenge.headers.get("www-authenticate")).toContain('scope="read draft"');
     expect(challenge.headers.get("www-authenticate")).not.toContain("media");
     expect(challenge.headers.get("www-authenticate")).not.toContain("offline_access");
+    const anonymous = await fetch(`${base}/mcp`, { method: "POST" });
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.headers.get("www-authenticate")).not.toContain('scope=');
   });
 
   it("lets an existing client without media registration reach consent again using the MCP challenge scopes", async () => {
@@ -1597,8 +1600,7 @@ describe("connecting an AI tool", () => {
     const clientId = await register({ scope: "read draft offline_access" });
     // Current dynamic registration saves the server's whole scope set. Recreate
     // the stored scope set of a client registered before image uploads existed.
-    await db.update(oauthClient).set({ scopes: ["read", "draft", "offline_access"] }).where(eq(oauthClient.clientId, clientId));
-    await authorize(clientId);
+    await db.update(oauthClient).set({ scopes: ["read", "draft"] }).where(eq(oauthClient.clientId, clientId));
     const challenge = await modern("server/discover", "not-a-token");
     expect(challenge.status).toBe(401);
     const scope = /\bscope="([^"]+)"/.exec(challenge.headers.get("www-authenticate")!)![1];
@@ -1606,7 +1608,10 @@ describe("connecting an AI tool", () => {
     expect(response.status).toBe(302);
     const consentUrl = new URL(response.headers.get("location")!, base);
     expect(consentUrl.pathname).toBe("/mcp/consent");
-    expect(await consentLoader({ request: new Request(consentUrl, { headers: { cookie } }) } as never)).toMatchObject({ clientId, scopes: ["read", "draft", "offline_access"] });
+    expect(await consentLoader({ request: new Request(consentUrl, { headers: { cookie } }) } as never)).toMatchObject({ clientId, scopes: ["read", "draft"] });
+    const renewed = await authorize(clientId, {}, scope, scope);
+    expect(renewed.scope).toBe("read draft");
+    expect((await memberCall(renewed.access_token, "tomola_draft_list")).status).toBe(200);
     const unsupported = await startAuthorize(clientId, { scope: `${scope} media`, prompt: "consent" });
     expect(unsupported.status).toBe(400);
     expect(await unsupported.json()).toMatchObject({ error: "invalid_scope" });

@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { aiQuestionReports, appeals, chatAccessLog, chatMessages, chatNushiRequests, chatNushiReservations, chatReportSnapshots, chatTranslationReports, draftTranslationRetryUses, entries, entryEditProposals, invitationNoteTranslations, invitations, jobs, llmUsage, media, moderationActions, notifications, nushiAnswers, nushiReports, nushiRequests, nushiReservations, pushDeliveries, pushSubscriptions, oauthClient, oauthRefreshToken, rateLimits, reports, session, signingChallenges, suspendedEmailHashes, user, verification, villageProposals, villageReportSnapshots, villages, oauthAccessToken, oauthClientAssertion } from "~/lib/db/schema";
+import { aiQuestionReports, appeals, chatAccessLog, chatMessages, chatNushiRequests, chatNushiReservations, chatReportSnapshots, chatTranslationReports, draftTranslationRetryUses, entries, entryEditProposals, invitationNoteTranslations, invitations, jobs, llmUsage, media, mediaUploadTickets, moderationActions, notifications, nushiAnswers, nushiReports, nushiRequests, nushiReservations, pushDeliveries, pushSubscriptions, oauthClient, oauthRefreshToken, rateLimits, reports, session, signingChallenges, suspendedEmailHashes, user, verification, villageProposals, villageReportSnapshots, villages, oauthAccessToken, oauthClientAssertion } from "~/lib/db/schema";
 import { runMaintenanceCleanup } from "~/lib/jobs/maintenance-jobs.server";
 import { addMember, createTestDb } from "./helpers/db";
 import { auditRetentionTransactions, expectBoundedTransactions } from "./helpers/retention";
@@ -85,6 +85,11 @@ it("drains every maintenance category's 350-row backlog within one invocation", 
   await db.insert(oauthRefreshToken).values(each(i => ({ ...expiredOAuth(i), ...(i % 2 === 0 ? { rotatedAt: OLD, rotationReplayExpiresAt: OLD } : {}) })));
   await db.insert(oauthAccessToken).values(each(i => ({ ...expiredOAuth(i), refreshId: `expired-${i}` })));
   await db.insert(oauthClientAssertion).values(each(i => ({ id: `expired-${i}`, expiresAt: OLD })));
+  await addMember(db, "upload-ticket-backlog", "upload_ticket_backlog");
+  await db.insert(mediaUploadTickets).values(each(i => ({ tokenHash: `ticket-digest-${i}`, authKind: "oauth" as const,
+    userId: "upload-ticket-backlog", consentId: "ticket-consent", clientId: "ticket-client", accessTokenDigest: "access-digest",
+    expiresAt: OLD, createdAt: new Date(OLD.getTime() - 300_000), ...(i % 2 === 0 ? { consumedAt: new Date(OLD.getTime() - 60_000) } : {}),
+  })));
   await db.insert(suspendedEmailHashes).values(each(i => ({ hash: `expired-hash-${i}`, expiresAt: OLD })));
   const imageId = (i: number) => i.toString(16).padStart(64, "0");
   await db.insert(media).values(each(i => ({ id: imageId(i), avatar: true, bytes: Buffer.from("image"), mime: "image/webp", width: 256, height: 256, byteSize: 5, uploadedBy: "a", uploadedAt: OLD })));
@@ -94,7 +99,7 @@ it("drains every maintenance category's 350-row backlog within one invocation", 
   await db.insert(media).values(each(i => ({ id: villageImageId(i), avatar: true, villageId: village.id, bytes: Buffer.from("image"), mime: "image/webp", width: 256, height: 256, byteSize: 5, uploadedBy: "a", uploadedAt: OLD })));
   for (const [i, report] of villageReports.entries()) await db.update(reports).set({ iconMediaId: villageImageId(i) }).where(eq(reports.id, report.id));
   await db.insert(moderationActions).values(each(i => ({ action: "clear_village_icon", targetVillageId: village.id, iconMediaIdBefore: villageImageId(i), actorId: "a", reason: "other", createdAt: OLD })));
-  const tables = [nushiReports, nushiReservations, chatNushiReservations, aiQuestionReports, suspendedEmailHashes, rateLimits, verification, session, chatAccessLog, notifications, pushDeliveries, pushSubscriptions, llmUsage, signingChallenges, jobs, draftTranslationRetryUses, villageReportSnapshots, chatReportSnapshots, chatTranslationReports, invitations, invitationNoteTranslations, oauthClient, oauthRefreshToken, moderationActions, reports, media, entryEditProposals, villageProposals, oauthAccessToken, oauthClientAssertion];
+  const tables = [nushiReports, nushiReservations, chatNushiReservations, aiQuestionReports, suspendedEmailHashes, rateLimits, verification, session, chatAccessLog, notifications, pushDeliveries, pushSubscriptions, llmUsage, signingChallenges, jobs, draftTranslationRetryUses, villageReportSnapshots, chatReportSnapshots, chatTranslationReports, invitations, invitationNoteTranslations, oauthClient, oauthRefreshToken, moderationActions, reports, media, entryEditProposals, villageProposals, oauthAccessToken, oauthClientAssertion, mediaUploadTickets];
   await auditRetentionTransactions(db, tables);
 
   const results = await runMaintenanceCleanup(db, NOW);

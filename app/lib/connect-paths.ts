@@ -6,4 +6,7 @@ export const CONNECTIONS_SETTINGS_PATH = "/settings/connections";
 // Consent and authorization-server scopes include refresh permission. Protected resources advertise only the scopes needed to use their tools.
 export const MCP_SCOPES = ["read", "draft", "media", "offline_access"] as const;
 
-export const MCP_RESOURCE_SCOPES = ["read", "draft"] as const;
+// Protected resource metadata advertises the scopes supported by its tools.
+export const MCP_RESOURCE_SCOPES = ["read", "draft", "media"] as const;
+// An invalid access token challenges for the scopes older client registrations support.
+export const MCP_DEFAULT_CHALLENGE_SCOPES = ["read", "draft"] as const;

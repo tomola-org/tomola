@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
-import { chatAccessLog, invitationNoteTranslations, invitations, jobs, llmUsage, notifications, oauthAccessToken, oauthClient, oauthClientAssertion, oauthRefreshToken, pushSubscriptions, rateLimits, reports, retentionHold, session, signingChallenges, verification, villages } from "~/lib/db/schema";
+import { chatAccessLog, invitationNoteTranslations, invitations, jobs, llmUsage, mediaUploadTickets, notifications, oauthAccessToken, oauthClient, oauthClientAssertion, oauthRefreshToken, pushSubscriptions, rateLimits, reports, retentionHold, session, signingChallenges, verification, villages } from "~/lib/db/schema";
 import { createMaintenanceHandlers, ensureCleanupScheduled, runMaintenanceCleanup } from "~/lib/jobs/maintenance-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
 import { runRetentionCleanup } from "~/lib/retention.server";
@@ -41,6 +41,27 @@ it("drains expired OAuth rows after grace while preserving live token references
     .toEqual(["current", "grace", "linked", "replay", "unrotated-current", "unrotated-grace", "unrotated-linked"]);
   expect((await db.select({ id: oauthAccessToken.id }).from(oauthAccessToken)).map(row => row.id).sort()).toEqual(["current", "grace", "retained"]);
   expect((await db.select({ id: oauthClientAssertion.id }).from(oauthClientAssertion)).map(row => row.id).sort()).toEqual(["current", "grace"]);
+});
+
+it("drains upload tickets after 24 hours of expiry and respects retention holds", async () => {
+  const db = await createTestDb();
+  const userId = "upload-ticket-retention";
+  await addMember(db, userId, "upload_ticket_retention");
+  const cutoff = ago(1).getTime();
+  const old = new Date(cutoff - 1);
+  await db.insert(mediaUploadTickets).values([
+    { tokenHash: "old-used", expiresAt: old, consumedAt: new Date(cutoff - 2) },
+    { tokenHash: "old-unused", expiresAt: old },
+    { tokenHash: "boundary", expiresAt: new Date(cutoff) },
+    { tokenHash: "newer", expiresAt: new Date(cutoff + 1) },
+  ].map(row => ({ ...row, userId, authKind: "oauth" as const, consentId: "consent", clientId: "client",
+    accessTokenDigest: "digest", createdAt: new Date(row.expiresAt.getTime() - 300_000) })));
+  await db.update(retentionHold).set({ active: true });
+  expect((await runRetentionCleanup(db, NOW)).media_upload_tickets).toMatchObject({ removed: 0, stop: "hold" });
+  expect(await db.select().from(mediaUploadTickets)).toHaveLength(4);
+  await db.update(retentionHold).set({ active: false });
+  expect((await runRetentionCleanup(db, NOW)).media_upload_tickets).toMatchObject({ removed: 2, stop: "complete" });
+  expect((await db.select().from(mediaUploadTickets)).map(row => row.tokenHash).sort()).toEqual(["boundary", "newer"]);
 });
 
 it("uses the supplied clock for notification, session, login, rate-limit and LLM expiry boundaries", async () => {

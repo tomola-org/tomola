@@ -30,5 +30,6 @@ export const PROD_MEMBERS: readonly SeedMember[] = [
   { email: "editor_default_prod@example.com", handle: "editor_default_prod", homeArea: "en", uiLocale: "en" },
   { email: "media_prod@example.com", handle: "media_prod", homeArea: "en", uiLocale: "en" },
   { email: "upload_client_prod@example.com", handle: "upload_client_prod", homeArea: "en", uiLocale: "en" },
+  { email: "upload_ticket_prod@example.com", handle: "upload_ticket_prod", homeArea: "en", uiLocale: "en" },
   { email: "language_fallback_prod@example.com", handle: "language_fallback", homeArea: "ja", uiLocale: "en" },
 ];

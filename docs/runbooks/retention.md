@@ -18,6 +18,7 @@ identifiers after one day of grace. Rotated refresh tokens remain through both
 their expiry and replay window, plus one day of grace. A rotated row is removed
 only after its linked access-token rows have been removed by their own drain.
 These categories use the standard preservation hold and batch limits.
+The `media_upload_tickets` category removes used and unused tickets more than 24 hours after expiry under the same hold and batch limits.
 
 The `push_subscriptions` category stops registrations whose authorization expired
 more than 30 days ago. It clears the delivery endpoint and subscription keys and

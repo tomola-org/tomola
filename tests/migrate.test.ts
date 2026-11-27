@@ -3,11 +3,13 @@ import path from "node:path";
 import pg from "pg";
 import { afterEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { migrationsFolder } from "~/lib/db/client.server";
 import { explainMigrationError, migrateDatabase, MIGRATE_LOCK_KEY } from "~/lib/db/migrate.server";
-import { memberSignatures, profiles, signingChallenges, user } from "~/lib/db/schema";
+import { apiTokens, mediaUploadTickets, memberSignatures, oauthClient, oauthConsent, profiles, signingChallenges, user } from "~/lib/db/schema";
 import { addMember, createTestDb } from "./helpers/db";
-import { migrationStatements } from "./helpers/migrations";
+import { migrationsBefore, migrationStatements } from "./helpers/migrations";
 import { handleKey } from "~/lib/handles";
 import { createScratchDb, REAL_PG_URL, type ScratchDb } from "./helpers/pg-real";
 
@@ -82,6 +84,36 @@ describe.skipIf(!REAL_PG_URL)("pnpm db:migrate on PostgreSQL (TEST_DATABASE_URL)
     expect(await appliedMigrations(s.url)).toBe(journalCount());
     await migrateDatabase({ kind: "pg", url: s.url });
     expect(await appliedMigrations(s.url)).toBe(journalCount());
+  });
+
+  it("adds upload tickets to a populated schema without changing existing credentials", { timeout: 60_000 }, async () => {
+    const s = await createScratchDb({ migrate: false });
+    scratch.push(s);
+    const old = migrationsBefore("media_upload_tickets");
+    const client = await s.admin();
+    try { await migrate(drizzle({ client }), { migrationsFolder: old }); }
+    finally { fs.rmSync(old, { recursive: true, force: true }); }
+    const db = await s.open();
+    const userId = "upload-ticket-upgrade", clientId = "upload-ticket-client";
+    await addMember(db, userId, "upload_ticket_upgrade");
+    const legacy = { userId, name: "Existing draft credential", kind: "draft", mediaUpload: true, tokenHash: "legacy-hash" };
+    const [legacyToken] = await db.insert(apiTokens).values(legacy).returning();
+    await db.insert(oauthClient).values({ id: clientId, clientId, scopes: ["read", "draft"], redirectUris: ["https://client.example/callback"] });
+    const [consent] = await db.insert(oauthConsent).values({ id: "existing-consent", clientId, userId, scopes: ["read", "draft"], createdAt: new Date(), updatedAt: new Date() }).returning();
+    expect((await client.query("select to_regclass('media_upload_tickets') as relation")).rows[0].relation).toBeNull();
+
+    await migrateDatabase({ kind: "pg", url: s.url });
+    expect(await db.select().from(mediaUploadTickets)).toEqual([]);
+    expect(await db.select().from(apiTokens)).toEqual([legacyToken]);
+    expect(await db.select().from(oauthConsent)).toEqual([consent]);
+    const [newToken] = await db.insert(apiTokens).values({ ...legacy, tokenHash: "new-hash" }).returning();
+    const values = { authKind: "token" as const, tokenHash: "ticket-hash", userId, tokenId: newToken.id,
+      createdAt: new Date("2030-01-01T12:00:00Z"), expiresAt: new Date("2030-01-01T12:05:00Z") };
+    await expect(db.insert(mediaUploadTickets).values({ ...values, consentId: consent.id })).rejects.toThrow();
+    await expect(db.insert(mediaUploadTickets).values({ ...values, expiresAt: values.createdAt })).rejects.toThrow();
+    await db.insert(mediaUploadTickets).values(values);
+    await db.delete(apiTokens).where(eq(apiTokens.id, newToken.id));
+    expect(await db.select().from(mediaUploadTickets)).toEqual([]);
   });
 
   it("waits for another process that holds the lock, and then migrates", async () => {

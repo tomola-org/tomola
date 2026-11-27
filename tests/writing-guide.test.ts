@@ -72,7 +72,7 @@ describe("public writing instructions", () => {
 
   it("explains file uploads with separate permission and returned still or motion URLs", () => {
     const text = writingMarkdown(BASE);
-    for (const instruction of [`POST ${BASE}/api/media`, "“Upload images” explicitly selected", "separately granted media scope", "Existing read/draft credentials do not gain this permission", "URLs are site-relative", "![description](url)", "[![description](posterUrl)](url)", "Use those URLs in the body of a draft", "review and publish in the browser", "A draft-only image remains readable only by its owner", "MCP does not import image URLs"]) expect(text).toContain(instruction);
+    for (const instruction of ["tomola_media_upload_prepare", `POST ${BASE}/api/media`, "only in the Authorization header to uploadUrl", "It does not reserve space or upload allowance", "“Upload images” explicitly selected", "separately granted media scope", "Existing read/draft credentials do not gain this permission", "URLs are site-relative", "![description](url)", "[![description](posterUrl)](url)", "Use those URLs in the body of a draft", "review and publish in the browser", "A draft-only image remains readable only by its owner", "MCP does not import image URLs"]) expect(text).toContain(instruction);
     expect(text).toContain("URLs returned by the image upload API or the writing screen after upload");
     const fallback = text.split("### When your AI cannot upload images\n")[1];
     for (const instruction of ["If you cannot send image files", "chat-only AI", "image files and their alt text", "open its approval URL in the browser and upload the files there", "Do not invent an upload endpoint", "external image URLs"]) expect(fallback).toContain(instruction);

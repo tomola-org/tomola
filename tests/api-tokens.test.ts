@@ -122,11 +122,11 @@ describe("createApiToken, listApiTokens and revokeApiToken", () => {
 });
 
 describe("authenticateToken", () => {
-  it("accepts the plaintext of an active token and reports its owner and kind", async () => {
+  it("accepts the plaintext of an active token and reports its owner, kind and expiry", async () => {
     const db = await setup();
     const res = await createApiToken(db, "u1", { name: "reader", kind: "read" });
     if (!res.ok) throw new Error(res.error);
-    expect(await authenticateToken(db, res.token)).toEqual({ ok: true, token: { id: res.summary.id, userId: "u1", name: "reader", kind: "read", mediaUpload: false } });
+    expect(await authenticateToken(db, res.token)).toEqual({ ok: true, token: { id: res.summary.id, userId: "u1", name: "reader", kind: "read", mediaUpload: false, expiresAt: res.summary.expiresAt } });
   });
 
   it("rejects malformed, unknown and altered tokens without telling them apart", async () => {

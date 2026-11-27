@@ -819,6 +819,31 @@ export const apiTokens = pgTable(
   (t) => [index("api_tokens_user_idx").on(t.userId), check("api_tokens_kind_check", oneOf(t.kind, API_TOKEN_KINDS)), check("api_tokens_media_draft_check", sql`not ${t.mediaUpload} or ${t.kind} = 'draft'`)],
 );
 
+export const mediaUploadTickets = pgTable("media_upload_tickets", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  authKind: text("auth_kind").notNull().$type<"oauth" | "token">(),
+  consentId: text("consent_id"),
+  clientId: text("client_id"),
+  accessTokenDigest: text("access_token_digest"),
+  lineId: text("line_id"),
+  tokenId: bigint("token_id", { mode: "number" }).references(() => apiTokens.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+}, t => [
+  check("media_upload_tickets_issuer_check", sql`(
+    ${t.authKind} = 'oauth' and ${t.consentId} is not null and ${t.clientId} is not null
+    and ${t.accessTokenDigest} is not null and ${t.tokenId} is null
+  ) or (
+    ${t.authKind} = 'token' and ${t.tokenId} is not null and ${t.consentId} is null and ${t.clientId} is null
+    and ${t.accessTokenDigest} is null and ${t.lineId} is null
+  )`),
+  check("media_upload_tickets_expiry_check", sql`${t.expiresAt} > ${t.createdAt}`),
+  index("media_upload_tickets_pending_idx").on(t.userId, t.expiresAt).where(sql`${t.consumedAt} is null`),
+  index("media_upload_tickets_expires_idx").on(t.expiresAt),
+]);
+
 // Fixed rate-limit windows (app/lib/rate-limit.server.ts). Count per (key, window_start). Remove expired rows (past expires_at)
 // during the first counter update in a new window.
 export const rateLimits = pgTable(

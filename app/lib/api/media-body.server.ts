@@ -2,10 +2,7 @@ import { MEDIA_LIMITS, MediaError } from "~/lib/media";
 
 const MAX_PART_HEADERS = 8192;
 
-// Accept exactly one file, without retaining its name or trusting its MIME type.
-// Inspect the first part's headers while receiving, before a multipart parser
-// could allocate an unbounded collection of fields or header values.
-export async function readApiMedia(request: Request): Promise<Uint8Array> {
+export function checkApiMediaHeaders(request: Request) {
   const type = request.headers.get("content-type") ?? "";
   const multipart = /^multipart\/form-data\s*;/i.test(type);
   const boundaryMatch = multipart ? /^multipart\/form-data\s*;\s*boundary=(?:"([\x20-\x7e]{1,70})"|([\x21-\x7e]{1,70}))\s*$/i.exec(type) : null;
@@ -14,6 +11,14 @@ export async function readApiMedia(request: Request): Promise<Uint8Array> {
   const limit = multipart ? MEDIA_LIMITS.requestBytes : MEDIA_LIMITS.inputBytes;
   const announced = request.headers.get("content-length");
   if (announced !== null && (!/^\d+$/.test(announced) || Number(announced) > limit)) throw new MediaError("too_large", 413);
+  return { multipart, boundary, limit };
+}
+
+// Accept exactly one file, without retaining its name or trusting its MIME type.
+// Inspect the first part's headers while receiving, before a multipart parser
+// could allocate an unbounded collection of fields or header values.
+export async function readApiMedia(request: Request): Promise<Uint8Array> {
+  const { multipart, boundary, limit } = checkApiMediaHeaders(request);
   if (!request.body) throw new MediaError("generic");
   const reader = request.body.getReader();
   let timer: ReturnType<typeof setTimeout> | undefined;

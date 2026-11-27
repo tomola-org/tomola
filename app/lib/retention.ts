@@ -14,6 +14,7 @@ export const RETENTION = {
   usedInvitationDays: 30,
   unusedOauthClientDays: 30,
   oauthExpiryGraceDays: 1,
+  mediaUploadTicketExpiryGraceDays: 1,
   llmUsageMonths: 13,
   llmMemberLinkDays: 90,
   finishedJobDays: 30,

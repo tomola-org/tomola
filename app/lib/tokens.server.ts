@@ -91,7 +91,7 @@ export async function createApiToken(
     const [active] = await tx
       .select({ n: count() })
       .from(apiTokens)
-      .where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt), or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, now))));
+      .where(and(eq(apiTokens.userId, userId), activeApiToken(now)));
     if (Number(active.n) >= MAX_ACTIVE_TOKENS) return { ok: false as const, error: "too_many_tokens" as const };
     const [row] = await tx
       .insert(apiTokens)
@@ -132,7 +132,11 @@ export async function revokeAllApiTokens(db: Db, userId: string, opts: { now?: D
   return rows.length;
 }
 
-export type TokenAuth = { id: number; userId: string; name: string; kind: ApiTokenKind; mediaUpload: boolean };
+export type TokenAuth = Pick<ApiTokenSummary, "id" | "name" | "kind" | "mediaUpload" | "expiresAt"> & { userId: string };
+
+export function activeApiToken(now = new Date()) {
+  return and(isNull(apiTokens.revokedAt), or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, now)));
+}
 
 // Validate plaintext tokens (valid unless revoked). Return "invalid" without distinguishing malformed, missing, or revoked tokens.
 // Update last_used_at on use, at most once per minute. The caller checks the kind (read or draft).
@@ -146,7 +150,7 @@ export async function authenticateToken(
   const [row] = await db
     .select()
     .from(apiTokens)
-    .where(and(eq(apiTokens.tokenHash, hashToken(plaintext)), isNull(apiTokens.revokedAt), or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, now))));
+    .where(and(eq(apiTokens.tokenHash, hashToken(plaintext)), activeApiToken(now)));
   if (!row || !isApiTokenKind(row.kind)) return { ok: false, error: "invalid" };
   if (row.lastUsedAt === null || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_INTERVAL_MS) {
     const threshold = new Date(now.getTime() - LAST_USED_INTERVAL_MS);
@@ -156,5 +160,5 @@ export async function authenticateToken(
       .set({ lastUsedAt: now })
       .where(and(eq(apiTokens.id, row.id), or(isNull(apiTokens.lastUsedAt), lte(apiTokens.lastUsedAt, threshold))));
   }
-  return { ok: true, token: { id: row.id, userId: row.userId, name: row.name, kind: row.kind, mediaUpload: row.mediaUpload } };
+  return { ok: true, token: { id: row.id, userId: row.userId, name: row.name, kind: row.kind, mediaUpload: row.mediaUpload, expiresAt: row.expiresAt } };
 }

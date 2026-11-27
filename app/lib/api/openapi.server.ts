@@ -59,11 +59,11 @@ export function openApiDocument(): Record<string, unknown> {
       "/api/media": {
         post: {
           summary: "Upload one image for a draft; publication stays in the browser",
-          description: `Requires an explicitly enabled draft-token image permission or OAuth media scope. When a client requests media, the consent screen preselects the separate “Upload images” option, which the member can uncheck. Cookies are ignored. The image is rewritten through the browser upload pipeline. ${MEDIA_LIMITS.hourly} images/hour per member shared with browser uploads, with an additional ${MEDIA_LIMITS.apiHourly}/hour API allowance across credentials. A motion/still pair costs two; damaged or invalid attempts count. Original filenames are not retained. Repeated uploads return the same active stored image. Use returned site-relative URLs in POST /api/drafts or tomola_draft_create and give the member approvalUrl (REST: approve_url). Draft-only images are not served to other viewers.`,
-          security: [{ mediaToken: [] }, { mediaOAuth: ["media"] }],
+          description: `MCP clients that can send an HTTP request first call tomola_media_upload_prepare, then POST the image with the returned authorization as the Authorization header. Keep the ticket out of URLs, drafts and posts. The ticket is used once, expires within five minutes and reserves neither upload allowance nor storage. Direct REST uploads also accept a draft token with image permission or an OAuth access token with media scope. When a client requests media, the consent screen preselects the separate “Upload images” option, which the member can uncheck. Cookies are ignored. The image is rewritten through the browser upload pipeline. ${MEDIA_LIMITS.hourly} images/hour per member shared with browser uploads, with an additional ${MEDIA_LIMITS.apiHourly}/hour API allowance across credentials. A motion/still pair costs two; damaged or invalid images count. Original filenames are not retained. Repeated uploads return the same active stored image. Use returned site-relative URLs in POST /api/drafts or tomola_draft_create and give the member approvalUrl (REST: approve_url). Draft-only images are not served to other viewers.`,
+          security: [{ mediaUploadTicket: [] }, { mediaToken: [] }, { mediaOAuth: ["media"] }],
           requestBody: { required: true, content: {
             "application/octet-stream": { schema: { type: "string", format: "binary", maxLength: MEDIA_LIMITS.inputBytes } },
-            "image/*": { schema: { type: "string", format: "binary", maxLength: MEDIA_LIMITS.inputBytes } },
+            "image/*": { schema: { type: "string", format: "binary", maxLength: MEDIA_LIMITS.inputBytes }, description: "An image media type such as image/png. The decoder determines format support from the bytes." },
             "multipart/form-data": { schema: { type: "object", minProperties: 1, maxProperties: 1, additionalProperties: { type: "string", format: "binary", maxLength: MEDIA_LIMITS.inputBytes } }, description: "Exactly one file part (for example, named image); at most 8192 header bytes and 16 header lines." },
           } },
           responses: {
@@ -71,7 +71,7 @@ export function openApiDocument(): Record<string, unknown> {
               mediaId: { type: "string", pattern: "^[a-f0-9]{64}$" }, url: { type: "string" }, width: { type: "integer" }, height: { type: "integer" }, posterUrl: { type: "string" }, posterWidth: { type: "integer" }, posterHeight: { type: "integer" }, markdown: { type: "string", description: "Replace the nonempty description placeholder with useful alt text." },
             } } } } },
             "400": errorResponse("type or generic: unsupported, damaged or malformed input, including multiple multipart parts."),
-            "401": errorResponse("unauthorized: missing, invalid, expired or revoked Bearer credential."),
+            "401": errorResponse("unauthorized: missing, invalid, expired or revoked Bearer credential, or a used upload ticket."),
             "403": errorResponse("forbidden: missing image permission or writing is unavailable."),
             "405": errorResponse("generic: use POST."),
             "408": errorResponse("generic: receiving or processing timed out."),
@@ -249,6 +249,7 @@ export function openApiDocument(): Record<string, unknown> {
     },
     components: {
       securitySchemes: {
+        mediaUploadTicket: { type: "http", scheme: "bearer", bearerFormat: "tmu_", description: "Single-use upload ticket from tomola_media_upload_prepare. Valid only for POST /api/media and only before its expiresAt." },
         mediaToken: { type: "http", scheme: "bearer", description: "A draft PAT with Upload images explicitly enabled. Existing draft/read tokens do not have this permission." },
         mediaOAuth: { type: "oauth2", flows: { authorizationCode: { authorizationUrl: siteUrl("/api/auth/oauth2/authorize"), tokenUrl: siteUrl("/api/auth/oauth2/token"), scopes: { media: "Upload images to the account, consuming storage and upload allowances, without publication." } } } },
         readToken: { type: "http", scheme: "bearer", description: "A read token (tml_read_…), created at /settings/tokens." },

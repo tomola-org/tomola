@@ -37,7 +37,7 @@ for (const [lang, locale, messages] of [["en", "en-US", en], ["ja", "ja-JP", ja]
         const instructions = await res.text();
         expect(instructions).toContain(`canonical: ${new URL(page.url()).origin}/writing`);
         expect(instructions).toContain(`POST ${new URL(page.url()).origin}/api/media`);
-        for (const text of ["“Upload images” explicitly selected", "separately granted media scope", "[![description](posterUrl)](url)", "chat-only AI", "review and publish in the browser"]) expect(instructions).toContain(text);
+        for (const text of ["tomola_media_upload_prepare", "only in the Authorization header to uploadUrl", "“Upload images” explicitly selected", "separately granted media scope", "[![description](posterUrl)](url)", "chat-only AI", "review and publish in the browser"]) expect(instructions).toContain(text);
         expect(instructions).not.toContain("There is currently no image-upload tool");
       }
     } finally { await context.close(); }

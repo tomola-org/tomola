@@ -37,6 +37,7 @@ import { mcpMarkdown, mcpText, MCP_CONTENT_WARNING as contentWarning, PRIVATE_RE
 import { memberCapabilities } from "./capabilities.server";
 import { memberVillageDirectory, memberVillageMarkdown, registerVillageProposalTools, sharedVillageSlug } from "./villages.server";
 import { registerPostWorkflowTools } from "./post-workflows.server";
+import { registerMediaUploadTool } from "./media-upload.server";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
 import { villageSlug } from "~/lib/villages.server";
 import { publicReading } from "~/lib/public-reading.server";
@@ -191,6 +192,7 @@ function createTomolaMcpServer(db: Db, principal: McpPrincipal | null, onBusy?: 
     return result.ok ? mcpText(JSON.stringify({ draftId: id, status: "discarded" }), "draft_status") : failure(draftError(result.error));
   }));
   registerPostWorkflowTools(server, db, principal, draft, draftRead);
+  registerMediaUploadTool(server, db, principal);
   if (villagesEnabled()) registerVillageProposalTools(server, db, principal, draft, draftRead);
   return server;
 }

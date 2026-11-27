@@ -47,6 +47,7 @@ Set `TOMOLA_READ_TOKEN` to a read PAT dedicated to that client. If you set a dra
 | Member connection | `tomola_capabilities`. Shows effective scopes, writing eligibility, enabled features and actions requiring browser confirmation |
 | read | `tomola_thread`, `tomola_search`, `tomola_latest`, `tomola_activity`, `tomola_stance_counts`, `tomola_glossary`; `tomola_villages` and `tomola_village` when enabled |
 | draft | `tomola_draft_create`, `tomola_draft_list`, `tomola_draft_get`, `tomola_draft_update`, `tomola_draft_delete`, `tomola_draft_status`, `tomola_entry_edit_status`, `tomola_entry_edit_discard` |
+| media | `tomola_media_upload_prepare`. Issues a single-use ticket for `POST /api/media` |
 | read and draft | `tomola_entry_edit_prepare`, `tomola_entry_edit_get`, `tomola_entry_delete_prepare`; `tomola_village_change_prepare`, `tomola_village_change_get` and `tomola_village_change_discard` when enabled |
 | read, draft and media | `tomola_village_change_prepare` with an icon operation. Upload replacement images through `POST /api/media` with media permission |
 | Fixed statement | `tomola_privacy`. Returns only the statement that your own stances and their change history are not provided |
@@ -65,11 +66,17 @@ Open `approvalUrl` in a browser to check the draft and publish. For an existing 
 
 Your AI connections can read and discard each other’s proposals with the required permissions. Publication, applying an edit or a village proposal, and deletion of an existing post use your browser session. Automatic publication through MCP is unsupported. For private stance records, select and copy the records you need from your own screen.
 
+### Images for drafts
+
+From an MCP client that can send HTTP requests, call `tomola_media_upload_prepare` with no arguments. POST one local image to the returned `uploadUrl` using the returned `authorization` as the `Authorization` header. Keep the ticket out of URLs, drafts and posts. It works once and expires within five minutes. It reserves neither upload allowance nor storage, so the upload can still fail. Use the response's image URL in `tomola_draft_create` and give the member `approvalUrl` for browser review and publication.
+
+Request `read draft media` when your connection needs image upload. A client registered without `media` receives `invalid_scope` when it requests `media` and must register again to gain it. Direct REST clients can still send a draft PAT with “Upload images” enabled or an OAuth access token with `media`. If the AI cannot send files, attach the image in the browser.
+
 ### Village destinations
 
 When villages are enabled, `tomola_villages` lists active shared villages. `tomola_village` takes the slug and returns the village details, your own role and management eligibility, and the readable topic index. Pass `next_args` to `tomola_village` for the next page. These tools exclude personal villages, rosters and invitations.
 
-An owner can ask the client to prepare a name or description change with `tomola_village_change_prepare`. An icon operation requires media permission as well. For a replacement, upload a still image through `POST /api/media` and use the returned `mediaId`. For a reset, pass `{ "action": "reset" }` as `icon`. Review the proposal at `approvalUrl` and apply the changes from your browser. The proposal has its own private copy of the icon. Discarding the proposal removes that copy.
+An owner can ask the client to prepare a name or description change with `tomola_village_change_prepare`. An icon operation requires media permission as well. For a replacement, use `tomola_media_upload_prepare` and upload a still image through `POST /api/media`, then pass its `mediaId` to the proposal tool. For a reset, pass `{ "action": "reset" }` as `icon`. Review the proposal at `approvalUrl` and apply the changes from your browser. The proposal has its own private copy of the icon. Discarding the proposal removes that copy.
 
 With `VILLAGES=1`, `tomola_draft_create` and `tomola_draft_update` expose a `village` argument for topic drafts. Use the slug of an active shared public-kind village the member has joined, or `@handle` for the member's own personal village. It is not a display name or database ID; another member's personal village is not a valid topic destination.
 

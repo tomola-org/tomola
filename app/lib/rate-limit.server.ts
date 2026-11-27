@@ -1,5 +1,5 @@
 import { createHmac, hkdfSync } from "node:crypto";
-import { lt, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import { authSecret } from "~/lib/auth/secret.server";
 import type { Db } from "~/lib/db/client.server";
 import { rateLimits, verification } from "~/lib/db/schema";
@@ -135,24 +135,39 @@ export async function hitRateLimit(
   if (!Number.isSafeInteger(cost) || cost < 1) throw new RangeError("invalid rate limit cost");
   if (input.key.startsWith("read:member:")) return hitMemoryReadLimit(db, input.key, input, input.now);
   const now = input.now ?? new Date();
-  const windowMs = input.windowSeconds * 1000;
-  const windowStart = new Date(Math.floor(now.getTime() / windowMs) * windowMs);
-  const resetAt = new Date(windowStart.getTime() + windowMs);
+  const { windowStart, resetAt } = rateLimitWindow(input.windowSeconds, now);
   const [row] = await db
     .insert(rateLimits)
     .values({ key: input.key, windowStart, count: cost, expiresAt: resetAt })
     .onConflictDoUpdate({ target: [rateLimits.key, rateLimits.windowStart], set: { count: sql`${rateLimits.count} + ${cost}` } })
     .returning({ count: rateLimits.count });
-  const count = Number(row.count);
-  const allowed = count <= input.limit;
+  return rateLimitResult(input.limit, Number(row.count), resetAt, now);
+}
+
+function rateLimitWindow(windowSeconds: number, now: Date) {
+  const windowMs = windowSeconds * 1000;
+  const windowStart = new Date(Math.floor(now.getTime() / windowMs) * windowMs);
+  return { windowStart, resetAt: new Date(windowStart.getTime() + windowMs) };
+}
+
+function rateLimitResult(limit: number, count: number, resetAt: Date, now: Date): RateLimitResult {
+  const allowed = count <= limit;
   return {
     allowed,
     count,
-    limit: input.limit,
-    remaining: Math.max(0, input.limit - count),
+    limit,
+    remaining: Math.max(0, limit - count),
     resetAt,
     retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((resetAt.getTime() - now.getTime()) / 1000)),
   };
+}
+
+// Check whether the next unit would fit in a persisted window without charging it.
+export async function peekRateLimit(db: Db, rule: RateLimitRule & { key: string }, now = new Date()): Promise<RateLimitResult> {
+  const { windowStart, resetAt } = rateLimitWindow(rule.windowSeconds, now);
+  const [row] = await db.select({ count: rateLimits.count }).from(rateLimits)
+    .where(and(eq(rateLimits.key, rule.key), eq(rateLimits.windowStart, windowStart)));
+  return rateLimitResult(rule.limit, (row?.count ?? 0) + 1, resetAt, now);
 }
 
 // Count member actions under member:<action>:<user-id>. Callers render denials as route-appropriate 429 or form errors.

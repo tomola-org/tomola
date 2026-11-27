@@ -1,6 +1,6 @@
 import { eq, and, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
-import { aiQuestionReports, nushiReports, chatAccessLog, chatNushiReservations, llmUsage, notifications, nushiReservations, pushDeliveries, pushSubscriptions, session, signingChallenges, suspendedEmailHashes, oauthAccessToken, oauthClientAssertion, oauthRefreshToken } from "~/lib/db/schema";
+import { aiQuestionReports, nushiReports, chatAccessLog, chatNushiReservations, llmUsage, mediaUploadTickets, notifications, nushiReservations, pushDeliveries, pushSubscriptions, session, signingChallenges, suspendedEmailHashes, oauthAccessToken, oauthClientAssertion, oauthRefreshToken } from "~/lib/db/schema";
 import { RETENTION, daysBefore, monthsBefore } from "~/lib/retention";
 import { drainRetentionRows, withRetentionRun, type RetentionResults, type RetentionRunOptions } from "~/lib/retention-batch.server";
 import { cleanupExpiredLimits } from "~/lib/rate-limit.server";
@@ -44,6 +44,7 @@ export function runRetentionCleanup(db: Db, now = new Date(), options: Retention
       or(isNull(oauthRefreshToken.rotationReplayExpiresAt), lt(oauthRefreshToken.rotationReplayExpiresAt, oauthCutoff)),
       sql`not exists (select 1 from ${oauthAccessToken} where ${oauthAccessToken.refreshId} = ${oauthRefreshToken.id})`,
     )!, results);
+    await drainRetentionRows(db, "media_upload_tickets", mediaUploadTickets, lt(mediaUploadTickets.expiresAt, daysBefore(now, RETENTION.mediaUploadTicketExpiryGraceDays)), results);
     return results;
   });
 }

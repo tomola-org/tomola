@@ -12,6 +12,17 @@ import { isReason } from "~/lib/moderation";
 import type { ModScope } from "~/lib/roles.server";
 import { rootTopic, rootTopicOn, visibleWithTopic } from "~/lib/visibility.server";
 
+export async function checkMediaStorage(db: Db, memberId: string, incomingBytes: number): Promise<void> {
+  const [total] = await db.select({
+    count: sql<number>`count(*) filter (where ${media.uploadedBy} = ${memberId})`.mapWith(Number),
+    memberBytes: sql<number>`coalesce(sum(${media.byteSize}) filter (where ${media.uploadedBy} = ${memberId}), 0)`.mapWith(Number),
+    siteBytes: sql<number>`coalesce(sum(${media.byteSize}), 0)`.mapWith(Number),
+  }).from(media).where(isNull(media.deletedAt));
+  if (total.count >= MEDIA_LIMITS.storedCount) throw new MediaError("quota", 409);
+  if (total.memberBytes + incomingBytes > MEDIA_LIMITS.memberStoredBytes) throw new MediaError("member_bytes", 409);
+  if (total.siteBytes + incomingBytes > MEDIA_LIMITS.siteStoredBytes) throw new MediaError("site_bytes", 409);
+}
+
 export async function putMedia(db: Db, memberId: string, image: RewrittenMedia, opts: { avatar?: boolean; villageId?: string } = {}) {
   // Scope new URLs to their uploader so another member's deletion cannot remove
   // a separately uploaded copy. Existing content-only IDs remain untouched.
@@ -35,14 +46,7 @@ export async function putMedia(db: Db, memberId: string, image: RewrittenMedia, 
       needsInsert = !replacement;
     }
     if (needsInsert) {
-      const [total] = await tx.select({
-        count: sql<number>`count(*) filter (where ${media.uploadedBy} = ${memberId})`.mapWith(Number),
-        memberBytes: sql<number>`coalesce(sum(${media.byteSize}) filter (where ${media.uploadedBy} = ${memberId}), 0)`.mapWith(Number),
-        siteBytes: sql<number>`coalesce(sum(${media.byteSize}), 0)`.mapWith(Number),
-      }).from(media).where(isNull(media.deletedAt));
-      if (total.count >= MEDIA_LIMITS.storedCount) throw new MediaError("quota", 409);
-      if (total.memberBytes + image.bytes.length > MEDIA_LIMITS.memberStoredBytes) throw new MediaError("member_bytes", 409);
-      if (total.siteBytes + image.bytes.length > MEDIA_LIMITS.siteStoredBytes) throw new MediaError("site_bytes", 409);
+      await checkMediaStorage(tx, memberId, image.bytes.length);
       await tx.insert(media).values({ id, avatar: !!opts.avatar, animated: (image.frames ?? 1) > 1, frames: image.frames ?? 1, durationMs: image.durationMs ?? 0, loop: image.loop ?? 0, villageId: opts.villageId, bytes: image.bytes, mime: "image/webp", width: image.width, height: image.height, byteSize: image.bytes.length, uploadedBy: memberId }).onConflictDoNothing();
     }
     const saved = await readMedia(tx, id);

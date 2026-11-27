@@ -25,7 +25,7 @@ export default defineConfig({
     ...(process.env.E2E_SERVER === "build" ? { ignoreHTTPSErrors: true } : {}),
     launchOptions: { args: [
       ...(process.env.E2E_SERVER === "build" ? ["--ignore-certificate-errors"] : []),
-      ...(process.env.E2E_BLOCK_EXTERNAL_DNS === "1" ? ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"] : []),
+      ...(process.env.E2E_BLOCK_EXTERNAL_DNS === "1" ? ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"] : []),
     ] },
     // UI language follows the browser (Paraglide preferredLanguage); assertions use English text.
     locale: "en-US",
