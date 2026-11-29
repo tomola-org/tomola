@@ -289,16 +289,14 @@ function missingInline(source: readonly string[], translated: readonly string[])
   return missing;
 }
 
-// Does the translation have the same code as the source? Returns what differs (empty: nothing). Fenced blocks are compared in order, one by one (a block
-// moved or swapped is a change); inline code is compared as a multiset. A different count and a changed content are different messages, so the retry note can
-// say which. skipFenced: the fenced blocks are not compared (their count differs, which is reported on its own; comparing blocks that do not line up means nothing).
+// Fenced blocks are compared in order, and inline code spans as a multiset.
+// Report count and content differences separately so the retry note can say which changed.
+// Skip fenced blocks for titles or when the caller already reports a fenced block count difference.
 export function codeContentMismatches(source: string, translated: string, opts: { skipFenced?: boolean } = {}): string[] {
-  return checkCodeContent(source, translated, opts).mismatches;
+  return checkCodeContent(extractCode(source), extractCode(translated), opts).mismatches;
 }
 
-function checkCodeContent(source: string, translated: string, opts: { skipFenced?: boolean }) {
-  const a = extractCode(source);
-  const b = extractCode(translated);
+function checkCodeContent(a: CodeContent, b: CodeContent, opts: { skipFenced?: boolean }) {
   const out: string[] = [];
   let countMismatch = false, contentChanged = false;
   if (!opts.skipFenced) {
@@ -534,8 +532,11 @@ function checkLinks(source: string, translated: string, mismatches: string[], fl
 // Each source mention must survive. Retry both warning and quality failures once;
 // preservation and link failures hide a primary translation after the retry.
 export function checkStructure(source: string, translated: string, opts: { mentions?: readonly string[]; from?: string; to?: string } = {}): StructureCheck {
-  const a = countStructure(source);
-  const b = countStructure(translated);
+  const sourceCode = extractCode(source);
+  const translatedCode = extractCode(translated);
+  const sourceBlockCount = sourceCode.fenced.length;
+  const translatedBlockCount = translatedCode.fenced.length;
+  const fencedCountChanged = sourceBlockCount !== translatedBlockCount;
   const mismatches: string[] = [];
   const flags: string[] = [];
   if (detailsShape(markdown.parse(source)) !== detailsShape(markdown.parse(translated))) {
@@ -544,12 +545,14 @@ export function checkStructure(source: string, translated: string, opts: { menti
     // hide prose, so also use the existing preservation-failure hide policy.
     flags.push(FLAG_QUALITY_MISMATCH);
   }
-  if (a.codeBlocks !== b.codeBlocks) mismatches.push(`code blocks: ${a.codeBlocks} -> ${b.codeBlocks}`);
-  const code = checkCodeContent(source, translated, { skipFenced: a.codeBlocks !== b.codeBlocks });
+  if (fencedCountChanged) mismatches.push(`code blocks: ${sourceBlockCount} -> ${translatedBlockCount}`);
+  const code = checkCodeContent(sourceCode, translatedCode, { skipFenced: fencedCountChanged });
   const { failures, warnings } = qualityMismatches(source, translated, opts);
   if (mismatches.length || code.countMismatch || warnings.length) flags.push(FLAG_STRUCTURE_MISMATCH);
   const mentions = missingMentions(opts.mentions ?? [], proseOf(translated)).map(lost => `mentions: ${lost} missing`);
-  if ((code.contentChanged || failures.length || mentions.length) && !flags.includes(FLAG_QUALITY_MISMATCH)) flags.push(FLAG_QUALITY_MISMATCH);
+  // Both count changes prompt a retry. A missing source block also hides the translation.
+  const missingFencedBlock = translatedBlockCount < sourceBlockCount;
+  if ((missingFencedBlock || code.contentChanged || failures.length || mentions.length) && !flags.includes(FLAG_QUALITY_MISMATCH)) flags.push(FLAG_QUALITY_MISMATCH);
   mismatches.push(...code.mismatches, ...failures, ...warnings, ...mentions);
   checkLinks(source, translated, mismatches, flags);
   return { ok: mismatches.length === 0, mismatches, flags };
@@ -595,7 +598,7 @@ export function checkTitleContent(source: string, translated: string, opts: { me
   const flags = mismatches.length ? [FLAG_STRUCTURE_MISMATCH] : [];
   // Keep dollar normalization local to inspection, since titles are displayed as plain text.
   const normalizedTranslation = normalizeTranslationDollars(source, translated);
-  const code = checkCodeContent(source, normalizedTranslation, { skipFenced: true });
+  const code = checkCodeContent(extractCode(source), extractCode(normalizedTranslation), { skipFenced: true });
   const changedMath = mathChanged(qualityParts(source), qualityParts(normalizedTranslation), opts.to);
   const lost = missingMentions(opts.mentions ?? [], translated);
   if (code.contentChanged) mismatches.push(...code.mismatches);

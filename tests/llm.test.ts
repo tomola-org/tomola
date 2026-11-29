@@ -68,7 +68,7 @@ describe("structure check", () => {
     expect((await checkStructure(req.text, "Formula $x^2$ and `code`.\n\n```py\nprint(1)\n```")).ok).toBe(true);
     expect((await checkStructure(req.text, "Formula $x^2$ and `code`.\n\n```py\nprint(1)")).ok).toBe(true); // Count an unclosed fence as one.
     const noCode = (await checkStructure(req.text, "Formula $x^2$ and `code`."));
-    expect(noCode).toEqual({ ok: false, mismatches: ["code blocks: 1 -> 0"], flags: ["structure_mismatch"] });
+    expect(noCode).toEqual({ ok: false, mismatches: ["code blocks: 1 -> 0"], flags: ["structure_mismatch", "quality_mismatch"] });
     expect((await checkStructure("$$a$$ and $b$", "$a$ and $b$")).ok).toBe(true);
     expect((await checkStructure("$a$", "a")).mismatches).toEqual(["math content changed: copy every formula exactly"]);
   });
@@ -119,6 +119,20 @@ describe("structure check", () => {
       const blocks = "```\nA\n```\n\n```\nB\n```";
       expect((await checkStructure(blocks, "```\nB\n```\n\n```\nA\n```")).mismatches).toEqual([expect.stringMatching(/^code block content changed \(#1, #2\)/)]);
       expect((await checkStructure(blocks, blocks)).ok).toBe(true);
+    });
+
+    it("flags a translation that drops one of two fenced code blocks for hiding", async () => {
+      const first = "```js\nconst width = 12;\n```";
+      const second = "~~~js\nconst height = 8;\n~~~";
+      const result = await checkStructure(`Use these dimensions.\n\n${first}\n\n${second}`, `この寸法を使います。\n\n${first}`);
+      expect(result).toEqual({ ok: false, mismatches: ["code blocks: 2 -> 1"], flags: ["structure_mismatch", "quality_mismatch"] });
+    });
+
+    it("only warns when the translation adds a fenced code block", async () => {
+      const first = "```js\nconst width = 12;\n```";
+      const extra = "~~~js\nconst height = 8;\n~~~";
+      const result = await checkStructure(`Use this width.\n\n${first}`, `この幅を使います。\n\n${first}\n\n${extra}`);
+      expect(result).toEqual({ ok: false, mismatches: ["code blocks: 1 -> 2"], flags: ["structure_mismatch"] });
     });
 
     it("ignores trailing whitespace on the lines of a fenced block and trailing blank lines", async () => {

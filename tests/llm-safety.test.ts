@@ -277,12 +277,12 @@ describe("translateChecked: links and untranslated output", () => {
     expect((await looksUntranslated(`${longSource}\n\n${code}`, `${longSource}\n\n${code}`, "en", "ja"))).toBe(true);
   });
 
-  it("combines a structure problem and an added link in one retry note and keeps both flags", async () => {
+  it("combines a missing code block and an added link in one retry note", async () => {
     const calls: TranslationRequest[] = [];
     const source = { ...req, text: `${longSource}\n\n\`\`\`\ncode\n\`\`\`` };
     const bad = "翻訳 [x](https://e.example)";
     const res = await translateChecked(scripted([bad], calls), source);
-    expect(res.flags).toEqual(["structure_mismatch", "link_mismatch"]);
+    expect(res.flags).toEqual(["structure_mismatch", "quality_mismatch", "link_mismatch"]);
     expect(calls[1].retryNote).toMatch(/code block/);
     expect(calls[1].retryNote).toMatch(/URLs, links, or images/);
   });

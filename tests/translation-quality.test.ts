@@ -219,11 +219,11 @@ it("retries a corrupted formula once and hides output that still fails", async (
   expect(isUsablePrimary({ sourceHash: "h", flags: result.flags }, "h")).toBe(false);
 });
 
-it("retries legacy code-count failures but still displays them, including previously stored flags", async () => {
+it("hides translations with missing fenced code after a retry and honors saved flags", async () => {
   const engine = { ...createFakeEngine(), async translate() { return { text: "表示。", model: "stub", promptVersion: "stub", inputTokens: 1, outputTokens: 1 }; } };
   const result = await translateChecked(engine, { text: "Print.\n\n```\nx\n```", from: "en", to: "ja" });
-  expect(result).toMatchObject({ attempts: 2, flags: ["structure_mismatch"] });
-  expect(isUsablePrimary({ sourceHash: "h", flags: result.flags }, "h")).toBe(true);
+  expect(result).toMatchObject({ attempts: 2, flags: ["structure_mismatch", "quality_mismatch"] });
+  expect(isUsablePrimary({ sourceHash: "h", flags: result.flags }, "h")).toBe(false);
   const existing = { kind: "primary", sourceHash: "h", flags: ["structure_mismatch"], text: "既存の訳。" };
   expect(pickTranslation([existing], "h")).toBe(existing);
   expect(pickTranslation([{ ...existing, flags: ["quality_mismatch"] }], "h")).toBeNull();
