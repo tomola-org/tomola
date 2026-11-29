@@ -199,6 +199,16 @@ export function trimBareUrl(raw: string, visit?: () => void): string {
   return url.slice(0, end);
 }
 
+function linkDefinitions(tree: MdNode): Map<string, string> {
+  const definitions = new Map<string, string>();
+  const collect = (node: MdNode): void => {
+    if (node.type === "definition" && node.identifier && node.url && !definitions.has(node.identifier.toUpperCase())) definitions.set(node.identifier.toUpperCase(), node.url);
+    node.children?.forEach(collect);
+  };
+  collect(tree);
+  return definitions;
+}
+
 // Destinations to compare in Markdown: scheme-bearing absolute URLs from links, reference definitions and autolinks (including bare URLs such as `www.`),
 // plus image src values, whether absolute or relative. Pure `#見出し` anchors and relative link paths may harmlessly change during heading translation,
 // so ignore them. Ignore code content too.
@@ -206,12 +216,7 @@ export function extractLinks(md: string): Set<string> {
   const out = new Set<string>();
   const source = md.replace(/\r\n/g, "\n");
   const tree = markdown.parse(source) as unknown as MdNode;
-  const definitions = new Map<string, string>();
-  const collect = (node: MdNode): void => {
-    if (node.type === "definition" && node.identifier && node.url && !definitions.has(node.identifier.toUpperCase())) definitions.set(node.identifier.toUpperCase(), node.url);
-    node.children?.forEach(collect);
-  };
-  collect(tree);
+  const definitions = linkDefinitions(tree);
   const walk = (node: MdNode) => {
     if (node.type === "imageReference" && node.identifier) {
       const target = definitions.get(node.identifier.toUpperCase());
@@ -312,8 +317,8 @@ function checkCodeContent(source: string, translated: string, opts: { skipFenced
 }
 
 // Wide ratio bounds flag gross omissions or additions. Section ratios and
-// paragraph count differences are warnings. The minimum applies to ratios;
-// a section with any source prose must retain some prose in translation.
+// list item and paragraph count differences are warnings. The minimum applies
+// to ratios. A section with any source prose must retain some prose in translation.
 export const TRANSLATION_QUALITY_LIMITS = {
   minProseChars: 160,
   ratios: { compactToSpaced: [0.35, 5], spacedToCompact: [0.12, 2.5], other: [0.2, 4.5] },
@@ -418,16 +423,26 @@ function mathChanged(a: ReturnType<typeof qualityParts>, b: ReturnType<typeof qu
   });
 }
 
-function sectionProseLengths({ tree, source }: ReturnType<typeof qualityParts>): number[] {
+function linkLabel(node: MdNode): string {
+  return node.value ?? node.alt ?? (node.children ?? []).map(linkLabel).join("");
+}
+
+const destinationLabelKey = (text: string) =>
+  text.trim().replace(ABSOLUTE_URL, "").replace(/^\/\//, "").replace(/(?<!\/)\/+$/, "").toLowerCase();
+
+function sectionProseLengths(tree: MdNode): number[] {
   const lengths = [0];
+  const definitions = linkDefinitions(tree);
   const walk = (node: MdNode) => {
     if (node.type === "heading") {
       lengths.push(0);
       return;
     }
-    const start = node.position?.start.offset;
-    if (node.type === "link" && start !== undefined && source[start] === "<") return;
-    // Count prose at its leaves, including link labels and image descriptions.
+    const destination = node.type === "link" ? node.url
+      : node.type === "linkReference" && node.identifier ? definitions.get(node.identifier.toUpperCase())
+      : undefined;
+    if (destination && destinationLabelKey(linkLabel(node)) === destinationLabelKey(destination)) return;
+    // Count prose at its leaves, including descriptive link labels and image alt text.
     // Code and math are opaque nodes with no prose children.
     const text = node.type === "text" ? node.value : node.alt;
     if (text) lengths[lengths.length - 1] += proseLength(stripProseUrls(text));
@@ -476,10 +491,11 @@ function qualityMismatches(source: string, translated: string, opts: { from?: st
     }
   }
   if (a.counts.heading === b.counts.heading) {
-    const targetLengths = sectionProseLengths(b);
-    for (const [index, length] of sectionProseLengths(a).entries()) {
+    const targetLengths = sectionProseLengths(b.tree);
+    for (const [index, length] of sectionProseLengths(a.tree).entries()) {
       if (length > 0 && targetLengths[index] === 0) {
-        failures.push(`section ${index} has empty prose: translate the content of section ${index}`);
+        const section = index === 0 ? "the part before the first heading" : `the section under heading ${index}`;
+        failures.push(`empty prose in ${section}: translate the content of ${section}`);
       } else {
         const ratio = checkProse(length, targetLengths[index], bounds);
         if (ratio) warnings.push(`section ${index}: ${ratio}`);

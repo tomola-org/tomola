@@ -133,7 +133,23 @@ describe("post-body count and section checks", () => {
     const text = translated.replace("小さなカップを使う。\n\n", "");
     const result = inspectTranslation({ text: source, from: "en", to: "ja", field: "body" }, text, "fake");
     expect(result.flags).toContain("quality_mismatch");
-    expect(result.notes.join(" ")).toMatch(/translate.*(?:content of )?section 2/i);
+    expect(result.notes.join(" ")).toMatch(/translate the content of the section under heading 2/i);
+  });
+
+  it.each([
+    ["an email address", "contact@example.com", "<contact@example.com>"],
+    ["a destination used as a link label", "[example.com](https://example.com)", "<https://example.com>"],
+    ["a label with different case and a trailing slash", "[EXAMPLE.COM/](https://example.com)", "<https://example.com>"],
+    ["a formatted reference label", "[**example.com**][site]\n\n[site]: https://example.com", "<https://example.com>"],
+  ])("keeps a section visible when %s becomes an autolink", (_label, original, output) => {
+    const check = checkStructure(`# Contact\n\n${original}`, `# Coordonnées\n\n${output}`);
+    expect(check.flags).toEqual([]);
+  });
+
+  it("hides a section when an autolink drops its descriptive label", () => {
+    const check = checkStructure("# Notes\n\n[x](https://example.com/a)", "# Remarques\n\n<https://example.com/a>");
+    expect(check.flags).toEqual(["quality_mismatch"]);
+    expect(check.mismatches.join(" ")).toMatch(/empty prose/i);
   });
 
   it("hides a truncation when headings are missing and skips section comparison", () => {
@@ -156,14 +172,14 @@ describe("post-body count and section checks", () => {
     const opaque = "```\n# In code\n```\n\n$$\n# In math\n$$\n\nhttps://example.org/";
     for (const prose of ["**Read me.**", "- Read me.", "| Read me |\n| - |", "> Read me."]) {
       const check = checkStructure(`${prose}\n\n${opaque}\n\n# Heading`, `${opaque}\n\n# 見出し`);
-      expect(check.mismatches).toContainEqual(expect.stringMatching(/section 0.*empty/i));
+      expect(check.mismatches).toContainEqual(expect.stringMatching(/empty prose in the part before the first heading/i));
       expect(check.flags).toContain("quality_mismatch");
     }
     const details = checkStructure(
       ":::details\n## Nested\n[Read me](https://example.org/)\n:::\n\n# Heading",
       ":::details\n## 内側\n<https://example.org/>\n:::\n\n# 見出し",
     );
-    expect(details.mismatches).toContainEqual(expect.stringMatching(/section 1.*empty/i));
+    expect(details.mismatches).toContainEqual(expect.stringMatching(/empty prose in the section under heading 1/i));
     expect(details.flags).toContain("quality_mismatch");
   });
 

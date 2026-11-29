@@ -201,7 +201,7 @@ describe("link check", () => {
       expect((await extractLinks("[x](https://例え.jp/a)")).size).toBe(1);
       expect([...(await extractLinks("[x](https://例え.jp/a)"))][0]).toMatch(/^https:\/\/xn--/);
       expect((await checkStructure("[x](https://例え.jp/a)", "[x](https://例え.jp/b)")).flags).toEqual(["link_mismatch"]);
-      expect(extractLinks("[x](https://example.com/a)")).toEqual(extractLinks("<https://example.com/a>"));
+      expect((await checkStructure("[x](https://example.com/a)", "x <https://example.com/a>")).flags).not.toContain("link_mismatch");
     });
   });
 
