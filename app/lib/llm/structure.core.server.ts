@@ -14,10 +14,12 @@ import { unmatchedMath } from "./math-preservation.core.server";
 export function proseOf(md: string, excludeQuotes = false): string {
   const normalized = md.replace(/\r\n/g, "\n");
   const withoutCode = stripInlineCode(stripFencedCode(excludeQuotes ? stripNodes(normalized, "blockquote") : normalized).rest);
-  return stripNodes(stripNodes(withoutCode, "math"), "inlineMath")
-    // URLs extend through consecutive ASCII characters only; do not absorb unspaced Japanese or Chinese text immediately following the URL.
-    .replace(/https?:\/\/[^\s\u0080-\uffff]+|www\.[^\s\u0080-\uffff]+/g, "");
+  return stripProseUrls(stripNodes(stripNodes(withoutCode, "math"), "inlineMath"));
 }
+
+// Keep unspaced Japanese or Chinese prose immediately following a bare URL.
+const stripProseUrls = (text: string) => text.replace(/https?:\/\/[^\s\u0080-\uffff]+|www\.[^\s\u0080-\uffff]+/g, "");
+const proseLength = (text: string) => [...text.replace(/\s/g, "")].length;
 
 export type StructureCounts = {
   codeBlocks: number;
@@ -70,6 +72,7 @@ const markdown = createMarkdownProcessor();
 type MdNode = {
   type: string;
   url?: string | null;
+  alt?: string | null;
   identifier?: string;
   // Contents of code/inlineCode. lang/meta are the fence info string: python and title="x" in ```python title="x".
   value?: string;
@@ -308,8 +311,9 @@ function checkCodeContent(source: string, translated: string, opts: { skipFenced
   return { mismatches: out, countMismatch, contentChanged };
 }
 
-// Wide bounds catch gross omissions/inventions, not translation style. Short
-// prose and code/math-only posts are exempt from the length heuristic.
+// Wide ratio bounds flag gross omissions or additions. Section ratios and
+// paragraph count differences are warnings. The minimum applies to ratios;
+// a section with any source prose must retain some prose in translation.
 export const TRANSLATION_QUALITY_LIMITS = {
   minProseChars: 160,
   ratios: { compactToSpaced: [0.35, 5], spacedToCompact: [0.12, 2.5], other: [0.2, 4.5] },
@@ -414,33 +418,82 @@ function mathChanged(a: ReturnType<typeof qualityParts>, b: ReturnType<typeof qu
   });
 }
 
-export function qualityMismatches(source: string, translated: string, opts: { from?: string; to?: string }): string[] {
+function sectionProseLengths({ tree, source }: ReturnType<typeof qualityParts>): number[] {
+  const lengths = [0];
+  const walk = (node: MdNode) => {
+    if (node.type === "heading") {
+      lengths.push(0);
+      return;
+    }
+    const start = node.position?.start.offset;
+    if (node.type === "link" && start !== undefined && source[start] === "<") return;
+    // Count prose at its leaves, including link labels and image descriptions.
+    // Code and math are opaque nodes with no prose children.
+    const text = node.type === "text" ? node.value : node.alt;
+    if (text) lengths[lengths.length - 1] += proseLength(stripProseUrls(text));
+    node.children?.forEach(walk);
+  };
+  walk(tree);
+  return lengths;
+}
+
+function ratioBounds({ from, to }: { from?: string; to?: string }) {
+  if (!from || !to || from === to) return;
+  const compact = (lang: string) => ["ja", "zh-Hans", "zh-Hant", "th"].includes(lang);
+  const pair = compact(from) && !compact(to) ? "compactToSpaced" : !compact(from) && compact(to) ? "spacedToCompact" : "other";
+  return TRANSLATION_QUALITY_LIMITS.ratios[pair];
+}
+
+function checkProse(sourceLength: number, translationLength: number, bounds: ReturnType<typeof ratioBounds>): string | undefined {
+  if (!bounds || sourceLength < TRANSLATION_QUALITY_LIMITS.minProseChars) return;
+  const [min, max] = bounds;
+  const ratio = translationLength / sourceLength;
+  if (ratio < min || ratio > max) return `prose length ratio outside ${min}..${max}`;
+}
+
+function qualityMismatches(source: string, translated: string, opts: { from?: string; to?: string }) {
   const a = qualityParts(source), b = qualityParts(translated);
-  const out: string[] = [];
-  if (mathChanged(a, b, opts.to)) out.push("math content changed: copy every formula exactly");
-  for (const key of Object.keys(a.counts) as Array<keyof typeof a.counts>) {
-    const tolerance = key === "paragraph" && a.counts[key] >= TRANSLATION_QUALITY_LIMITS.paragraphToleranceFrom ? TRANSLATION_QUALITY_LIMITS.paragraphTolerance : 0;
-    if (Math.abs(a.counts[key] - b.counts[key]) > tolerance) out.push(`${key} count: ${a.counts[key]} -> ${b.counts[key]}`);
+  const failures: string[] = [], warnings: string[] = [];
+  if (mathChanged(a, b, opts.to)) failures.push("math content changed: copy every formula exactly");
+  // Preserve headings and tables as part of the document's structure.
+  for (const key of ["heading", "table"] as const) {
+    if (a.counts[key] !== b.counts[key]) failures.push(`${key} count: ${a.counts[key]} -> ${b.counts[key]}`);
   }
-  if (opts.from && opts.to && opts.from !== opts.to) {
-    const length = (text: string) => [...proseOf(text).replace(/\s/g, "")].length;
-    const sourceLength = length(source);
+  const tolerance = a.counts.paragraph >= TRANSLATION_QUALITY_LIMITS.paragraphToleranceFrom ? TRANSLATION_QUALITY_LIMITS.paragraphTolerance : 0;
+  if (Math.abs(a.counts.paragraph - b.counts.paragraph) > tolerance) {
+    warnings.push(`paragraph count: ${a.counts.paragraph} -> ${b.counts.paragraph}`);
+  }
+  if (a.counts.listItem !== b.counts.listItem) {
+    const change = a.counts.listItem < b.counts.listItem ? "added" : "removed";
+    warnings.push(`list items: ${a.counts.listItem} -> ${b.counts.listItem} (${change})`);
+  }
+  const bounds = ratioBounds(opts);
+  if (bounds) {
+    const sourceLength = proseLength(proseOf(source));
     if (sourceLength >= TRANSLATION_QUALITY_LIMITS.minProseChars) {
-      const compact = (lang: string) => ["ja", "zh-Hans", "zh-Hant", "th"].includes(lang);
-      const pair = compact(opts.from) && !compact(opts.to) ? "compactToSpaced" : !compact(opts.from) && compact(opts.to) ? "spacedToCompact" : "other";
-      const [min, max] = TRANSLATION_QUALITY_LIMITS.ratios[pair];
-      const ratio = length(translated) / sourceLength;
-      if (ratio < min || ratio > max) out.push(`prose length ratio outside ${min}..${max}: translate the whole source without additions`);
+      const ratio = checkProse(sourceLength, proseLength(proseOf(translated)), bounds);
+      if (ratio) failures.push(`${ratio}: translate the whole source without additions`);
     }
   }
-  return out;
+  if (a.counts.heading === b.counts.heading) {
+    const targetLengths = sectionProseLengths(b);
+    for (const [index, length] of sectionProseLengths(a).entries()) {
+      if (length > 0 && targetLengths[index] === 0) {
+        failures.push(`section ${index} has empty prose: translate the content of section ${index}`);
+      } else {
+        const ratio = checkProse(length, targetLengths[index], bounds);
+        if (ratio) warnings.push(`section ${index}: ${ratio}`);
+      }
+    }
+  }
+  return { failures, warnings };
 }
 
 export type StructureCheck = {
   ok: boolean;
   // Mismatch descriptions, e.g. `code blocks: 2 -> 1`, `links: 1 URL(s) not in the source`.
   mismatches: string[];
-  // Legacy count warnings remain visible; strong preservation failures use quality_mismatch.
+  // Structure warnings remain visible; preservation failures use quality_mismatch.
   flags: string[];
 };
 
@@ -463,7 +516,7 @@ function checkLinks(source: string, translated: string, mismatches: string[], fl
 }
 
 // Each source mention must survive. Retry both warning and quality failures once;
-// only quality failures hide a primary translation after the retry.
+// preservation and link failures hide a primary translation after the retry.
 export function checkStructure(source: string, translated: string, opts: { mentions?: readonly string[]; from?: string; to?: string } = {}): StructureCheck {
   const a = countStructure(source);
   const b = countStructure(translated);
@@ -477,11 +530,11 @@ export function checkStructure(source: string, translated: string, opts: { menti
   }
   if (a.codeBlocks !== b.codeBlocks) mismatches.push(`code blocks: ${a.codeBlocks} -> ${b.codeBlocks}`);
   const code = checkCodeContent(source, translated, { skipFenced: a.codeBlocks !== b.codeBlocks });
-  if (mismatches.length || code.countMismatch) flags.push(FLAG_STRUCTURE_MISMATCH);
-  const quality = qualityMismatches(source, translated, opts);
+  const { failures, warnings } = qualityMismatches(source, translated, opts);
+  if (mismatches.length || code.countMismatch || warnings.length) flags.push(FLAG_STRUCTURE_MISMATCH);
   const mentions = missingMentions(opts.mentions ?? [], proseOf(translated)).map(lost => `mentions: ${lost} missing`);
-  if ((code.contentChanged || quality.length || mentions.length) && !flags.includes(FLAG_QUALITY_MISMATCH)) flags.push(FLAG_QUALITY_MISMATCH);
-  mismatches.push(...code.mismatches, ...quality, ...mentions);
+  if ((code.contentChanged || failures.length || mentions.length) && !flags.includes(FLAG_QUALITY_MISMATCH)) flags.push(FLAG_QUALITY_MISMATCH);
+  mismatches.push(...code.mismatches, ...failures, ...warnings, ...mentions);
   checkLinks(source, translated, mismatches, flags);
   return { ok: mismatches.length === 0, mismatches, flags };
 }

@@ -344,7 +344,7 @@ pnpm translations:requeue --all-missing --lang fr --dry-run
 
 Run again without `--dry-run` after reviewing the scope. These commands require a configured primary engine; fake development engines still require `--allow-fake`. `pnpm langs:open <tag>` continues to cover all missing pairs in that language, including its dry-run estimate.
 
-After deploying a translation quality rule change, an operator can recheck saved machine translations of current titles and bodies using the deployed database settings. The default run prints the count and translation IDs. `--apply` rechecks the source version before clearing `quality_mismatch` and refreshing the primary body render. The command preserves other flags and uses local checks and rendering.
+After deploying a translation quality rule change, an operator can recheck saved machine translations of current titles and bodies using the deployed database settings. The default run prints the count and translation IDs. `--apply` rechecks the source version before clearing `quality_mismatch` and refreshing the primary body render. The command preserves other flags and adds `structure_mismatch` if the current checks produce that warning. It uses local checks and rendering.
 
 ```sh
 docker compose exec app pnpm exec tsx scripts/recheck-translation-quality.ts

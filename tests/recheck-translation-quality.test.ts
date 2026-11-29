@@ -63,3 +63,33 @@ it("previews and repairs only matching current machine translations, restoring t
   expect(byId.get(restored.id)?.html).toContain("katex");
   expect(await run(["--apply"])).toEqual({ status: 0, stdout: '{"count":0,"ids":[]}\n', stderr: "" });
 });
+
+it("replaces stale quality flags with count warnings and preserves other display exclusions", async () => {
+  const db = await createTestDb();
+  await addMember(db, "writer", "writer");
+  const body = "# 収穫\n\n- りんご\n- 梨\n\n# 準備\n\n冷やしてから出します。";
+  const topic = await createTopic(db, "writer", { lang: "ja", body });
+  if (!topic.ok) throw new Error(topic.error);
+  const [entry] = await db.select().from(entries).where(eq(entries.id, topic.id));
+  const input = { entryId: entry.id, sourceHash: entry.sourceHash, field: "body", kind: "primary", engine: "fake", flags: ["quality_mismatch"] };
+  const french = "# Récolte\n\n- Pommes et poires\n\n# Préparation\n\nServir frais.";
+  const [countOnly, linkFlag, emptySection] = await db.insert(translations).values([
+    { ...input, lang: "fr", text: french, htmlVersion: 1 },
+    { ...input, lang: "en", text: "# Harvest\n\n- Apples and pears\n\n# Preparation\n\nServe chilled. https://example.org/", flags: ["quality_mismatch", "link_mismatch"] },
+    { ...input, lang: "es", text: "# Cosecha\n\n- Manzanas y peras\n\n# Preparación" },
+  ]).returning();
+  const run = (args: string[]) => captureCli(output => runTranslationQualityRecheck(args, async () => db, output));
+  const list = () => db.select().from(translations).orderBy(asc(translations.id));
+  const view = async () => (await loadEntryDisplays(db, [{ id: topic.id, kind: "topic", sourceHash: entry.sourceHash, lang: "ja" }], { readLangs: ["fr"], displayLang: "fr" })).get(topic.id);
+  const before = await list();
+  expect((await view())?.translation).toBeNull();
+  const expected = { status: 0, stdout: JSON.stringify({ count: 2, ids: [countOnly.id, linkFlag.id] }) + "\n", stderr: "" };
+  expect(await run([])).toEqual(expected);
+  expect(await list()).toEqual(before);
+  expect(await run(["--apply"])).toEqual(expected);
+  const rows = await list();
+  expect(rows[0]).toMatchObject({ id: countOnly.id, flags: ["structure_mismatch"], htmlVersion: RENDER_VERSION });
+  expect(rows[1]).toMatchObject({ id: linkFlag.id, flags: ["link_mismatch", "structure_mismatch"] });
+  expect(rows[2]).toMatchObject({ id: emptySection.id, flags: ["quality_mismatch"] });
+  expect((await view())?.translation).toMatchObject({ kind: "primary", html: expect.stringContaining("Pommes et poires") });
+});

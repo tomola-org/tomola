@@ -1,7 +1,7 @@
 // Flags stored in translations.flags from LLM output checks.
 // Also used by browser display rules (app/lib/display.ts) to decide which primary flags prevent display, so this module is not server-only.
-// - structure_mismatch: code-count or structure warning after retry, including added Markdown or line breaks in post titles. Keep the primary visible unless another flag hides it.
-// - quality_mismatch: changed code/math contents, missing mentions/blocks or extreme prose length. Hide the primary.
+// - structure_mismatch: code, list item or paragraph count warning, extreme section prose ratio, or a title formatting warning. Keep the primary visible unless another flag hides it.
+// - quality_mismatch: changed code/math contents, missing mentions, changed details boundaries or heading/table counts, an empty translated section, or an extreme document prose ratio. Hide the primary.
 // - link_mismatch: translation contains URLs/links/images absent from source (possible prompt injection or URL rewrite). Hide the primary.
 // - untranslated: identical to source, with no translation. Hide the primary.
 // - untranslated_script/untranslated_similar: output resembles a source copy (little target script or high source similarity; app/lib/llm/copy-detection.server.ts).

@@ -3,7 +3,7 @@ import { closeDb, getOperatorDb, type Db } from "../app/lib/db/client.server";
 import { entries, translations } from "../app/lib/db/schema";
 import { tryRenderTranslationHtml } from "../app/lib/entries.server";
 import { isLang, isSourceLang } from "../app/lib/languages";
-import { FLAG_MARKDOWN_BUDGET, FLAG_OUTPUT_LEAK, FLAG_QUALITY_MISMATCH, HIDDEN_PRIMARY_FLAGS } from "../app/lib/llm/flags";
+import { FLAG_MARKDOWN_BUDGET, FLAG_OUTPUT_LEAK, FLAG_QUALITY_MISMATCH, FLAG_STRUCTURE_MISMATCH, HIDDEN_PRIMARY_FLAGS } from "../app/lib/llm/flags";
 import { inspectTranslation } from "../app/lib/llm/translate.server";
 import { withMarkdownPersistedRead } from "../app/lib/markdown-budget.server";
 import { RENDER_VERSION } from "../app/lib/markdown.server";
@@ -64,11 +64,13 @@ async function recheck(db: Db, apply: boolean): Promise<number[]> {
         continue;
       }
 
+      const flags = row.flags.filter(flag => flag !== FLAG_QUALITY_MISMATCH);
+      if (checked.flags.includes(FLAG_STRUCTURE_MISMATCH) && !flags.includes(FLAG_STRUCTURE_MISMATCH)) flags.push(FLAG_STRUCTURE_MISMATCH);
       const saved = await db.transaction(async tx => {
         const current = await lockReviewableEntry(tx, entryId);
         if (!current || current.sourceHash !== sourceHash || current.mentionRevision !== row.entryMentionRevision) return false;
         const updated = await tx.update(translations).set({
-          flags: sql`array_remove(${translations.flags}, ${FLAG_QUALITY_MISMATCH})`,
+          flags,
           updatedAt: new Date(),
           ...(rendered && { html: rendered.html, cardHtml: rendered.cardHtml, htmlVersion: RENDER_VERSION }),
         }).where(and(eq(translations.id, id), eq(translations.sourceHash, sourceHash), eq(translations.text, row.text),

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkStructure, countStructure, trimBareUrl } from "~/lib/llm/structure.core.server";
 import { pickTranslation } from "~/lib/display";
 import { buildTranslationPrompt, buildJudgePrompt } from "~/lib/llm/prompt.server";
+import { inspectTranslation } from "~/lib/llm/translation-inspect.core.server";
 import { estimateTranslationCost } from "~/lib/langs-open.server";
 import { translateChecked } from "~/lib/llm/translate.server";
 import { createFakeEngine } from "~/lib/llm/engines/fake.server";
@@ -29,7 +30,7 @@ describe("conservative translation quality checks", () => {
       ["・`x`\n・**強調**\n・$z$", "- `x`\n- **Emphasis**\n- $z$"],
       ["```\n・code\n```\n\n$$\n・x\n$$\n\n・一つ\n・二つ", "```\n・code\n```\n\n$$\n・x\n$$\n\n- First\n- Second"],
     ]) expect(checkStructure(source, translated)).toEqual({ ok: true, mismatches: [], flags: [] });
-    expect(checkStructure("・一つ\n・二つ\n・三つ", "- First").flags).toContain("quality_mismatch");
+    expect(checkStructure("・一つ\n・二つ\n・三つ", "- First").mismatches).toContain("list items: 3 -> 1 (removed)");
   });
   it("compares math content, including display math, without inspecting code", () => {
     expect(checkStructure("The value is $x+1$.", "値は $x+2$。").ok).toBe(false);
@@ -69,9 +70,8 @@ describe("conservative translation quality checks", () => {
     });
   });
   it("rejects omitted blocks and obvious partial translations", () => {
-    expect(checkStructure("# One\n\nText.\n\n# Two\n\nMore.", "# 一\n\n文。").ok).toBe(false);
-    expect(checkStructure("- First\n- Second\n- Third", "- 一つ").ok).toBe(false);
-    expect(checkStructure("A long source sentence. ".repeat(30), "短い訳。", { from: "en", to: "ja" }).ok).toBe(false);
+    expect(checkStructure("# One\n\nText.\n\n# Two\n\nMore.", "# 一\n\n文。").flags).toContain("quality_mismatch");
+    expect(checkStructure("A long source sentence. ".repeat(30), "短い訳。", { from: "en", to: "ja" }).flags).toContain("quality_mismatch");
     expect(checkStructure("Short name", "短い名前", { from: "en", to: "ja" }).ok).toBe(true);
   });
   it("trims hostile URL suffixes with a linear number of character visits", () => {
@@ -82,6 +82,115 @@ describe("conservative translation quality checks", () => {
       expect(visits).toBeLessThanOrEqual(raw.length * 2 + 1);
     }
     expect(trimBareUrl("https://example.org/a(b)).")).toBe("https://example.org/a(b)");
+  });
+});
+
+describe("post-body count and section checks", () => {
+  it("retries paragraph merges once and lets readers see the resulting translation", async () => {
+    const source = [
+      "観察に使う道具は次のとおり", "- ルーペ", "です。",
+      "記録する項目は", "- 葉の色", "とします。",
+      "観察に適した時刻は", "- 日の出", "です。",
+      "雨の日に使う場所は", "- 屋根の下", "とします。",
+    ].join("\n\n");
+    const translated = [
+      "Use this tool for observations:", "- A magnifier",
+      "Record the following:", "- Leaf color",
+      "The best time to observe is:", "- Sunrise",
+      "On rainy days, observe here:", "- Under a roof",
+    ].join("\n\n");
+    const fake = createFakeEngine();
+    const notes: Array<string | undefined> = [];
+    const result = await translateChecked({ ...fake, async translate(req) {
+      notes.push(req.retryNote);
+      return { ...await fake.translate(req), text: translated };
+    } }, { text: source, from: "ja", to: "en", field: "body" });
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toBeUndefined();
+    expect(notes[1]).toMatch(/paragraph count: 12 -> 8/);
+    expect(notes[1]).toMatch(/omissions or additions/i);
+    expect(notes[1]).toMatch(/merge or split paragraphs.*preserve.*meaning/i);
+    expect(notes[1]).not.toMatch(/(?:match|keep|same|exactly)[^.!?]*(?:paragraph|list item)|(?:paragraph|list item)[^.!?]*(?:exactly|same count)/i);
+    expect(result).toMatchObject({ text: translated, attempts: 2, flags: ["structure_mismatch"] });
+    const row = { kind: "primary", text: result.text, sourceHash: "h", flags: result.flags };
+    expect(pickTranslation([row], "h")).toBe(row);
+  });
+
+  it.each([
+    ["- りんご\n- 梨\n\n※ よく冷やす。", "- Apples\n- Pears\n\n* Serve chilled.", "list items: 2 -> 3 (added)"],
+    ["- りんご\n- 梨", "- Apples", "list items: 2 -> 1 (removed)"],
+    ["- りんご\n- 梨", "- Apples and pears", "list items: 2 -> 1 (removed)"],
+  ])("keeps list-count differences visible: %s → %s", (source, translated, reason) => {
+    expect(checkStructure(source, translated)).toMatchObject({
+      ok: false, flags: ["structure_mismatch"], mismatches: expect.arrayContaining([reason]),
+    });
+  });
+
+  const source = "# Seed\n\nPlant it.\n\n## Water\n\nUse a small cup.\n\n# Light\n\nOpen the shade.";
+  const translated = "# 種\n\n植える。\n\n## 水\n\n小さなカップを使う。\n\n# 光\n\n日よけを開ける。";
+
+  it("hides an empty short section with all headings retained and asks for its translation", () => {
+    const text = translated.replace("小さなカップを使う。\n\n", "");
+    const result = inspectTranslation({ text: source, from: "en", to: "ja", field: "body" }, text, "fake");
+    expect(result.flags).toContain("quality_mismatch");
+    expect(result.notes.join(" ")).toMatch(/translate.*(?:content of )?section 2/i);
+  });
+
+  it("hides a truncation when headings are missing and skips section comparison", () => {
+    expect(checkStructure(source, "# 種\n\n植える。")).toMatchObject({
+      flags: expect.arrayContaining(["quality_mismatch"]),
+      mismatches: expect.arrayContaining(["heading count: 3 -> 1"]),
+    });
+    expect(checkStructure(source, "# 種").mismatches.join(" ")).not.toContain("section");
+  });
+
+  it("keeps table counts and altered math as reasons to hide the primary", () => {
+    expect(checkStructure("Text.\n\n| A |\n| - |\n| B |", "文。").flags).toContain("quality_mismatch");
+    expect(checkStructure("First.\n\nThe value is $x+1$.", "最初の値は $x+2$。")).toMatchObject({
+      flags: ["structure_mismatch", "quality_mismatch"],
+      mismatches: expect.arrayContaining([expect.stringContaining("math content changed"), "paragraph count: 2 -> 1"]),
+    });
+  });
+
+  it("counts the preamble and prose in nested Markdown, treating code, math and URLs as empty", () => {
+    const opaque = "```\n# In code\n```\n\n$$\n# In math\n$$\n\nhttps://example.org/";
+    for (const prose of ["**Read me.**", "- Read me.", "| Read me |\n| - |", "> Read me."]) {
+      const check = checkStructure(`${prose}\n\n${opaque}\n\n# Heading`, `${opaque}\n\n# 見出し`);
+      expect(check.mismatches).toContainEqual(expect.stringMatching(/section 0.*empty/i));
+      expect(check.flags).toContain("quality_mismatch");
+    }
+    const details = checkStructure(
+      ":::details\n## Nested\n[Read me](https://example.org/)\n:::\n\n# Heading",
+      ":::details\n## 内側\n<https://example.org/>\n:::\n\n# 見出し",
+    );
+    expect(details.mismatches).toContainEqual(expect.stringMatching(/section 1.*empty/i));
+    expect(details.flags).toContain("quality_mismatch");
+  });
+
+  it("records a length warning when prose near a heading moves to the neighboring section", () => {
+    const original = "# Shade\n\nLook closely. The raised beds under the shade cloth hold water longer after heavy rain because evaporation is slower there. Check how far the damp soil extends below the top layer before watering.\n\n# Soil\n\nCheck the soil.";
+    const output = "# Ombre\n\nObservez bien.\n\n# Sol\n\nLes plates-bandes sous la toile d’ombrage restent humides plus longtemps après de fortes pluies, car l’eau s’y évapore plus lentement. Avant d’arroser, vérifiez jusqu’à quelle profondeur le sol reste humide sous la couche superficielle. Examinez le sol.";
+    const check = checkStructure(original, output, { from: "en", to: "fr" });
+    expect(check).toMatchObject({ ok: false, flags: ["structure_mismatch"],
+      mismatches: [expect.stringMatching(/section 1.*prose length ratio/i)] });
+  });
+
+  it("counts nested prose once for the section length threshold", () => {
+    const quote = "The soil dries slowly here. ".repeat(5);
+    const frame = (body: string) => `## Notes\n\n:::details\n> - ${body}\n:::`;
+    expect(checkStructure(frame(quote), frame("Bref."), { from: "en", to: "fr" }).ok).toBe(true);
+  });
+
+  // Known limitation: counts and lengths cannot establish that every idea survived.
+  it.each([
+    ["no-heading tail", "Inspect the soil.\n\nRecord its color.\n\nWash the cup.".split("\n\n").map(text => text.repeat(9)).join("\n\n"),
+      "Vérifiez le sol.".repeat(13), ["structure_mismatch"]],
+    ["a paragraph within a long section", `# Notes\n\n${"The soil dries slowly. ".repeat(12)}\n\nRecord the wind.`,
+      `# Notes\n\n${"Le sol sèche lentement. ".repeat(12)}`, ["structure_mismatch"]],
+    ["different content in a short section", "# Notes\n\nKeep the tray dry.", "# Notes\n\nArrosez tous les jours.", []],
+    ["duplication filling a gap", "# Notes\n\nInspect the soil.\n\nCheck the shade.", "# Notes\n\nVérifiez le sol.\n\nVérifiez le sol.", []],
+  ])("cannot detect the missing meaning in %s", (_case, original, output, flags) => {
+    expect(checkStructure(original, output, { from: "en", to: "fr" }).flags).toEqual(flags);
   });
 });
 
@@ -105,12 +214,11 @@ it("retries legacy code-count failures but still displays them, including previo
   expect(pickTranslation([{ ...existing, kind: "human", flags: ["quality_mismatch"] }], "h")).toMatchObject({ kind: "human" });
 });
 
-it("marks content changes, missing mentions and gross omissions separately from legacy count warnings", () => {
+it("marks content changes, missing mentions and gross omissions separately from count warnings", () => {
   for (const [source, translated, opts] of [
     ["Use `x`.", "`y` を使う。", {}],
     ["```\nx = 1\n```", "```\nx = 2\n```", {}],
     ["@hana へ。", "To Hana.", { mentions: ["@hana"] }],
-    ["一段落。\n\n二段落。", "One paragraph.", {}],
     ["A long source sentence. ".repeat(30), "短い訳。", { from: "en", to: "ja" }],
   ] as const) expect(checkStructure(source, translated, opts).flags).toContain("quality_mismatch");
 });
