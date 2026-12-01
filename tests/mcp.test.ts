@@ -43,6 +43,7 @@ import { loader as loginLoader, action as loginAction } from "~/routes/mcp-login
 import { action as confirmAction } from "~/routes/auth-confirm";
 import { loader as consentLoader, action as consentAction } from "~/routes/mcp-consent";
 import { addMember, createTestDb } from "./helpers/db";
+import { deferred } from "./helpers/deferred";
 import { setVote } from "~/lib/votes.server";
 import { parse } from "yaml";
 import { parseBlocks } from "./helpers/md";
@@ -920,6 +921,7 @@ describe("OAuth registration and immediate revocation", () => {
     expect((await modern("server/discover", reconnect.access_token)).status).toBe(200);
     expect((await modern("server/discover", token.access_token)).status).toBe(401);
   });
+
   it("denies consent with every checkbox cleared and rejects accepting no permission", async () => {
     const clientId = await register();
     const params = new URLSearchParams({ client_id: clientId, redirect_uri: `${base}/callback`, response_type: "code", scope: "read", code_challenge_method: "S256", code_challenge: createHash("sha256").update("v".repeat(64)).digest("base64url"), state: "deny-empty", resource: `${base}/mcp` });
@@ -1051,7 +1053,7 @@ describe("OAuth registration and immediate revocation", () => {
     clock.advance(61_000);
     name = "Updated CIMD fixture";
     try {
-      const forcedRollback = vi.spyOn(db, "transaction").mockImplementationOnce((work, config) => transaction(async tx => {
+      const forcedRollback = vi.spyOn(db, "transaction").mockImplementation((work, config) => transaction(async tx => {
         await work(tx);
         expect(await tx.query.oauthClient.findFirst({ where: eq(oauthClient.clientId, clientId) })).toMatchObject({ name });
         throw rollback;
@@ -1067,6 +1069,63 @@ describe("OAuth registration and immediate revocation", () => {
       expect(document).toHaveBeenCalledTimes(3);
       expect(await db.query.oauthClient.findFirst({ where: eq(oauthClient.clientId, clientId) })).toMatchObject({ name });
     } finally { clock.restore(); }
+  });
+
+  async function cimdConsentFixture(name: string, accept: "yes" | "no") {
+    const clientId = `https://consent-client.example.net/${name}.json`;
+    const params = new URLSearchParams({ client_id: clientId, redirect_uri: `${base}/callback`, response_type: "code",
+      scope: "read", code_challenge_method: "S256", code_challenge: "a".repeat(43), prompt: "consent" });
+    const document = vi.fn(async () => cimdFixture(clientId, {}, { "Cache-Control": "no-store" }));
+    metadataFixtures.set(clientId, document);
+    const authorization = await fetch(`${base}/api/auth/oauth2/authorize?${params}`, { headers: { cookie }, redirect: "manual" });
+    const consentUrl = new URL(authorization.headers.get("location")!, base);
+    expect(consentUrl.pathname).toBe("/mcp/consent");
+    document.mockClear();
+    const submit = () => consentAction({ request: new Request(consentUrl, { method: "POST", headers: { cookie, origin: base },
+      body: new URLSearchParams({ accept, oauth_query: consentUrl.searchParams.toString(), scope: "read" }) }) } as never);
+    return { clientId, document, submit };
+  }
+
+  it.each(["yes", "no"] as const)("returns a retryable result when consent metadata is busy (%s)", async accept => {
+    const { clientId, document, submit } = await cimdConsentFixture(`busy-${accept}`, accept);
+    document.mockRejectedValueOnce(new MetadataFetchBusy("Metadata fetch budget exhausted"));
+    await expect(submit()).resolves.toMatchObject({ data: { error: "temporarily_unavailable" }, init: { status: 429 } });
+    expect(await db.query.oauthConsent.findFirst({ where: eq(oauthConsent.clientId, clientId) })).toBeUndefined();
+    expect(document).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["yes", "no"] as const)("prepares CIMD metadata before completing consent (%s)", async accept => {
+    const { clientId, document, submit } = await cimdConsentFixture(accept, accept);
+    const entered = deferred<number>();
+    const release = deferred();
+    let transactions = 0;
+    const transaction = db.transaction.bind(db);
+    const spy = vi.spyOn(db, "transaction").mockImplementation(async (work, config) => {
+      transactions++;
+      try { return await transaction(work, config); }
+      finally { transactions--; }
+    });
+    document.mockImplementationOnce(async () => {
+      entered.resolve(transactions);
+      await release.promise;
+      return cimdFixture(clientId, {}, { "Cache-Control": "no-store" });
+    });
+    const completion = submit().catch((result: unknown) => result);
+    try {
+      expect(await Promise.race([entered.promise, completion])).toBe(0);
+      expect(transactions).toBe(0);
+    } finally {
+      release.resolve();
+      await completion;
+      spy.mockRestore();
+    }
+    expect(document).toHaveBeenCalledTimes(1);
+    const response = await completion;
+    expect(response).toBeInstanceOf(Response);
+    const destination = new URL((response as Response).headers.get("location")!);
+    expect(destination.pathname).toBe("/callback");
+    if (accept === "yes") expect(destination.searchParams.get("code")).toBeTruthy();
+    else expect(destination.searchParams.get("error")).toBe("access_denied");
   });
 
   it("returns a retryable error when CIMD metadata fetch capacity is unavailable", async () => {

@@ -7,6 +7,7 @@ import { REAUTH_RETURN_PARAM } from "~/lib/notice-params";
 import { bindAuthToDatabase, getAuth, type Auth } from "./auth.server";
 import { collectSessionCookies } from "./session-cookies.server";
 import { reauthenticationPath, type Reauthentication } from "~/lib/reauth";
+import type { MetadataSources } from "~/lib/mcp/cimd-cache.server";
 
 export const CREDENTIAL_FRESH_MS = 24 * 3600_000;
 export function reauthenticationUrl(returnTo: string, reauth?: Reauthentication): string {
@@ -32,11 +33,11 @@ export function isCredentialSessionFresh(createdAt: unknown, now = Date.now()): 
 // Credential creation and complete revocation share the profile mutex. Re-read
 // the session inside it: a request authenticated before revocation may not mint
 // a new credential after the revocation commits.
-export async function withCredentialSession<T>(db: Db, userId: string, request: Request, returnTo: string, run: (tx: Tx, auth: Auth) => Promise<T>): Promise<T> {
+export async function withCredentialSession<T>(db: Db, userId: string, request: Request, returnTo: string, run: (tx: Tx, auth: Auth) => Promise<T>, metadataSources?: MetadataSources): Promise<T> {
   return db.transaction(async tx => {
     const [member] = await tx.select({ id: profiles.userId }).from(profiles).where(eq(profiles.userId, userId)).for("update");
     if (!member) throw redirect("/onboarding");
-    const auth = bindAuthToDatabase(await getAuth(), tx);
+    const auth = bindAuthToDatabase(await getAuth(), tx, metadataSources);
     const { response: current, headers } = await auth.api.getSession({ headers: request.headers, returnHeaders: true });
     collectSessionCookies(headers);
     if (!current || current.user.id !== userId || !isCredentialSessionFresh(current.session.createdAt)) throw redirect(reauthenticationUrl(returnTo));

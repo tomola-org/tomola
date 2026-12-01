@@ -3,7 +3,7 @@ import { Field, FieldLabel } from "~/components/ui/field";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Button } from "~/components/ui/button";
 import { data, Form, redirect, redirectDocument } from "react-router";
-import { bindAuthToDatabase, getAuth } from "~/lib/auth/auth.server";
+import { authMetadataSources, bindAuthToDatabase, getAuth } from "~/lib/auth/auth.server";
 import { eq } from "drizzle-orm";
 import { oauthClient } from "~/lib/db/schema";
 import { requireMember, getSessionUser, getCredentialSessionFresh } from "~/lib/auth/session.server";
@@ -17,6 +17,7 @@ import { m } from "~/paraglide/messages.js";
 import { GuestHeader } from "~/components/guest-header";
 import type { Route } from "./+types/mcp-consent";
 import { reauthenticationUrl, withCredentialSession } from "~/lib/auth/credential-session.server";
+import { MetadataFetchBusy, withPreparedMetadata } from "~/lib/mcp/cimd.server";
 export const headers = () => ({ "Cache-Control": "private, no-store" });
 export function meta() { return [{ title: m.mcp_connect_title() }]; }
 async function loaderImplementation({ request }: Route.LoaderArgs) {
@@ -57,16 +58,28 @@ export async function action({ request }: Route.ActionArgs) {
   // Keeping the connection alone is not a permission: read, draft or media must be chosen.
   if (accept && scope.every((item) => item === "offline_access")) throw data("Select a permission", { status: 400 });
   if (accept && scope.some(item => item === "draft" || item === "media") && !(await getWriter(db, user.id)).ok) throw data("Writing permission unavailable", { status: 403 });
-  const approve = async (tx: Tx, transactional: typeof auth) => {
-    await tx.select({ id: oauthClient.id }).from(oauthClient).where(eq(oauthClient.clientId, consent.clientId)).for("no key update");
-    return transactional.api.oauth2Consent({ request, headers: request.headers, body: { accept, ...(accept ? { scope: scope.join(" ") } : {}), oauth_query: consent.query } });
-  };
-  const result = accept
-    ? await withCredentialSession(db, user.id, request, `/mcp/consent?${consent.query}`, approve)
-    : await db.transaction(tx => approve(tx, bindAuthToDatabase(auth, tx)));
-  const next = await authorizationRedirect(result);
-  if (!next) throw data("Authorization failed", { status: 400 });
-  throw redirect(next);
+  const body = { accept, ...(accept ? { scope: scope.join(" ") } : {}), oauth_query: consent.query };
+  try {
+    const result = await withPreparedMetadata(authMetadataSources(auth), request.signal, (metadataSources, requirePrepared) => {
+      const submit = async (tx: Tx, transactional: typeof auth) => {
+        await tx.select({ id: oauthClient.id }).from(oauthClient).where(eq(oauthClient.clientId, consent.clientId)).for("no key update");
+        try {
+          return await transactional.api.oauth2Consent({ request, headers: request.headers, body });
+        } finally {
+          requirePrepared();
+        }
+      };
+      return accept
+        ? withCredentialSession(db, user.id, request, `/mcp/consent?${consent.query}`, submit, metadataSources)
+        : db.transaction(tx => submit(tx, bindAuthToDatabase(auth, tx, metadataSources)));
+    });
+    const next = await authorizationRedirect(result);
+    if (!next) throw data("Authorization failed", { status: 400 });
+    throw redirect(next);
+  } catch (error) {
+    if (!(error instanceof MetadataFetchBusy)) throw error;
+    return data({ error: "temporarily_unavailable" as const }, { status: 429 });
+  }
 }
 export default function McpConsent({ loaderData, actionData }: Route.ComponentProps) {
   if ("expired" in loaderData) return <AuthorizationExpired signedIn={loaderData.signedIn === true} />;
@@ -78,6 +91,7 @@ export default function McpConsent({ loaderData, actionData }: Route.ComponentPr
       {loaderData.scopes.filter((scope) => scope !== "offline_access").map((scope) => <div key={scope}><Field orientation="horizontal" className="min-w-0 w-auto"><FieldLabel className="flex items-center gap-2 "><Checkbox name="scope" value={scope} defaultChecked />{scope === "media" ? m.media_upload_permission() : scope === "read" ? m.mcp_scope_read() : m.mcp_scope_draft()}</FieldLabel></Field>{scope === "media" && <p className="ui-help text-muted-foreground">{m.media_upload_help()}</p>}</div>)}
       {hasPermissions && keeps && <><input type="hidden" name="scope" value="offline_access" /><p>{m.mcp_scope_offline({ settings: m.settings_connections_link() })}</p></>}
       {!hasPermissions && <p role="alert">{m.mcp_no_permissions()}</p>}
+      {actionData && "error" in actionData && <p role="alert">{m.error_unavailable()}</p>}
       <div className="mt-4 flex flex-wrap gap-3">{hasPermissions && <Button name="accept" value="yes" type="submit">{m.mcp_allow()}</Button>}<Button variant="outline" name="accept" value="no" type="submit">{m.mcp_deny()}</Button></div>
       {hasPermissions && <p className="ui-help text-muted-foreground">{m.mcp_after_allow()}</p>}
     </Form>
