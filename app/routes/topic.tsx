@@ -296,7 +296,9 @@ async function loaderImplementation({ request, params }: Route.LoaderArgs) {
     };
   })();
   const nushiPromise = (async () => {
-    const nushi = topicVisible ? await threadNushi(db, topic.id, [topic.id, ...replies.map(reply => reply.id)], displayLang) : { available: false, answers: [], requests: [] };
+    const nushi = topicVisible
+      ? await threadNushi(db, topic.id, [topic.id, ...replies.map(reply => reply.id)], displayLang, shown.map(entry => entry.id))
+      : { available: false, answers: [], requests: [] };
     const refreshable = await Promise.all(nushi.answers.map(async answer => await canRefreshNushi(db, answer, user?.id) ? answer.id : null));
     return { nushi, refreshable: refreshable.filter((id): id is number => id !== null) };
   })();

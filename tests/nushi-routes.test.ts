@@ -4,7 +4,7 @@ import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { expectModerationReauthentication, withStaleSession } from "./helpers/reauth";
 import { createTopic } from "~/lib/entries.server";
 import { buildThreadMarkdown } from "~/lib/md/thread.server";
-import { entries, moderationActions, nushiAnswers, nushiReports, nushiRequests, rateLimits } from "~/lib/db/schema";
+import { entries, moderationActions, nushiAnswers, nushiReports, nushiRequests, nushiSources, rateLimits } from "~/lib/db/schema";
 import { personalVillage } from "~/lib/personal-villages.server";
 import { setTopicNushi, setVillageNushi } from "~/lib/nushi-settings.server";
 import { processNushiRequest } from "~/lib/nushi.server";
@@ -32,6 +32,45 @@ beforeAll(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 afterAll(async () => { await h.restore(); vi.unstubAllEnvs(); });
+
+it("keeps request status on shown replies and preserves answered call markers", async () => {
+  const { loader } = await import("~/routes/topic");
+  const { m } = await import("~/paraglide/messages.js");
+  const owner = h.ids.znushi_route_owner;
+  const village = (await personalVillage(h.db, owner))!;
+  const now = new Date();
+  const [topic] = await h.db.insert(entries).values({
+    kind: "topic", authorId: owner, villageId: village.id, body: "Orchard paths.", lang: "en",
+  }).returning({ id: entries.id });
+  const reply = { kind: "reply", threadId: topic.id, authorId: owner, lang: "en", body: "Orchard notes." } as const;
+  const [queued, failed, answered, visible] = await h.db.insert(entries).values([
+    { ...reply, hiddenAt: now }, { ...reply, deletedAt: now }, { ...reply, hiddenAt: now }, reply,
+  ]).returning({ id: entries.id });
+  await h.db.insert(entries).values({ ...reply, parentId: failed.id });
+  const call = { threadId: topic.id, villageId: village.id, callerId: owner, revision: 0, sourceHash: "fixture", expiresAt: now };
+  const requests = await h.db.insert(nushiRequests).values([
+    { ...call, entryId: queued.id, state: "pending" },
+    { ...call, entryId: failed.id, state: "failed", failure: "budget" },
+    { ...call, entryId: answered.id, state: "answered" },
+    { ...call, entryId: visible.id, state: "pending" },
+  ]).returning({ id: nushiRequests.id });
+  const [answer] = await h.db.insert(nushiAnswers).values({
+    requestId: requests[2].id, answer: { status: "not_confirmed", readings: [], citations: [] },
+    scope: { posts: 1, from: null, to: null, truncated: false, materialLanguage: "en", answerLangCode: null, materialIndex: [] },
+    lang: "en", engine: "fake", model: "fake", promptVersion: "fixture",
+  }).returning({ id: nushiAnswers.id });
+  await h.db.insert(nushiSources).values({
+    answerId: answer.id, entryId: answered.id, authorId: owner, author: "znushi_route_owner", createdAt: now, revision: 0, sourceHash: "fixture",
+  });
+
+  const page = await loader(h.args(h.request(`/t/${topic.id}?lang=en`), { id: String(topic.id) }));
+  for (const id of [queued.id, failed.id, answered.id]) expect(page.replies.find(row => row.id === id)?.placeholder).toMatch(/hidden|deleted/);
+  expect(page.nushi.pending).toEqual([requests[3].id]);
+  expect(page.nushi.entries[queued.id]).toBeUndefined();
+  expect(page.nushi.entries[failed.id]).toBeUndefined();
+  expect(page.nushi.entries[visible.id]).toContain("data-nushi-status");
+  expect(page.nushi.entries[answered.id]).toContain(m.nushi_source_unavailable());
+});
 
 it("allows anonymous public reads, marks the author as AI, and uses no-store", async () => {
   const response = await read(h.args(h.request(`/nushi/${answerId}.json?lang=en`), { id: String(answerId) }));
