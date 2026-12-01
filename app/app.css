@@ -64,6 +64,33 @@
   .logo > :last-child { all: unset; }
 }
 
+@media screen {
+  body:has(> [data-test-site-notice]) .logo {
+    position: relative;
+    &::after {
+      /* The notice already identifies the site to assistive technology. */
+      content: "TEST" / "";
+      position: absolute;
+      inset-block-end: -.5rem;
+      inset-inline: 0;
+      margin-inline: auto;
+      inline-size: max-content;
+      padding: 1px .25rem;
+      border: 1px solid currentColor;
+      border-radius: .25rem;
+      background-color: var(--notice);
+      color: var(--notice-foreground);
+      font: 700 .625rem/1 var(--font-ui);
+      pointer-events: none;
+      @media (forced-colors: active) {
+        forced-color-adjust: none;
+        background-color: Canvas;
+        color: CanvasText;
+      }
+    }
+  }
+}
+
 .site-navigation { display: none; }
 .site-navigation-header-links { display: contents; }
 /* The side column sits in the left margin beside the centred site frame. The one boundary below decides both the column and the header links it replaces.
