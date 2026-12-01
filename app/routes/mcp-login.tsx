@@ -18,6 +18,7 @@ import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceIpLimit } from "~/lib/http/limits.server";
 import { getActiveMember } from "~/lib/members.server";
 import { loadConsentRequest, authorizationRedirect, consentRequestValid } from "~/lib/mcp/consent.server";
+import { MetadataClientRateLimited, withMetadataClientAdmission } from "~/lib/mcp/registration-limits.server";
 import { AuthorizationExpired } from "~/components/mcp-expired";
 import { getCredentialSessionFresh } from "~/lib/auth/session.server";
 import { GuestHeader } from "~/components/guest-header";
@@ -44,7 +45,12 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
     if (!(await getActiveMember(db, member.id))) throw redirect("/onboarding");
     // A login older than 24 hours never lets the provider issue a code from here, even when a consent exists: the consent screen asks for the check first.
     if (!(await getCredentialSessionFresh(request))) throw redirect(`/mcp/consent?${consent.query}`);
-    const result = await auth.api.oauth2Continue({ request, headers: request.headers, body: { postLogin: true, oauth_query: consent.query } });
+    const result = await withMetadataClientAdmission(() => auth.api.oauth2Continue({
+      request, headers: request.headers, body: { postLogin: true, oauth_query: consent.query },
+    })).catch((error: unknown) => {
+      if (error instanceof MetadataClientRateLimited) throw error.toResponse();
+      throw error;
+    });
     const next = await authorizationRedirect(result);
     if (!next || new URL(next, request.url).searchParams.has("error")) throw data("Authorization continuation failed", { status: 400 });
     throw redirect(next);

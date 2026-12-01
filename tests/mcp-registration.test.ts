@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth } from "~/lib/auth/auth.server";
 import type { Db } from "~/lib/db/client.server";
-import { oauthClient, oauthConsent } from "~/lib/db/schema";
+import { oauthClient, oauthConsent, rateLimits } from "~/lib/db/schema";
 import { DCR_JWKS_DISCOVERY_ID } from "~/lib/mcp/cimd.server";
 import { action, loader } from "~/routes/api.auth";
 import { addMember, createTestDb } from "./helpers/db";
@@ -112,11 +112,39 @@ describe("OAuth client registration", () => {
 });
 
 describe("OAuth metadata-document client registration", () => {
-  it("limits new clients per address before sign-in and accepts known clients and signed-in members", async () => {
+  it.each(["token", "revoke"])("returns a retryable response when the metadata-document quota is exhausted (%s)", async (endpoint) => {
+    const ip = "192.0.2.12";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const metadataFetch = vi.fn(async () => new Response(null, { status: 404 }));
+    globals.__tomolaAuth = Promise.resolve(createAuth(db, { ...authOptions, metadataFetch }));
+    await db.insert(rateLimits).values({ key: `oauth:cimd:ip:${ip}`, count: 20,
+      windowStart: new Date("2026-06-04T10:00:00Z"), expiresAt: new Date("2026-06-04T11:00:00Z") });
+    const request = (address: string) => action({ request: new Request(`${baseURL}/api/auth/oauth2/${endpoint}`, {
+      method: "POST", headers: { "x-forwarded-for": address },
+      body: new URLSearchParams({ client_id: "https://client.example.org/unavailable.json",
+        ...(endpoint === "token" ? { grant_type: "refresh_token", refresh_token: "fixture" } : { token: "fixture" }) }),
+    }) } as never);
+
+    const limited = await request(ip);
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "temporarily_unavailable" });
+    expect(limited.headers.get("Retry-After")).toBe("3000");
+    expect(metadataFetch).not.toHaveBeenCalled();
+    expect(await db.$count(oauthClient)).toBe(0);
+    expect(warn.mock.calls).toEqual([["[http] OAuth new metadata-document client rate limited (limit=20)"]]);
+
+    expect((await request("192.0.2.13")).status).not.toBe(429);
+    expect(metadataFetch).toHaveBeenCalledOnce();
+    expect(await db.select({ key: rateLimits.key, count: rateLimits.count }).from(rateLimits)).toContainEqual({
+      key: "oauth:cimd:ip:192.0.2.13", count: 1,
+    });
+  });
+
+  it("shares the new-client quota before and after sign-in and refreshes known clients", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const metadataFetch = vi.fn(async (input: RequestInfo | URL) => Response.json({
       ...registration, client_id: String(input), grant_types: ["authorization_code"], response_types: ["code"], scope: "read",
-    }));
+    }, { headers: { "cache-control": "no-store" } }));
     let mailToken = "";
     const auth = createAuth(db, { ...authOptions, metadataFetch, sendMagicLink: async ({ token }) => { mailToken = token; } });
     globals.__tomolaAuth = Promise.resolve(auth);
@@ -125,16 +153,17 @@ describe("OAuth metadata-document client registration", () => {
     const signIn = await auth.api.magicLinkVerify({ query: { token: mailToken }, headers: new Headers(), asResponse: true });
     const cookie = signIn.headers.getSetCookie().map(value => value.split(";")[0]).join("; ");
     const clientId = (id: number) => `https://client.example.org/client-${id}.json`;
-    const authorize = (id: number, sessionCookie?: string, ip = "192.0.2.12") => {
-      const query = new URLSearchParams({ client_id: clientId(id), redirect_uri: redirectURI, response_type: "code", scope: "read",
+    const authorize = (id: number, sessionCookie?: string, ip = "192.0.2.12", responseType = "code") => {
+      const query = new URLSearchParams({ client_id: clientId(id), redirect_uri: redirectURI, response_type: responseType, scope: "read",
         code_challenge_method: "S256", code_challenge: createHash("sha256").update("a".repeat(64)).digest("base64url") });
       return loader({ request: new Request(`${baseURL}/api/auth/oauth2/authorize?${query}`, {
-        headers: { "x-forwarded-for": ip, ...(sessionCookie ? { cookie: sessionCookie } : {}) },
+        headers: { accept: "text/html", ...(ip ? { "x-forwarded-for": ip } : {}), ...(sessionCookie ? { cookie: sessionCookie } : {}) },
       }) } as never);
     };
     const destination = (response: Response) => new URL(response.headers.get("location")!, baseURL).pathname;
 
-    for (let id = 1; id <= 20; id++) expect(destination(await authorize(id))).toBe("/mcp/login");
+    expect(destination(await authorize(1, cookie))).toBe("/mcp/consent");
+    for (let id = 2; id <= 20; id++) expect(destination(await authorize(id))).toBe("/mcp/login");
     expect(await db.$count(oauthClient)).toBe(20);
     expect(metadataFetch).toHaveBeenCalledTimes(20);
     const limited = await authorize(21);
@@ -145,9 +174,14 @@ describe("OAuth metadata-document client registration", () => {
     expect(await db.$count(oauthClient)).toBe(20);
     expect(metadataFetch).toHaveBeenCalledTimes(20);
 
-    expect(destination(await authorize(1))).toBe("/mcp/login");
-    expect(destination(await authorize(21, cookie))).toBe("/mcp/consent");
+    expect(destination(await authorize(2))).toBe("/mcp/login");
+    expect(metadataFetch).toHaveBeenCalledTimes(21);
+    expect((await authorize(21, cookie)).status).toBe(429);
+    expect((await authorize(21, undefined, "192.0.2.12", "")).status).toBe(429);
+    expect(await db.$count(oauthClient)).toBe(20);
+    expect(metadataFetch).toHaveBeenCalledTimes(21);
     expect(destination(await authorize(22, undefined, "192.0.2.13"))).toBe("/mcp/login");
+    expect(destination(await authorize(23, undefined, ""))).toBe("/mcp/login");
     expect(await db.$count(oauthClient)).toBe(22);
   });
 });

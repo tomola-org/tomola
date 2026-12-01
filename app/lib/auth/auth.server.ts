@@ -113,7 +113,7 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
       const result = ctx.context.returned;
       if (result && typeof result === "object" && "challenge" in result && typeof result.challenge === "string") return ctx.json({ ...result, userVerification: "required" });
     }) },
-    plugins: [...authPlugins(opts.sendMagicLink, { baseURL: opts.baseURL, metadataSources }), passkeySessionPlugin],
+    plugins: [...authPlugins(opts.sendMagicLink, { baseURL: opts.baseURL, db, metadataSources }), passkeySessionPlugin],
     // Better Auth disables origin checks by default under NODE_ENV=test. Always enable them in every environment.
     // disableIpTracking: do not store IP addresses in sessions (minimize personal data). This also disables Better Auth's own HTTP rate limit
     // based on IPs, but the app has its own login rate limit (magic-link.server.ts) and an HTTP endpoint allowlist (endpoints.server.ts).

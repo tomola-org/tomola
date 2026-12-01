@@ -137,7 +137,10 @@ export function createCimdMetadataSources(fetch: MetadataFetch): MetadataSources
   };
 }
 
-export function mcpCimdDiscovery(sources: MetadataSources): ClientDiscovery {
+export function mcpCimdDiscovery(
+  sources: MetadataSources,
+  admitNewClient?: (ctx: Parameters<ClientDiscovery["resolve"]>[0]) => Promise<void>,
+): ClientDiscovery {
   const attempts = new AsyncLocalStorage<{ temporaryFailure?: TemporarilyUnavailableCimd; body?: string }>();
   const logged = new WeakSet<object>();
   const discovery = createCimdClientDiscovery({
@@ -162,6 +165,7 @@ export function mcpCimdDiscovery(sources: MetadataSources): ClientDiscovery {
         // The provider has just read this row. Use its current flags and
         // metadata, including changes applied by another process.
         if (existingClient && sources.isFresh(clientId)) return existingClient;
+        if (!existingClient && admitNewClient) await admitNewClient(ctx);
         try {
           const client = await discovery.resolve(ctx, clientId, existingClient);
           if (client && attempt.body !== undefined) sources.confirm(clientId, attempt.body);

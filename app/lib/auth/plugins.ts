@@ -5,6 +5,8 @@ import { mcp } from "@better-auth/mcp";
 import type { ClientDiscovery } from "@better-auth/oauth-provider";
 import { DCR_JWKS_DISCOVERY_ID, sharedMetadataSources } from "~/lib/mcp/cimd.server";
 import { mcpCimdDiscovery, type MetadataSources } from "~/lib/mcp/cimd-cache.server";
+import { admitNewMetadataClient } from "~/lib/mcp/registration-limits.server";
+import type { Db } from "~/lib/db/client.server";
 import { browserBindingIdentifier, browserNonceDigest, validBrowserNonce } from "./magic-link-browser.server";
 import { magicLinkNextIdentifier, safeMagicLinkNext } from "./magic-link-next.server";
 import { magicLinkInvitationIdentifier, parseInvitationRef } from "./invitation-ref.server";
@@ -30,9 +32,11 @@ export type SendMagicLink = (
 
 // Derive the passkey rpID (hostname) and origin from baseURL (BETTER_AUTH_URL). Passkeys work only on the site where they were registered
 // (a different rpID prevents the browser from offering another site's credentials). Compare origin with what the browser sends, without relying on the request's Origin header.
-export function authPlugins(sendMagicLink: SendMagicLink, opts: { baseURL: string; metadataSources?: MetadataSources }) {
+export function authPlugins(sendMagicLink: SendMagicLink, opts: { baseURL: string; db?: Db; metadataSources?: MetadataSources }) {
   const site = new URL(opts.baseURL);
   const metadataSources = opts.metadataSources ?? sharedMetadataSources();
+  const { db } = opts;
+  const cimd = mcpCimdDiscovery(metadataSources, db && (ctx => admitNewMetadataClient(db, ctx)));
   const dcrJwks: ClientDiscovery = {
     id: DCR_JWKS_DISCOVERY_ID,
     matches: () => true,
@@ -120,7 +124,7 @@ export function authPlugins(sendMagicLink: SendMagicLink, opts: { baseURL: strin
       accessTokenExpiresIn: MCP_ACCESS_TOKEN_SECONDS,
       refreshTokenReuseInterval: 30,
       storeTokens: { hash: async (token) => hashMagicLinkToken(token) },
-      extensions: [{ clientDiscovery: [mcpCimdDiscovery(metadataSources), dcrJwks] }, { claims: { accessToken: async ({ ctx, client, user, grantType }) => {
+      extensions: [{ clientDiscovery: [cimd, dcrJwks] }, { claims: { accessToken: async ({ ctx, client, user, grantType }) => {
         if (!user) throw new Error("MCP requires a member authorization grant");
         // A new consent gets a new id. Old JWTs remain rejected after revoke/reconnect, even if still signed and unexpired.
         const consent = await ctx.context.adapter.findOne<{ id: string }>({

@@ -18,6 +18,7 @@ import { GuestHeader } from "~/components/guest-header";
 import type { Route } from "./+types/mcp-consent";
 import { reauthenticationUrl, withCredentialSession } from "~/lib/auth/credential-session.server";
 import { MetadataFetchBusy, withPreparedMetadata } from "~/lib/mcp/cimd.server";
+import { MetadataClientRateLimited, withMetadataClientAdmission } from "~/lib/mcp/registration-limits.server";
 export const headers = () => ({ "Cache-Control": "private, no-store" });
 export function meta() { return [{ title: m.mcp_connect_title() }]; }
 async function loaderImplementation({ request }: Route.LoaderArgs) {
@@ -64,7 +65,7 @@ export async function action({ request }: Route.ActionArgs) {
       const submit = async (tx: Tx, transactional: typeof auth) => {
         await tx.select({ id: oauthClient.id }).from(oauthClient).where(eq(oauthClient.clientId, consent.clientId)).for("no key update");
         try {
-          return await transactional.api.oauth2Consent({ request, headers: request.headers, body });
+          return await withMetadataClientAdmission(() => transactional.api.oauth2Consent({ request, headers: request.headers, body }));
         } finally {
           requirePrepared();
         }
@@ -77,6 +78,7 @@ export async function action({ request }: Route.ActionArgs) {
     if (!next) throw data("Authorization failed", { status: 400 });
     throw redirect(next);
   } catch (error) {
+    if (error instanceof MetadataClientRateLimited) return data({ error: error.oauthError }, { status: error.statusCode, headers: error.headers });
     if (!(error instanceof MetadataFetchBusy)) throw error;
     return data({ error: "temporarily_unavailable" as const }, { status: 429 });
   }

@@ -11,12 +11,9 @@ import { isCredentialSessionFresh } from "~/lib/auth/credential-session.server";
 import { stripAccessTokenAuthorizationScheme } from "better-auth/oauth2";
 import { MetadataFetchBusy, withPreparedMetadata } from "./cimd.server";
 import { AUTHORIZE_PATH, scopeWithOfflineAccess } from "./authorization-scopes.server";
-import { isCimdClientIdUrlCandidate } from "@better-auth/cimd";
 import { metadataResponse } from "@better-auth/oauth-provider";
 import { OAUTH_REGISTRATION_PATH } from "~/lib/auth/endpoints.server";
-import { clientAddress } from "~/lib/http/client-ip.server";
-import { hitRateLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
-import { OAUTH_REGISTRATION_LIMITS, registrationCapacityAvailable } from "./registration-limits.server";
+import { MetadataClientRateLimited, OAUTH_REGISTRATION_LIMITS, registrationCapacityAvailable, withMetadataClientAdmission } from "./registration-limits.server";
 
 // Consume bounded machine bodies once. Reconstruct the request so provider parsing has no unchecked stream.
 export async function boundedOAuthRequest(request: Request, maxBytes = 64 * 1024): Promise<Request | null> {
@@ -56,6 +53,15 @@ export function oauthCandidateClientId(request: Request, form: FormData): string
 }
 
 export async function handleOAuthHttp(request: Request, db: Db, auth: McpAuth, baseURL: string) {
+  try {
+    return await dispatchOAuthHttp(request, db, auth, baseURL);
+  } catch (error) {
+    if (!(error instanceof MetadataClientRateLimited)) throw error;
+    return error.toResponse();
+  }
+}
+
+async function dispatchOAuthHttp(request: Request, db: Db, auth: McpAuth, baseURL: string) {
   const path = new URL(request.url).pathname;
   const endpoint = oauthMachineEndpoint(path);
   const registration = request.method === "POST" && path === OAUTH_REGISTRATION_PATH;
@@ -155,32 +161,17 @@ function humanError(request: Request, error: string): Response | null {
   return new Response(null, { status: 303, headers: { Location: `/mcp/error?${new URLSearchParams({ error: code })}`, ...noStore } });
 }
 
-async function limitNewMetadataClient(request: Request, db: Db): Promise<Response | undefined> {
-  const clientIds = new URL(request.url).searchParams.getAll("client_id");
-  if (clientIds.length !== 1 || !isCimdClientIdUrlCandidate(clientIds[0])) return;
-  const ip = clientAddress(request);
-  if (ip === null) return;
-  const [client] = await db.select({ id: oauthClient.id }).from(oauthClient).where(eq(oauthClient.clientId, clientIds[0]));
-  if (client) return;
-  const rule = OAUTH_REGISTRATION_LIMITS.perAddress;
-  const rate = await hitRateLimit(db, { key: `oauth:cimd:ip:${ip}`, ...rule });
-  if (rate.allowed) return;
-  console.warn(`[http] OAuth new metadata-document client rate limited (limit=${rule.limit})`);
-  return Response.json({ error: "rate_limited" }, { status: 429, headers: { ...noStore, ...rateLimitHeaders(rate) } });
-}
-
 // An authorization request from a browser whose login is older than 24 hours (a login must be recent even when a consent already exists) never lets the provider issue a code:
 // the member is sent through the consent screen, which asks for the address check first. A client that asked for prompt=none gets the standard error instead.
 // The check fails closed: when the session cannot be read, no request goes on to the provider.
-async function freshAuthorization(request: Request, db: Db, auth: McpAuth): Promise<Request | Response> {
+async function freshAuthorization(request: Request, auth: McpAuth): Promise<Request | Response> {
   let current: Awaited<ReturnType<typeof auth.api.getSession>>;
   try {
     current = await auth.api.getSession({ headers: request.headers });
   } catch {
     return humanError(request, "server_error") ?? Response.json({ error: "server_error" }, { status: 500, headers: noStore });
   }
-  if (!current) return (await limitNewMetadataClient(request, db)) ?? request;
-  if (isCredentialSessionFresh(current.session.createdAt)) return request;
+  if (!current || isCredentialSessionFresh(current.session.createdAt)) return request;
   const url = new URL(request.url);
   const prompts = (url.searchParams.get("prompt") ?? "").split(" ").filter(Boolean);
   if (prompts.includes("none")) return humanError(request, "login_required") ?? Response.json({ error: "login_required" }, { status: 400, headers: noStore });
@@ -192,7 +183,7 @@ async function freshAuthorization(request: Request, db: Db, auth: McpAuth): Prom
 async function processOAuthHttp(bounded: Request, db: Db, auth: McpAuth, baseURL: string, handler: McpAuth["handler"]) {
   let request = bounded;
   if (new URL(request.url).pathname === AUTHORIZE_PATH && request.method === "GET") {
-    const checked = await freshAuthorization(request, db, auth);
+    const checked = await freshAuthorization(request, auth);
     if (checked instanceof Response) return checked;
     request = checked;
     const url = new URL(request.url);
@@ -213,7 +204,7 @@ async function processOAuthHttp(bounded: Request, db: Db, auth: McpAuth, baseURL
   // Hashing the raw token matches storeTokens while the provider has no refresh token prefix or format conversion. A format change can restore family-wide deletion.
   const sent = revocation && token ? (await db.select().from(oauthRefreshToken).where(eq(oauthRefreshToken.token, hashMagicLinkToken(token))))[0] : undefined;
   if (sent?.revoked) await db.update(oauthRefreshToken).set({ revoked: null }).where(eq(oauthRefreshToken.id, sent.id));
-  const response = await handler(request.clone());
+  const response = await withMetadataClientAdmission(() => handler(request.clone()));
   if (sent) await settleRefreshRevocation(db, sent);
   if (new URL(request.url).pathname === AUTHORIZE_PATH) {
     if (response.status >= 400 && response.status < 500 && wantsHtml(request)) {

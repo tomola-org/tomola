@@ -1,6 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { ClientDiscovery } from "@better-auth/oauth-provider";
+import { APIError } from "better-auth/api";
 import { and, eq, gte, isNull, notExists, or } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { oauthClient, oauthConsent } from "~/lib/db/schema";
+import { clientAddress } from "~/lib/http/client-ip.server";
+import { hitRateLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
 import { DAY_MS } from "~/lib/retention";
 import { DCR_JWKS_DISCOVERY_ID } from "./cimd.server";
 
@@ -14,6 +19,46 @@ export const OAUTH_REGISTRATION_LIMITS = {
   uriCharacters: 2000,
   redirectCount: 10,
 } as const;
+
+export class MetadataClientRateLimited extends APIError {
+  constructor(readonly oauthError: "rate_limited" | "temporarily_unavailable", rateHeaders: Record<string, string>) {
+    super("TOO_MANY_REQUESTS", { error: oauthError }, { ...rateHeaders, "Cache-Control": "no-store" });
+  }
+
+  toResponse() {
+    return Response.json({ error: this.oauthError }, { status: this.statusCode, headers: this.headers });
+  }
+}
+
+const metadataClientAdmission = new AsyncLocalStorage<{ denial?: MetadataClientRateLimited }>();
+
+export async function withMetadataClientAdmission<T>(run: () => Promise<T>): Promise<T> {
+  const admission: { denial?: MetadataClientRateLimited } = {};
+  return metadataClientAdmission.run(admission, async () => {
+    const result = await run();
+    // Authorize may look up a client when choosing where to render an error.
+    // Keep quota denials local even if the provider handles the lookup error.
+    if (admission.denial) throw admission.denial;
+    return result;
+  });
+}
+
+export async function admitNewMetadataClient(db: Db, ctx: Parameters<ClientDiscovery["resolve"]>[0]) {
+  const admission = metadataClientAdmission.getStore();
+  if (admission?.denial) throw admission.denial;
+  const source = ctx.request ?? ctx.headers;
+  const ip = source ? clientAddress(source) : null;
+  if (ip === null) return;
+  const rule = OAUTH_REGISTRATION_LIMITS.perAddress;
+  // Use the resolver's database binding so prepared-metadata retries roll
+  // back their provisional quota charge along with the rest of the attempt.
+  const rate = await hitRateLimit(db, { key: `oauth:cimd:ip:${ip}`, ...rule });
+  if (rate.allowed) return;
+  console.warn(`[http] OAuth new metadata-document client rate limited (limit=${rule.limit})`);
+  const denial = new MetadataClientRateLimited(ctx.path === "/oauth2/authorize" ? "rate_limited" : "temporarily_unavailable", rateLimitHeaders(rate));
+  if (admission) admission.denial = denial;
+  throw denial;
+}
 
 export async function registrationCapacityAvailable(db: Db) {
   const cutoff = new Date(Date.now() - OAUTH_REGISTRATION_LIMITS.recentWindowMs);
