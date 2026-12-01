@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, or } from "drizzle-orm";
 import type { createAuth } from "~/lib/auth/auth.server";
 import type { Db } from "~/lib/db/client.server";
 import { apiTokens, oauthClient, oauthConsent, mcpRevokedToken } from "~/lib/db/schema";
 import { getActiveMember } from "~/lib/members.server";
 import type { Profile } from "~/lib/profiles.server";
-import { authenticateToken } from "~/lib/tokens.server";
+import { authenticateToken, LAST_USED_INTERVAL_MS } from "~/lib/tokens.server";
 import type { McpClientIdentity } from "./drafts.server";
 import { verifyLocalMcpJwt } from "./jwt.server";
 import { revokedLineId } from "./line.server";
@@ -51,7 +51,12 @@ export async function withMcpAuth(request: Request, deps: { db: Db; auth: McpAut
   const scopes = new Set(claims.scope.split(" ").filter((s) => grant.consent.scopes.includes(s)));
   const profile = await getActiveMember(deps.db, claims.sub);
   if (!profile) return mcpUnauthorized(origin);
-  await deps.db.update(oauthConsent).set({ lastUsedAt: new Date() }).where(eq(oauthConsent.id, grant.consent.id));
+  const now = new Date();
+  const threshold = new Date(now.getTime() - LAST_USED_INTERVAL_MS);
+  if (grant.consent.lastUsedAt === null || grant.consent.lastUsedAt <= threshold) {
+    await deps.db.update(oauthConsent).set({ lastUsedAt: now })
+      .where(and(eq(oauthConsent.id, grant.consent.id), or(isNull(oauthConsent.lastUsedAt), lte(oauthConsent.lastUsedAt, threshold))));
+  }
   return next({ userId: claims.sub, profile, scopes, client: {
     key: `oauth:${claims.client_id}`, id: claims.client_id, name: grant.client.name ?? claims.client_id, uri: grant.client.uri ?? null, tokenId: null,
   } });

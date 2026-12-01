@@ -922,6 +922,28 @@ describe("OAuth registration and immediate revocation", () => {
     expect((await modern("server/discover", token.access_token)).status).toBe(401);
   });
 
+  it("records OAuth connection activity at most once a minute", async () => {
+    const clientId = await register();
+    const { access_token: token } = await authorize(clientId);
+    const usedAt = async () => (await db.query.oauthConsent.findFirst({ where: eq(oauthConsent.clientId, clientId) }))?.lastUsedAt;
+    const update = vi.spyOn(db, "update");
+    const writes = () => update.mock.calls.filter(([table]) => table === oauthConsent).length;
+    const now = Date.now();
+    try {
+      vi.setSystemTime(now);
+      expect((await modern("server/discover", token)).status).toBe(200);
+      expect(await usedAt()).toEqual(new Date(now));
+      expect(writes()).toBe(1);
+      vi.setSystemTime(now + 59_999);
+      expect((await modern("server/discover", token)).status).toBe(200);
+      expect(await usedAt()).toEqual(new Date(now));
+      expect(writes()).toBe(1);
+      vi.setSystemTime(now + 60_001);
+      expect((await modern("server/discover", token)).status).toBe(200);
+      expect(await usedAt()).toEqual(new Date(now + 60_001));
+      expect(writes()).toBe(2);
+    } finally { update.mockRestore(); vi.useRealTimers(); }
+  });
   it("denies consent with every checkbox cleared and rejects accepting no permission", async () => {
     const clientId = await register();
     const params = new URLSearchParams({ client_id: clientId, redirect_uri: `${base}/callback`, response_type: "code", scope: "read", code_challenge_method: "S256", code_challenge: createHash("sha256").update("v".repeat(64)).digest("base64url"), state: "deny-empty", resource: `${base}/mcp` });
