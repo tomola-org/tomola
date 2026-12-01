@@ -18,6 +18,7 @@ import { fixEntry } from "~/lib/moderation.server";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { PG_MODE } from "./helpers/pg-test";
 import { parseBlocks } from "./helpers/md";
+import { createTestDb, addMember } from "./helpers/db";
 
 let h: RouteHarness, author: string, reader: string, operator: string;
 const start = new Date("2026-10-01T00:00:00Z");
@@ -43,6 +44,38 @@ beforeAll(async () => {
 afterAll(() => { vi.unstubAllEnvs(); h.restore(); });
 
 describe("published edit history", () => {
+  it("loads only metadata for the index and only the compared source texts for a version", async () => {
+    const queries: string[] = [];
+    const db = await createTestDb({ logger: { logQuery: query => queries.push(query) } });
+    await addMember(db, "version_writer", "version_writer");
+    const [entry] = await db.insert(entries).values({
+      kind: "topic", authorId: "version_writer", lang: "en", title: "Current title", body: "Current text.", createdAt: start,
+    }).returning({ id: entries.id });
+    const versions = await db.insert(entryRevisions).values(Array.from({ length: 24 }, (_, i) => ({
+      entryId: entry.id, editorId: "version_writer", editedAt: minute(i + 1),
+      title: `Title ${i}`, body: `Version ${i}.`,
+    }))).returning({ id: entryRevisions.id });
+    const textQueries = () => queries.filter(query => /^select\b/i.test(query) && /"(?:title|body)"/.test(query));
+
+    queries.length = 0;
+    expect((await readEntryHistory(db, entry.id, null))?.versions).toHaveLength(25);
+    expect(await buildHistoryMarkdown(db, entry.id, undefined, null, null)).toContain("revision_index");
+    expect(textQueries()).toEqual([]);
+
+    const version = String(versions[12].id);
+    queries.length = 0;
+    expect((await readEntryHistory(db, entry.id, null, version))?.selected).toMatchObject({
+      title: "Title 12", body: "Version 12.", previous: { title: "Title 11", body: "Version 11." },
+    });
+    expect(textQueries()).toHaveLength(2);
+    expect(textQueries().every(query => /"entry_revisions"\."id" = \$\d+/.test(query))).toBe(true);
+    const markdown = await buildHistoryMarkdown(db, entry.id, version, null, null);
+    expect(markdown).toContain("Version 12.");
+    expect(markdown).toContain("revision_diff");
+    expect(markdown).toContain("Version 11.");
+    expect(markdown).not.toContain("Current text.");
+  });
+
   it("coalesces edits strictly before 30 minutes while retaining source jobs and mention updates", async () => {
     const id = await topic();
     await edit(id, "First correction. @history_reader", minute(10));

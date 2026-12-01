@@ -52,7 +52,10 @@ export function readEntryHistory(db: Db, id: number, viewerId: string | null, ve
 }
 
 async function readHistory(db: Db, id: number, viewerId: string | null, version: string | undefined, screen: boolean): Promise<EntryHistory | null> {
-  const [row] = await db.select({ entry: entries, topic: { authorId: rootTopic.authorId, lang: rootTopic.lang, hiddenAt: rootTopic.hiddenAt } })
+  const [row] = await db.select({
+    entry: { kind: entries.kind, authorId: entries.authorId, lang: entries.lang, threadId: entries.threadId, hiddenAt: entries.hiddenAt, createdAt: entries.createdAt },
+    topic: { authorId: rootTopic.authorId, lang: rootTopic.lang, hiddenAt: rootTopic.hiddenAt },
+  })
     .from(entries).innerJoin(rootTopic, rootTopicOn()).where(and(eq(entries.id, id), isNull(entries.deletedAt), isNull(rootTopic.deletedAt), publicTopicPlace(rootTopic)));
   if (!row) return null;
   const { entry, topic } = row;
@@ -63,10 +66,9 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
     const viewer = await getViewer(db, account);
     if (entry.hiddenAt && !canSeeHidden(viewer, entry) || topic.hiddenAt && !canSeeHidden(viewer, topic)) return null;
   }
-  const revisions = await db.select({ id: entryRevisions.id, title: entryRevisions.title, body: entryRevisions.body,
+  const revisions = await db.select({ id: entryRevisions.id,
     editedAt: entryRevisions.editedAt, deletedAt: entryRevisions.deletedAt, protected: protectedRevision })
     .from(entryRevisions).where(eq(entryRevisions.entryId, id)).orderBy(asc(entryRevisions.id));
-  const texts = [...revisions.map(r => ({ title: r.deletedAt ? null : r.title, body: r.deletedAt ? "" : r.body })), { title: entry.title, body: entry.body }];
   const versions: HistoryVersion[] = revisions.map((r, i) => ({ id: String(r.id), at: (i ? revisions[i - 1].editedAt : entry.createdAt).toISOString(),
     current: false, deleted: !!r.deletedAt, protected: entry.authorId === viewerId && r.protected }));
   versions.push({ id: "current", at: (revisions.at(-1)?.editedAt ?? entry.createdAt).toISOString(), current: true, deleted: false, protected: false });
@@ -77,10 +79,22 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
     if (!versions[i].deleted) {
       let previous = i - 1;
       while (previous >= 0 && versions[previous].deleted) previous--;
-      selected = { ...versions[i], ...texts[i], previous: previous >= 0 ? texts[previous] : null };
+      const [text, previousText] = await Promise.all([
+        readVersionText(db, id, revisions[i]?.id),
+        previous < 0 ? null : readVersionText(db, id, revisions[previous].id),
+      ]);
+      selected = { ...versions[i], ...text, previous: previousText };
     }
   }
   return { id, kind: entry.kind, threadId: entry.threadId ?? id, owner: entry.authorId === viewerId, path: historyPath(entry.kind, id), versions, selected };
+}
+
+async function readVersionText(db: Db, entryId: number, revisionId: number | undefined) {
+  const [text] = revisionId === undefined
+    ? await db.select({ title: entries.title, body: entries.body }).from(entries).where(eq(entries.id, entryId))
+    : await db.select({ title: entryRevisions.title, body: entryRevisions.body }).from(entryRevisions)
+      .where(and(eq(entryRevisions.entryId, entryId), eq(entryRevisions.id, revisionId)));
+  return text;
 }
 
 export type DeleteRevisionError = "not_found" | "forbidden" | "protected";
