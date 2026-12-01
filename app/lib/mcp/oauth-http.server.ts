@@ -61,7 +61,10 @@ export async function handleOAuthHttp(request: Request, db: Db, auth: McpAuth, b
   if (registration) return db.transaction(async tx => {
     // Keep the capacity check and registration in order across server processes.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('oauth-client-registration', 0))`);
-    if (!(await registrationCapacityAvailable(tx))) return Response.json({ error: "rate_limited" }, { status: 429, headers: noStore });
+    if (!(await registrationCapacityAvailable(tx))) {
+      console.warn(`[http] OAuth client registration rate limited (limit=${OAUTH_REGISTRATION_LIMITS.recentWithoutConsent})`);
+      return Response.json({ error: "rate_limited" }, { status: 429, headers: { ...noStore, "Retry-After": String(OAUTH_REGISTRATION_LIMITS.capacityRetryAfterSeconds) } });
+    }
     return bindAuthToDatabase(auth, tx).handler(bounded);
   });
   if (path === "/api/auth/.well-known/oauth-authorization-server") return mcpAuthorizationServerMetadata(auth, bounded);

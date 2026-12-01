@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth } from "~/lib/auth/auth.server";
 import type { Db } from "~/lib/db/client.server";
 import { oauthClient, oauthConsent } from "~/lib/db/schema";
+import { DCR_JWKS_DISCOVERY_ID } from "~/lib/mcp/cimd.server";
 import { action } from "~/routes/api.auth";
 import { addMember, createTestDb } from "./helpers/db";
 
@@ -25,6 +26,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   Object.assign(globals, saved);
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.useRealTimers();
 });
@@ -35,6 +37,8 @@ function register(metadata: object = {}, ip = "192.0.2.12") {
     body: JSON.stringify({ ...registration, ...metadata }),
   }) } as never);
 }
+
+const storedClient = (id: string, createdAt = now) => ({ id, clientId: id, redirectUris: [redirectURI], createdAt });
 
 describe("OAuth client registration", () => {
   it("allows 20 registrations per address per hour", async () => {
@@ -50,22 +54,35 @@ describe("OAuth client registration", () => {
   });
 
   it("counts recent clients without a consent across addresses", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await addMember(db, "member", "member");
-    const client = (id: string, createdAt = now) => ({ id, clientId: id, redirectUris: [redirectURI], createdAt });
     const cutoff = new Date("2026-06-03T10:10:00Z");
     await db.insert(oauthClient).values([
-      ...Array.from({ length: 199 }, (_, i) => client(`fixture-${i}`)),
-      client("at-cutoff", cutoff),
-      client("before-cutoff", new Date(cutoff.getTime() - 1)),
-      client("with-consent"),
+      ...Array.from({ length: 199 }, (_, i) => storedClient(`fixture-${i}`)),
+      storedClient("at-cutoff", cutoff),
+      storedClient("before-cutoff", new Date(cutoff.getTime() - 1)),
+      storedClient("with-consent"),
     ]);
     await db.insert(oauthConsent).values({ id: "fixture-consent", clientId: "with-consent", userId: "member", scopes: ["read"], createdAt: now, updatedAt: now });
     const responses = await Promise.all([register(), register({}, "192.0.2.13")]);
     expect(responses.map(response => response.status).sort()).toEqual([201, 429]);
-    expect(await responses.find(response => response.status === 429)!.json()).toEqual({ error: "rate_limited" });
+    const limited = responses.find(response => response.status === 429)!;
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
+    expect(limited.headers.get("Retry-After")).toBe("3600");
+    expect(warn.mock.calls).toEqual([["[http] OAuth client registration rate limited (limit=200)"]]);
     expect(await db.$count(oauthClient)).toBe(203);
     vi.setSystemTime(new Date(now.getTime() + 1));
     expect((await register()).status).toBe(201);
+  });
+
+  it("counts remote-JWKS registrations and excludes metadata-document clients", async () => {
+    await db.insert(oauthClient).values([
+      ...Array.from({ length: 199 }, (_, i) => storedClient(`fixture-${i}`)),
+      { ...storedClient("remote-jwks"), clientDiscoveryId: DCR_JWKS_DISCOVERY_ID },
+      { ...storedClient("https://client.example.org/metadata.json"), clientDiscoveryId: "cimd" },
+    ]);
+    expect((await register()).status).toBe(201);
+    expect((await register()).status).toBe(429);
   });
 
   it("rejects a registration body over 16 KiB", async () => {
