@@ -12,6 +12,7 @@ import { buildMemberExport, MEMBER_EXPORT_VERSION } from "~/lib/exports.server";
 import { addMember, createTestDb } from "./helpers/db";
 import { configurePush, identity, pushAuthorization, subscription } from "./helpers/push";
 import type { PushSendResult } from "~/lib/push/send.server";
+import { DAY_MS, RETENTION } from "~/lib/retention";
 
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
 
@@ -95,6 +96,22 @@ it.each(["read", "hidden", "deleted", "stopped", "session", "authorization", "ge
   if (condition === "expiry") f.now = new Date(f.now.getTime() + 7200000);
   const send = vi.fn(async () => ({ kind: "accepted" as const })); await runDueJobs(f.db, createPushHandlers({ send }), { now: f.now }); expect(send).not.toHaveBeenCalled();
 });
+it.each([-1, 0, 1])("applies the absolute session age limit at an offset of %i ms", async offset => {
+  const f = await fixture();
+  const cutoff = f.now.getTime() - RETENTION.sessionAbsoluteDays * DAY_MS;
+  await f.db.update(session).set({ createdAt: new Date(cutoff + offset) }).where(eq(session.id, f.authorization.sessionId));
+  expect(f.authorization.expiresAt.getTime()).toBeGreaterThan(f.now.getTime());
+  const send = vi.fn(async () => ({ kind: "accepted" as const }));
+  const clock = vi.spyOn(Date, "now").mockReturnValue(f.now.getTime());
+  try {
+    const stats = await runDueJobs(f.db, createPushHandlers({ send }), { now: f.now });
+    expect(stats.failed).toBe(0);
+    expect(send).toHaveBeenCalledTimes(offset > 0 ? 1 : 0);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 it.each(["gone", "retry", "operator"] as const)("handles %s without exposing endpoints in queue evidence", async kind => {
   const f = await fixture();
   const send = vi.fn(async (): Promise<PushSendResult> => ({ kind, retryAfterSeconds: 123 }));

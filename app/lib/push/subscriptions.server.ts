@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { profiles, pushSubscriptions, session } from "../db/schema";
+import { DAY_MS, RETENTION } from "../retention";
 import { browserIdentity, validateSubscription } from "./endpoint.server";
 import { pushConfig } from "./config.server";
 
@@ -73,5 +74,9 @@ export async function currentPushId(db: Db, userId: string, input: unknown) {
   const [row] = await db.select().from(pushSubscriptions).where(and(eq(pushSubscriptions.id, parsed.data.id), eq(pushSubscriptions.userId, userId)));
   return row && matches(row, parsed.data) ? row.id : null;
 }
-export const pushSessionCondition = (userId: string, now: Date, sessionId: string | typeof pushSubscriptions.authorizingSessionId) => sql`exists (select 1 from ${session} where ${session.userId} = ${userId} and ${session.id} = ${sessionId} and ${session.expiresAt} > ${now})`;
+export const pushSessionCondition = (userId: string, now: Date, sessionId: string | typeof pushSubscriptions.authorizingSessionId) => {
+  const cutoff = new Date(now.getTime() - RETENTION.sessionAbsoluteDays * DAY_MS);
+  return sql`exists (select 1 from ${session} where ${session.userId} = ${userId} and ${session.id} = ${sessionId}
+    and ${gt(session.expiresAt, now)} and ${gt(session.createdAt, cutoff)})`;
+};
 export const activePushCondition = (now: Date) => and(isNull(pushSubscriptions.stoppedReason), gt(pushSubscriptions.authorizedUntil, now));
