@@ -6,7 +6,7 @@ import { finishQuestionDraft } from "./ai-question-usage.server";
 import { checkBodyBudget } from "~/lib/markdown.server";
 import { withEntryRender } from "./entry-render-preparation.server";
 import { and, count, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { AI_ASSISTANCE, type AiAssistance } from "~/lib/ai-assistance";
 import type { Db, Tx } from "~/lib/db/client.server";
@@ -25,6 +25,7 @@ import { SOURCE_LANGS, type SourceLang, type Lang } from "~/lib/languages";
 import { plainExcerpt } from "~/lib/plain-text.server";
 import { needsDraftConfirmation } from "~/lib/signing";
 import { loadStanceAttrFacts } from "~/lib/questions.server";
+import { publicTopicPlace, undeletedTopic } from "~/lib/visibility.server";
 import { checkStanceAttributes, STANCE_TAGS, type StanceAttrError, type StanceTag } from "~/lib/stances";
 import { titleOrNull } from "~/lib/text";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
@@ -80,7 +81,10 @@ export type DraftSummary = Pick<
 
 // The line that names the topic a reply draft answers: its title, or the beginning of its body when it has no title (the body is read only then, and only its start).
 const threadBodyStart = sql<string | null>`case when ${entries.title} is null then left(${entries.body}, 4000) end`;
-// null: the topic is gone (deleted or hidden). A topic whose body has no text at all (an image without alt text) gets "…" so that it is not taken for a gone one.
+const draftTopic = (id: typeof drafts.threadId | typeof drafts.altOf,
+  topic: { id: AnyPgColumn; kind: AnyPgColumn; deletedAt: AnyPgColumn; hiddenAt: AnyPgColumn; villageId: AnyPgColumn } = entries) =>
+  and(eq(topic.id, id), undeletedTopic(topic), isNull(topic.hiddenAt), publicTopicPlace(topic));
+// A topic whose body has no text at all (an image without alt text) shows "…". Unavailable topics return null.
 const threadLine = async (title: string | null, body: string | null) => title ?? (body === null ? null : (await headlineFromBody(body)) || "…");
 
 // Saving is permissive for incomplete drafts, allowing empty title/body. Check only length limits and valid choices.
@@ -196,7 +200,9 @@ async function createDraftImplementation(
   if (!parsed.success) return { ok: false, error: fieldError(parsed.error.issues) };
   const d = parsed.data;
   const [responseTarget] = d.kind === "topic" && opts.via !== "api" && opts.responseTo != null
-    ? await db.select({ id: entries.id }).from(entries).where(and(eq(entries.id, opts.responseTo), eq(entries.kind, "topic"))) : [];
+    ? await db.select({ id: entries.id, readablePlace: publicTopicPlace().mapWith(Boolean) })
+      .from(entries).where(and(eq(entries.id, opts.responseTo), eq(entries.kind, "topic"))) : [];
+  if (responseTarget && !responseTarget.readablePlace) return { ok: false, error: "thread_not_found" };
   let threadId: number | null = null;
   let parentId: number | null = null;
   if (d.kind === "reply") {
@@ -204,7 +210,7 @@ async function createDraftImplementation(
     const [topic] = await db
       .select({ id: entries.id })
       .from(entries)
-      .where(and(eq(entries.id, d.threadId), eq(entries.kind, "topic"), isNull(entries.deletedAt), isNull(entries.hiddenAt)));
+      .where(and(eq(entries.id, d.threadId), undeletedTopic(), isNull(entries.hiddenAt), publicTopicPlace()));
     if (!topic) return { ok: false, error: "thread_not_found" };
     threadId = topic.id;
     if (d.parentId) {
@@ -421,10 +427,8 @@ export async function getDraft(db: Db, authorId: string, draftId: number): Promi
   const [row] = await db
     .select({ draft: drafts, threadTitle: entries.title, threadBody: threadBodyStart, threadAsksStance: entries.asksStance, tokenName: apiTokens.name, altTitle: alt.title })
     .from(drafts)
-    // Reply target's topic title: omit deleted/hidden topics, whose content must remain hidden even from the draft owner.
-    .leftJoin(entries, and(eq(entries.id, drafts.threadId), isNull(entries.deletedAt), isNull(entries.hiddenAt)))
-    // Alternative-framing original's title: likewise only if neither deleted nor hidden.
-    .leftJoin(alt, and(eq(alt.id, drafts.altOf), isNull(alt.deletedAt), isNull(alt.hiddenAt)))
+    .leftJoin(entries, draftTopic(drafts.threadId))
+    .leftJoin(alt, draftTopic(drafts.altOf, alt))
     .leftJoin(apiTokens, eq(apiTokens.id, drafts.tokenId))
     .where(and(eq(drafts.id, draftId), eq(drafts.authorId, authorId)));
   if (!row) return null;
@@ -459,7 +463,7 @@ export async function listDrafts(db: Db, authorId: string, opts: { limit?: numbe
   const rows = await db
     .select({ draft: drafts, threadTitle: entries.title, threadBody: threadBodyStart })
     .from(drafts)
-    .leftJoin(entries, and(eq(entries.id, drafts.threadId), isNull(entries.deletedAt), isNull(entries.hiddenAt)))
+    .leftJoin(entries, draftTopic(drafts.threadId))
     .where(eq(drafts.authorId, authorId))
     .orderBy(sql`case when ${drafts.kind} = 'topic' then ${drafts.previewedAt} end desc nulls last`, desc(drafts.updatedAt), desc(drafts.id))
     .limit(opts.limit ?? 200);

@@ -6,6 +6,7 @@ import type { TitleDisplay } from "~/lib/entry-display.server";
 import type { Area, Lang } from "~/lib/languages";
 import { canSeeHidden, type Viewer } from "~/lib/roles.server";
 import type { Position } from "~/lib/stances";
+import { publicTopicPlace, rootTopic, rootTopicOn } from "~/lib/visibility.server";
 
 // Stances: register/change/withdraw/delete unnamed one-tap three-way choices on asks_stance topics.
 // Never disclose who chose which stance except to that member. Read only own rows via loadOwnStances/listOwnStanceRecords; others are counted
@@ -55,6 +56,7 @@ async function usableTrigger(db: Db, userId: string, questionId: number, entryId
   const [post] = await db
     .select({ id: entries.id, authorArea: entries.authorArea })
     .from(entries)
+    .innerJoin(rootTopic, rootTopicOn())
     .innerJoin(votes, and(eq(votes.entryId, entries.id), eq(votes.voterId, userId)))
     .where(
       and(
@@ -62,6 +64,7 @@ async function usableTrigger(db: Db, userId: string, questionId: number, entryId
         sql`(${entries.id} = ${questionId} or ${entries.threadId} = ${questionId})`,
         isNull(entries.deletedAt),
         isNull(entries.hiddenAt),
+        publicTopicPlace(rootTopic),
         notExists(
           db
             .select({ one: sql`1` })
@@ -110,7 +113,7 @@ export async function setStance(db: Db, userId: string, input: SetStanceInput, o
     const [question] = await tx
       .select({ kind: entries.kind, asksStance: entries.asksStance, authorId: entries.authorId, deletedAt: entries.deletedAt, hiddenAt: entries.hiddenAt, stanceLockedAt: entries.stanceLockedAt, sourceHash: entries.sourceHash })
       .from(entries)
-      .where(eq(entries.id, questionId))
+      .where(and(eq(entries.id, questionId), position === null ? undefined : publicTopicPlace()))
       .for("no key update");
     if (!question || question.deletedAt) return { ok: false as const, error: "not_found" as const };
     if (question.kind !== "topic" || !question.asksStance) return { ok: false as const, error: "not_a_question" as const };
@@ -258,12 +261,14 @@ export async function listOwnStanceRecords(
       authorId: entries.authorId,
       hiddenAt: entries.hiddenAt,
       deletedAt: entries.deletedAt,
+      readablePlace: publicTopicPlace(rootTopic).mapWith(Boolean),
     })
     .from(entries)
+    .innerJoin(rootTopic, rootTopicOn())
     .where(inArray(entries.id, lookup));
   const byId = new Map(entryRows.map((e) => [e.id, e]));
-  const readable = (e: { authorId: string; lang: string; hiddenAt: Date | null; deletedAt: Date | null } | undefined) =>
-    e !== undefined && e.deletedAt === null && (e.hiddenAt === null || canSeeHidden(opts.viewer, e));
+  const readable = (e: { authorId: string; lang: string; hiddenAt: Date | null; deletedAt: Date | null; readablePlace: boolean } | undefined) =>
+    e !== undefined && e.readablePlace && e.deletedAt === null && (e.hiddenAt === null || canSeeHidden(opts.viewer, e));
   const shownQuestions = questionIds.map((id) => byId.get(id)).filter((e): e is NonNullable<typeof e> => e !== undefined && readable(e));
   const titles = await loadTitleDisplays(
     db,
@@ -276,7 +281,10 @@ export async function listOwnStanceRecords(
     const e = byId.get(entryId);
     if (!e || !readable(e)) return null;
     const threadId = e.threadId ?? e.id;
-    const thread = byId.get(threadId) ?? (await db.select({ id: entries.id, authorId: entries.authorId, lang: entries.lang, hiddenAt: entries.hiddenAt, deletedAt: entries.deletedAt }).from(entries).where(eq(entries.id, threadId)))[0];
+    const thread = byId.get(threadId) ?? (await db.select({
+      id: entries.id, authorId: entries.authorId, lang: entries.lang, hiddenAt: entries.hiddenAt, deletedAt: entries.deletedAt,
+      readablePlace: publicTopicPlace().mapWith(Boolean),
+    }).from(entries).where(eq(entries.id, threadId)))[0];
     if (!readable(thread)) return null;
     return e.kind === "topic" ? `/t/${e.id}#p-${e.id}` : replyLocation(db, threadId, e.id);
   };
@@ -286,7 +294,7 @@ export async function listOwnStanceRecords(
   const positionOf = new Map(stanceRows.map((r) => [r.questionId, r]));
   const records = questionIds.map((questionId): OwnStanceRecord & { last: number } => {
     const e = byId.get(questionId);
-    const state: OwnStanceRecord["question"]["state"] = !e || e.deletedAt !== null ? "deleted" : e.hiddenAt !== null ? "hidden" : "visible";
+    const state: OwnStanceRecord["question"]["state"] = !e || e.deletedAt !== null ? "deleted" : e.hiddenAt !== null || !e.readablePlace ? "hidden" : "visible";
     const changes = changeRows
       .filter((c) => c.questionId === questionId)
       .map((c) => ({

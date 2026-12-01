@@ -1,6 +1,7 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { entries, profiles, votes } from "~/lib/db/schema";
+import { publicTopicPlace, rootTopic, rootTopicOn } from "./visibility.server";
 
 // "Insightful" (formerly the vote): the reader gained a new perspective from a post. It is not agreement.
 // - It is a +1 on a topic or a reply that can be added and removed. Nobody can press it on their own post.
@@ -52,7 +53,7 @@ export async function setVote(
         const [entry] = await visibilityRead(entryId, () => tx
           .select({ authorId: entries.authorId, threadId: entries.threadId, hiddenAt: entries.hiddenAt, historyStartedAt: entries.historyStartedAt })
           .from(entries)
-          .where(and(eq(entries.id, entryId), isNull(entries.deletedAt)))
+          .where(and(eq(entries.id, entryId), isNull(entries.deletedAt), on ? or(isNotNull(entries.threadId), publicTopicPlace()) : undefined))
           // Only the first reaction writes the history latch. Later voters
           // share the visibility lock without serializing with one another.
           .for(history?.started ? "share" : "no key update", { noWait: true }));
@@ -61,7 +62,8 @@ export async function setVote(
         if (on && entry.hiddenAt) return { ok: false as const, error: "not_found" as const };
         // Replies to deleted topics are unreadable and cannot receive votes.
         if (entry.threadId !== null) {
-          const [topic] = await visibilityRead(entry.threadId, () => tx.select({ id: entries.id, hiddenAt: entries.hiddenAt }).from(entries).where(and(eq(entries.id, entry.threadId!), isNull(entries.deletedAt))).for("share", { noWait: true }));
+          const [topic] = await visibilityRead(entry.threadId, () => tx.select({ id: entries.id, hiddenAt: entries.hiddenAt }).from(entries)
+            .where(and(eq(entries.id, entry.threadId!), isNull(entries.deletedAt), on ? publicTopicPlace() : undefined)).for("share", { noWait: true }));
           if (!topic || (on && topic.hiddenAt)) return { ok: false as const, error: "not_found" as const };
         }
         if (entry.authorId === voterId) return { ok: false as const, error: "own_entry" as const };
@@ -115,16 +117,18 @@ export async function loadReactions(db: Db, targets: readonly ReactionTarget[], 
   const out = new Map<number, Reactions>();
   if (targets.length === 0) return out;
   const ids = targets.map((t) => t.id);
+  const readableIds = db.select({ id: entries.id }).from(entries).innerJoin(rootTopic, rootTopicOn())
+    .where(and(inArray(entries.id, ids), publicTopicPlace(rootTopic)));
   const [voteRows, mineRows] = await Promise.all([
     db
       .select({ entryId: votes.entryId, area: votes.voterArea, n: sql<number>`count(*)::int` })
       .from(votes)
       .innerJoin(profiles, and(eq(profiles.userId, votes.voterId), isNull(profiles.reactionsExcludedAt)))
-      .where(inArray(votes.entryId, ids))
+      .where(inArray(votes.entryId, readableIds))
       .groupBy(votes.entryId, votes.voterArea),
     viewerId === null
       ? Promise.resolve([] as Array<{ entryId: number }>)
-      : db.select({ entryId: votes.entryId }).from(votes).where(and(eq(votes.voterId, viewerId), inArray(votes.entryId, ids))),
+      : db.select({ entryId: votes.entryId }).from(votes).where(and(eq(votes.voterId, viewerId), inArray(votes.entryId, readableIds))),
   ]);
   const total = new Map<number, number>();
   const langs = new Map<number, number>();

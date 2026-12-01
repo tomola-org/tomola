@@ -1,7 +1,8 @@
 import { cursorTime, readingCondition } from "~/lib/reading-page.server";
 import { readingPage, type ReadingRequest, type ReadingPage } from "~/lib/reading-page";
 import { loadDisplayNames, selectDisplayName } from "./display-names.server";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, exists, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { retainedAuthorColumn } from "./deleted-member.server";
 import type { Db } from "~/lib/db/client.server";
 import { entries, profiles } from "~/lib/db/schema";
@@ -12,7 +13,7 @@ import type { Lang } from "~/lib/languages";
 import { rankedThreadReplies, replyPageAt, replyPagesOf } from "~/lib/thread-page.server";
 import { plainExcerpt } from "~/lib/plain-text.server";
 import { OBJECTION_PANEL_LIMIT } from "~/lib/stances";
-import { publicTopicPlace } from "~/lib/visibility.server";
+import { publicTopicPlace, undeletedTopic } from "~/lib/visibility.server";
 
 // Question-formulation objection panel: always on question pages, showing alternative questions and objection-marked replies.
 // Neither side is declared correct: two lists only, without ranking/labels. Exclude hidden/deleted content even for authors/moderators.
@@ -33,12 +34,15 @@ type Langs = { readLangs: readonly Lang[]; displayLang: Lang };
 
 // Exclude reactions_excluded_at authors from panel/「すべて見る」. Posts with no author profile are not excluded.
 const writerNotExcluded = isNull(profiles.reactionsExcludedAt);
+const question = alias(entries, "question");
+const questionPlace = (db: Db, questionId: number) => exists(db.select({ id: question.id }).from(question)
+  .where(and(eq(question.id, questionId), undeletedTopic(question), eq(question.asksStance, true), publicTopicPlace(question))));
 
 // Alternatives: undeleted, unhidden topics pointing to the original via alt_of.
-const altFilter = (questionId: number) => and(eq(entries.altOf, questionId), eq(entries.kind, "topic"), isNull(entries.deletedAt), isNull(entries.hiddenAt), publicTopicPlace());
+const altFilter = (db: Db, questionId: number) => and(eq(entries.altOf, questionId), undeletedTopic(), isNull(entries.hiddenAt), publicTopicPlace(), questionPlace(db, questionId));
 // Objections: undeleted, unhidden replies marked objection in that question's thread.
-const objectionFilter = (questionId: number) =>
-  and(eq(entries.threadId, questionId), eq(entries.kind, "reply"), eq(entries.stanceTag, "objection"), isNull(entries.deletedAt), isNull(entries.hiddenAt));
+const objectionFilter = (db: Db, questionId: number) =>
+  and(eq(entries.threadId, questionId), eq(entries.kind, "reply"), eq(entries.stanceTag, "objection"), isNull(entries.deletedAt), isNull(entries.hiddenAt), questionPlace(db, questionId));
 
 const columns = {
   id: entries.id,
@@ -136,8 +140,8 @@ async function toObjectionItems(db: Db, rows: readonly Row[], opts: Langs): Prom
 export async function loadObjectionPanel(db: Db, questionId: number, opts: Langs & { limit?: number }): Promise<ObjectionPanel> {
   const limit = opts.limit ?? OBJECTION_PANEL_LIMIT;
   const [alternatives, objections] = await Promise.all([
-    latestPerAuthor(db, and(altFilter(questionId), writerNotExcluded), limit),
-    latestPerAuthor(db, and(objectionFilter(questionId), writerNotExcluded), limit),
+    latestPerAuthor(db, and(altFilter(db, questionId), writerNotExcluded), limit),
+    latestPerAuthor(db, and(objectionFilter(db, questionId), writerNotExcluded), limit),
   ]);
   const [altItems, objectionItems] = await Promise.all([toAltItems(db, alternatives, opts), toObjectionItems(db, objections, opts)]);
   return { alternatives: altItems, objections: objectionItems };
@@ -154,8 +158,8 @@ export async function listObjections(
   const offset = ((opts.reading?.page ?? opts.page) - 1) * PAGE_SIZE;
   const objectionOffset = ((opts.objectionReading?.page ?? opts.page) - 1) * PAGE_SIZE;
   const [alternatives, objections] = await Promise.all([
-    allNewest(db, and(altFilter(questionId), writerNotExcluded), limit + 1, offset, opts.reading),
-    allNewest(db, and(objectionFilter(questionId), writerNotExcluded), objectionLimit + 1, objectionOffset, opts.objectionReading),
+    allNewest(db, and(altFilter(db, questionId), writerNotExcluded), limit + 1, offset, opts.reading),
+    allNewest(db, and(objectionFilter(db, questionId), writerNotExcluded), objectionLimit + 1, objectionOffset, opts.objectionReading),
   ]);
   const [altItems, objectionItems] = await Promise.all([toAltItems(db, alternatives.slice(0, limit), opts), toObjectionItems(db, objections.slice(0, objectionLimit), opts)]);
   const cursor = (row: typeof alternatives[number]) => ({ order: "created", keys: [row.cursorTime, row.id] });
@@ -174,7 +178,7 @@ export async function listAlternativeRefs(db: Db, questionId: number): Promise<A
     .select({ id: entries.id, title: entries.title, lang: entries.lang, authorHandle: retainedAuthorColumn(entries.authorId) })
     .from(entries)
     .leftJoin(profiles, eq(profiles.userId, entries.authorId))
-    .where(altFilter(questionId))
+    .where(altFilter(db, questionId))
     .orderBy(desc(entries.createdAt), desc(entries.id));
   return rows.map((r) => ({ id: r.id, title: r.title ?? "", lang: r.lang as Lang, authorHandle: r.authorHandle ?? "?" }));
 }
@@ -182,7 +186,7 @@ export async function listAlternativeRefs(db: Db, questionId: number): Promise<A
 export type ObjectionRef = { id: number; authorHandle: string; page: number };
 // Every undeleted, unhidden objection, newest first, with its unfiltered thread page.
 export async function listObjectionRefs(db: Db, questionId: number): Promise<ObjectionRef[]> {
-  const ranked = rankedThreadReplies(db, eq(entries.threadId, questionId));
+  const ranked = rankedThreadReplies(db, and(eq(entries.threadId, questionId), questionPlace(db, questionId))!);
   const rows = await db
     .select({ id: ranked.id, position: ranked.position, authorHandle: retainedAuthorColumn(ranked.authorId) })
     .from(ranked)
@@ -198,7 +202,7 @@ export async function loadAltOrigin(db: Db, originId: number, opts: Langs): Prom
   const [row] = await db
     .select({ id: entries.id, kind: entries.kind, asksStance: entries.asksStance, lang: entries.lang, title: entries.title, sourceHash: entries.sourceHash, deletedAt: entries.deletedAt, hiddenAt: entries.hiddenAt })
     .from(entries)
-    .where(eq(entries.id, originId));
+    .where(and(eq(entries.id, originId), publicTopicPlace()));
   if (!row || row.kind !== "topic" || !row.asksStance || row.deletedAt || row.hiddenAt) return null;
   const titles = await loadTitleDisplays(db, [{ id: row.id, lang: row.lang as Lang, title: row.title, sourceHash: row.sourceHash }], opts, true);
   return { id: row.id, title: titles.get(row.id)! };

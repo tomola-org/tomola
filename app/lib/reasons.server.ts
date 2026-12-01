@@ -13,6 +13,7 @@ import { pickReasons, reasonsSeed, seededRandom, type ReasonCandidate, type Reas
 import type { Viewer } from "~/lib/roles.server";
 import { isPosition, POSITIONS, type Position } from "~/lib/stances";
 import { replyPagesOf } from "~/lib/thread-page.server";
+import { publicTopicPlace } from "~/lib/visibility.server";
 
 // The reasons panel of a question: the database side. The selection itself is pure (reasons.ts); this file reads the candidates and the picked replies.
 
@@ -25,7 +26,7 @@ export async function loadReasonCandidates(db: Db, questionId: number): Promise<
   const [question] = await db
     .select({ kind: entries.kind, asksStance: entries.asksStance, deletedAt: entries.deletedAt, hiddenAt: entries.hiddenAt })
     .from(entries)
-    .where(eq(entries.id, questionId));
+    .where(and(eq(entries.id, questionId), publicTopicPlace()));
   if (!question || question.kind !== "topic" || !question.asksStance || question.deletedAt || question.hiddenAt) return [];
   const rows = await db
     .select({
@@ -72,7 +73,7 @@ export async function loadReasonsPanel(db: Db, questionId: number, opts: { viewe
   if (opts.seed !== undefined) {
     pick = pickReasons(await loadReasonCandidates(db, questionId), { rng: seededRandom(opts.seed) });
   } else {
-    const [question] = await db.select({ id: entries.id }).from(entries).where(and(eq(entries.id, questionId), eq(entries.kind, "topic"), eq(entries.asksStance, true), isNull(entries.deletedAt), isNull(entries.hiddenAt)));
+    const [question] = await db.select({ id: entries.id }).from(entries).where(and(eq(entries.id, questionId), eq(entries.kind, "topic"), eq(entries.asksStance, true), isNull(entries.deletedAt), isNull(entries.hiddenAt), publicTopicPlace()));
     if (!question) {
       pick = { agree: [], disagree: [], neither: [] };
     } else {

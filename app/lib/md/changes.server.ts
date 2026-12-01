@@ -9,6 +9,7 @@ import { joinBlocks, mdBlock, yamlList, type FmValue } from "~/lib/md/frontmatte
 import { mdUrl, siteUrl, threadCanonical, twinPreamble } from "~/lib/md/urls.server";
 import { versionOf } from "~/lib/md/thread.server";
 import { rankedThreadReplies, replyPageAt } from "~/lib/thread-page.server";
+import { publicTopicPlace } from "~/lib/visibility.server";
 
 // Change feed (/changes.md?since=<ISO timestamp> or ?cursor=<timestamp>_<id>): posts created/edited/deleted since the boundary, without body; title/id/URL only.
 // - Change time is the latest creation, edit, deletion, moderation-state change (hide/show, operator deletion/restore), or non-title/body metadata change (meta_changed_at: reply mark,
@@ -108,7 +109,7 @@ export async function loadChanges(db: Db, opts: { since: Date | null; cursor?: C
     .from(entries)
     .innerJoin(topic, eq(topic.id, sql`coalesce(${entries.threadId}, ${entries.id})`))
     .leftJoin(profiles, eq(profiles.userId, entries.authorId))
-    .where(and(...filters, or(isNull(topic.deletedAt), eq(entries.id, topic.id))))
+    .where(and(...filters, publicTopicPlace(topic), or(isNull(topic.deletedAt), eq(entries.id, topic.id))))
     .orderBy(asc(entries.changedAt), asc(entries.id))
     .limit(CHANGES_LIMIT + 1));
   // Rank only threads represented in the bounded change batch, in the same snapshot.

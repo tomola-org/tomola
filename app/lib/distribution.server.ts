@@ -4,6 +4,7 @@ import { entries, profiles, stances } from "~/lib/db/schema";
 import { AREAS, type Area } from "~/lib/languages";
 import type { Profile } from "~/lib/profiles.server";
 import type { Position } from "~/lib/stances";
+import { publicTopicPlace } from "~/lib/visibility.server";
 
 // Sole reader of stance distributions. Screens, Markdown, and /stance responses all read through readDistributions here.
 // Only this file may count `stances`, excluding own-row reads in stances.server.ts and member exports. tests/distribution.test.ts verifies this by scanning source.
@@ -83,7 +84,7 @@ async function loadAreaDistributions(db: Db, questionIds: readonly number[], now
   const questions = await db
     .select({ id: entries.id })
     .from(entries)
-    .where(and(inArray(entries.id, ids), eq(entries.kind, "topic"), eq(entries.asksStance, true), isNull(entries.deletedAt), isNull(entries.hiddenAt)));
+    .where(and(inArray(entries.id, ids), eq(entries.kind, "topic"), eq(entries.asksStance, true), isNull(entries.deletedAt), isNull(entries.hiddenAt), publicTopicPlace()));
   const live = questions.map((q) => q.id);
   if (live.length === 0) return out;
   const rows = await db

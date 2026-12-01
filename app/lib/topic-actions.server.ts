@@ -34,7 +34,7 @@ export async function deleteTopicEntry({ db, user, threadId, form, request }: To
   // Delete the member's own post in this thread only, requiring confirmation. Topic deletion returns home; reply deletion returns to its retained position.
   const entryId = parseIdOrNull(formString(form, "entryId"));
   if (formString(form, "confirm") !== "1" || entryId === null) throw data("Bad request", { status: 400 });
-  if (!(await isEntryInThread(db, entryId, threadId))) throw data("Not found", { status: 404 });
+  if (!(await isEntryInThread(db, entryId, threadId, user.id))) throw data("Not found", { status: 404 });
   const res = await deleteOwnEntry(db, user.id, entryId);
   if (!res.ok) failure(res.error);
   throw redirect(res.kind === "topic" ? "/" : await replyLocation(db, res.threadId, entryId, { lang: langCarry(request) }));

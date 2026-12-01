@@ -1,7 +1,6 @@
 import { villagesEnabled } from "./villages-enabled.server";
 import { lockFigureMedia, queueEntryFigures } from "./figure-translation.server";
-import { and, eq, exists, inArray, isNull, or } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "~/lib/db/client.server";
 import { appeals, entries, entryMedia, media, motionPairs, moderationActions, profiles, villages } from "~/lib/db/schema";
 import { DELETED_MEMBER_ID } from "./deleted-member";
@@ -10,6 +9,7 @@ import { motionCandidates } from "./motion-display.server";
 import { publicPostVillageCondition } from "./villages.server";
 import { isVillageOwner } from "./village-moderation.server";
 import { canSeeHidden, type Viewer } from "~/lib/roles.server";
+import { publicTopicPlace, rootTopic, rootTopicOn } from "./visibility.server";
 
 // Keep the original Markdown's local media references, including absolute URLs
 // containing the same path. The database migration uses the same path pattern.
@@ -92,18 +92,19 @@ export async function canReadMedia(db: Db, id: string, viewer: Viewer | null): P
     const [active] = await db.select({ id: profiles.userId }).from(profiles).where(eq(profiles.avatarMediaId, id)).limit(1);
     return !!active || viewer?.userId === image.uploadedBy || !!viewer?.scope.operator;
   }
-  const root = alias(entries, "media_root");
   const references = await db.select({
     authorId: entries.authorId, lang: entries.lang, hiddenAt: entries.hiddenAt, deletedAt: entries.deletedAt,
-    rootId: root.id, rootAuthorId: root.authorId, rootLang: root.lang, rootHiddenAt: root.hiddenAt, rootDeletedAt: root.deletedAt,
+    rootAuthorId: rootTopic.authorId, rootLang: rootTopic.lang, rootHiddenAt: rootTopic.hiddenAt, rootDeletedAt: rootTopic.deletedAt,
+    readablePlace: sql<boolean>`${rootTopic.id} is not null and ${publicTopicPlace(rootTopic)}`,
   }).from(entryMedia).innerJoin(entries, eq(entries.id, entryMedia.entryId))
     .innerJoin(media, eq(media.id, entryMedia.mediaId))
-    .leftJoin(root, and(eq(root.id, entries.threadId), eq(entries.kind, "reply")))
+    .leftJoin(rootTopic, rootTopicOn())
     .where(and(eq(entryMedia.mediaId, id), ownerMediaReference()));
   if (!references.length) return viewer?.userId === image.uploadedBy;
   return references.some(entry => {
+    if (!entry.readablePlace) return false;
     if ((entry.hiddenAt || entry.deletedAt) && !canSeeHidden(viewer, entry)) return false;
-    if (entry.rootId !== null && (entry.rootHiddenAt || entry.rootDeletedAt)
+    if ((entry.rootHiddenAt || entry.rootDeletedAt)
       && !canSeeHidden(viewer, { authorId: entry.rootAuthorId!, lang: entry.rootLang! })) return false;
     return true;
   });

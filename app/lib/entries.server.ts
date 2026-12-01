@@ -420,7 +420,7 @@ async function createReplyImplementation<E extends string>(
         sameNullable(entries.stanceTag, stanceTag),
         sameNullable(entries.langCode, langCode),
         exists(tx.select({ id: rootTopic.id }).from(rootTopic)
-          .where(and(eq(rootTopic.id, threadId), undeletedTopic(rootTopic), isNull(rootTopic.hiddenAt)))),
+          .where(and(eq(rootTopic.id, threadId), undeletedTopic(rootTopic), isNull(rootTopic.hiddenAt), publicTopicPlace(rootTopic)))),
       ]);
       if (recent) {
         const error = await directSubmission.checkRepeat(tx);
@@ -440,7 +440,7 @@ async function createReplyImplementation<E extends string>(
     const [topic] = await tx
       .select({ id: entries.id, authorId: entries.authorId, asksStance: entries.asksStance })
       .from(entries)
-      .where(and(eq(entries.id, threadId), eq(entries.kind, "topic"), isNull(entries.deletedAt), isNull(entries.hiddenAt)))
+      .where(and(eq(entries.id, threadId), undeletedTopic(), isNull(entries.hiddenAt), publicTopicPlace()))
       .for("no key update");
     if (!topic) return { ok: false as const, error: "thread_not_found" as const };
     if (nushiParentId !== null) {
@@ -1095,13 +1095,14 @@ function toView(
   };
 }
 
-// Whether an undeleted entry belongs to an existing, undeleted thread.
-export async function isEntryInThread(db: Db, entryId: number, threadId: number): Promise<boolean> {
+// Author deletion can remove one's own post even after its place becomes unavailable.
+export async function isEntryInThread(db: Db, entryId: number, threadId: number, deletingAuthorId?: string): Promise<boolean> {
   const [row] = await db
     .select({ id: entries.id, threadId: entries.threadId })
     .from(entries)
     .innerJoin(rootTopic, rootTopicOn())
-    .where(and(eq(entries.id, entryId), isNull(entries.deletedAt), undeletedTopic(rootTopic)));
+    .where(and(eq(entries.id, entryId), isNull(entries.deletedAt), undeletedTopic(rootTopic),
+      or(publicTopicPlace(rootTopic), deletingAuthorId ? eq(entries.authorId, deletingAuthorId) : undefined)));
   return row !== undefined && (row.id === threadId || row.threadId === threadId);
 }
 
@@ -1146,7 +1147,8 @@ export async function getEntryViews(db: Db, ids: readonly number[], viewer?: Vie
     .select(viewColumns)
     .from(entries)
     .leftJoin(profiles, eq(profiles.userId, entries.authorId))
-    .where(inArray(entries.id, [...ids]));
+    .innerJoin(rootTopic, rootTopicOn())
+    .where(and(inArray(entries.id, [...ids]), publicTopicPlace(rootTopic)));
   const classified = rows.map(row => ({ ...row, visibility: entryVisibility(row, viewer) }));
   for (const view of await viewsWithHtml(db, classified, viewer)) out.set(view.id, view);
   return out;

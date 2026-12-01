@@ -417,9 +417,7 @@ export type NotificationItem = {
 
 export const NOTIFICATIONS_PER_PAGE = 30;
 
-// Whether a response notification may show its posts. With villages off, the legacy pages read no
-// village tables, so only posts outside any village count (fail closed).
-const notificationPlace = () => (villagesEnabled() ? publicTopicPlace() : isNull(entries.villageId));
+const isPostNotice = (kind: string) => isContentKind(kind) || isInAppOnlyKind(kind) || kind === "translation_report_result";
 
 // display: the languages the recipient reads and the display language (the rule that shows the one line of a topic by the translation of its title or of its body; the same as loadTitleDisplays). Without it, the original is used as it is.
 export async function listNotifications(
@@ -491,11 +489,16 @@ export async function listNotifications(
   const actorIds = [...new Set(pageRows.map((r) => r.actorId).filter((v): v is string => v !== null))];
   const actionIds = [...new Set(pageRows.map((r) => r.actionId).filter((v): v is number => v !== null))];
   const appealIds = [...new Set(pageRows.map((r) => r.appealId).filter((v): v is number => v !== null))];
+  const villagesOn = villagesEnabled();
+  const outsideVillagesOnly = (kind: string) => !villagesOn && (kind === "response_to_topic" || kind === "translation_report_result");
+  // Moderation-only pages can show the member's own records without looking up villages.
+  const postPlace = pageRows.some(row => isPostNotice(row.kind) && !outsideVillagesOnly(row.kind)) ? publicTopicPlace().mapWith(Boolean) : sql<boolean>`true`;
   const [entryRows, actorRows, actionRows, appealRows] = await Promise.all([
     entryIds.length === 0
       ? []
       : db
-          .select({ id: entries.id, authorId: entries.authorId, kind: entries.kind, threadId: entries.threadId, title: entries.title, hiddenAt: entries.hiddenAt, deletedAt: entries.deletedAt, publicPlace: notificationPlace().as("public_place"), lang: entries.lang, langCode: entries.langCode, sourceHash: entries.sourceHash, ...(opts.excerpts ? { body: entries.body } : {}) })
+          .select({ id: entries.id, authorId: entries.authorId, kind: entries.kind, threadId: entries.threadId, title: entries.title, hiddenAt: entries.hiddenAt, deletedAt: entries.deletedAt,
+            villageId: entries.villageId, publicPlace: postPlace, lang: entries.lang, langCode: entries.langCode, sourceHash: entries.sourceHash, ...(opts.excerpts ? { body: entries.body } : {}) })
           .from(entries)
           .where(inArray(entries.id, entryIds)),
     actorIds.length === 0 ? [] : db.select({ userId: profiles.userId, handle: profiles.handle, displayName: profiles.displayName, displayNameLatin: profiles.displayNameLatin, homeArea: profiles.homeArea }).from(profiles).where(inArray(profiles.userId, actorIds)),
@@ -516,7 +519,8 @@ export async function listNotifications(
     threadIds.length === 0
       ? []
       : await db
-          .select({ id: entries.id, authorId: entries.authorId, lang: entries.lang, title: entries.title, sourceHash: entries.sourceHash, hiddenAt: entries.hiddenAt, deletedAt: entries.deletedAt, publicPlace: notificationPlace().as("public_place") })
+          .select({ id: entries.id, authorId: entries.authorId, lang: entries.lang, title: entries.title, sourceHash: entries.sourceHash, hiddenAt: entries.hiddenAt, deletedAt: entries.deletedAt,
+            villageId: entries.villageId, publicPlace: postPlace })
           .from(entries)
           .where(inArray(entries.id, threadIds));
   // The line that names a topic: its title, or (for a topic without a title) the beginning of its body, in the reader's language.
@@ -542,10 +546,11 @@ export async function listNotifications(
     const entry = r.entryId !== null ? entryById.get(r.entryId) : undefined;
     const topic = entry ? topicById.get(entry.threadId ?? entry.id) : undefined;
     // The content kinds (CONTENT_KINDS) tell about a post. The topic comes from the notification's own thread_id when it has one (followed_thread always does).
-    const isContent = isContentKind(kind) || isInAppOnlyKind(kind) || kind === "translation_report_result";
+    const isContent = isPostNotice(kind);
     const contentTopic = r.threadId !== null ? topicById.get(r.threadId) : topic;
-    const topicReadable = contentTopic !== undefined && !contentTopic.deletedAt && !contentTopic.hiddenAt && (!["response_to_topic", "translation_report_result"].includes(kind) || !!contentTopic.publicPlace);
-    const entryReadable = entry !== undefined && !entry.deletedAt && !entry.hiddenAt && (!["response_to_topic", "translation_report_result"].includes(kind) || !!entry.publicPlace);
+    const outsideOnly = outsideVillagesOnly(kind);
+    const topicReadable = !!contentTopic?.publicPlace && !contentTopic.deletedAt && !contentTopic.hiddenAt && (!outsideOnly || contentTopic.villageId === null);
+    const entryReadable = !!entry?.publicPlace && !!topic?.publicPlace && !entry.deletedAt && !entry.hiddenAt && (!outsideOnly || entry.villageId === null);
     // Reply notifications show content only if reply/topic are undeleted and visible. followed_thread needs readable topic; if latest reply is unreadable, show topic only.
     const latestUnavailable = kind === "followed_thread" && topicReadable && !entryReadable;
     const replyShown = isContent && topicReadable && (entryReadable || latestUnavailable) && (kind !== "translation_report_result" || !!result?.outcome);

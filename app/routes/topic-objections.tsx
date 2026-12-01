@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { data, Link } from "react-router";
 import type { Route } from "./+types/topic-objections";
 import { AlternativeList, ObjectionList } from "~/components/objections-panel";
@@ -13,6 +13,7 @@ import type { Lang } from "~/lib/languages";
 import { listObjections } from "~/lib/objections.server";
 import { parseId, parsePage } from "~/lib/params.server";
 import { canSeeHidden, getViewer } from "~/lib/roles.server";
+import { publicTopicPlace } from "~/lib/visibility.server";
 import { m } from "~/paraglide/messages.js";
 
 import { readingHeaders } from "~/lib/public-reading.server";
@@ -27,7 +28,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const [question] = await db
     .select({ id: entries.id, kind: entries.kind, asksStance: entries.asksStance, lang: entries.lang, authorId: entries.authorId, title: entries.title, sourceHash: entries.sourceHash, deletedAt: entries.deletedAt, hiddenAt: entries.hiddenAt })
     .from(entries)
-    .where(eq(entries.id, id));
+    .where(and(eq(entries.id, id), publicTopicPlace()));
   if (!question || question.kind !== "topic" || !question.asksStance || question.deletedAt) throw data("Not found", { status: 404 });
   if (question.hiddenAt && !canSeeHidden(user ? await getViewer(db, user) : undefined, question)) throw data("Not found", { status: 404 });
   const langs = { readLangs: screenReadLangsFor(request, profile), displayLang: displayLangFor(request, profile) };

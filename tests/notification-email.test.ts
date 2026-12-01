@@ -2,7 +2,7 @@ import { quietLogger as quiet } from "./helpers/logger";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "~/lib/db/client.server";
-import { entries, jobs, notifications, profiles, translations } from "~/lib/db/schema";
+import { entries, jobs, notifications, profiles, translations, villages } from "~/lib/db/schema";
 import { decideAppeal, createAppeal } from "~/lib/appeals.server";
 import { createReply, createTopic, softDeleteEntry } from "~/lib/entries.server";
 import { setFollow } from "~/lib/follows.server";
@@ -270,21 +270,27 @@ describe("immediate emails", () => {
     expect((await rowsFor(db, "alice")).every((n) => n.emailedAt !== null)).toBe(true);
   });
 
-  it("does not mail a reply in a hidden or deleted topic either (the topic title is hidden content)", async () => {
+  it("does not mail replies to unavailable topics", async () => {
     const { db, box, run } = await setup();
     await setPrefs(db, "alice", { emailPref: "immediate", uiLocale: "en" });
     const secret = await createTopic(db, "alice", { lang: "ja", title: "SECRET-TOPIC-TITLE", body: "b" });
     const gone = await createTopic(db, "alice", { lang: "ja", title: "DELETED-TOPIC-TITLE", body: "b" });
-    if (!secret.ok || !gone.ok) throw new Error("topic failed");
+    const moved = await createTopic(db, "alice", { lang: "ja", title: "Grove paths", body: "b" });
+    if (!secret.ok || !gone.ok || !moved.ok) throw new Error("topic failed");
     await createReply(db, "bob", secret.id, { lang: "ja", body: "reply in the hidden topic" });
     await createReply(db, "bob", gone.id, { lang: "ja", body: "reply in the deleted topic" });
+    await createReply(db, "bob", moved.id, { lang: "ja", body: "reply in the grove" });
+    const [place] = await db.insert(villages).values({ kind: "closed", name: "Grove" }).returning({ id: villages.id });
+    await db.update(entries).set({ villageId: place.id }).where(eq(entries.id, moved.id));
     await hideEntry(db, { id: "op", scope: OP }, { entryId: secret.id, reason: "spam", note: "n" });
     await softDeleteEntry(db, gone.id);
     await run(after());
     // Do not email the reply notification. Only the affected member's moderation notification is emailed, without content.
     expect(box.sent.map((s) => s.subject)).toEqual([m.mail_subject_moderation({}, enOptions)]);
-    expect(JSON.stringify(box.sent)).not.toMatch(/SECRET-TOPIC-TITLE|DELETED-TOPIC-TITLE|reply in the/);
-    expect((await rowsFor(db, "alice")).map((n) => [n.kind, n.emailedAt !== null])).toEqual([["reply_to_topic", true], ["reply_to_topic", true], ["moderation", true]]);
+    expect(JSON.stringify(box.sent)).not.toMatch(/SECRET-TOPIC-TITLE|DELETED-TOPIC-TITLE|Grove paths|reply in the/);
+    expect((await rowsFor(db, "alice")).map((n) => [n.kind, n.emailedAt !== null])).toEqual([
+      ["reply_to_topic", true], ["reply_to_topic", true], ["reply_to_topic", true], ["moderation", true],
+    ]);
   });
 
   it("mails the result of an appeal without the post's content, pointing to the notifications page", async () => {

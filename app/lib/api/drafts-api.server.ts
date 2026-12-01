@@ -19,6 +19,7 @@ import { DRAFT_RATE_LIMIT, hitIpLimit, hitRateLimit, rateLimitHeaders } from "~/
 import { authenticateToken } from "~/lib/tokens.server";
 import { normalizeNewlines } from "~/lib/text";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
+import { publicTopicPlace } from "~/lib/visibility.server";
 
 // POST /api/drafts: an AI tool submits Markdown, optionally with initial frontmatter, to create a draft. It cannot publish
 // (the member must open /drafts/:id in the browser and approve publication).
@@ -97,12 +98,14 @@ async function resolveReplyTarget(db: Db, target: { kind: "topic" | "reply"; id:
   const [row] = await db
     .select({ kind: entries.kind, threadId: entries.threadId, deletedAt: entries.deletedAt, hiddenAt: entries.hiddenAt })
     .from(entries)
-    .where(eq(entries.id, target.id));
+    .where(and(eq(entries.id, target.id), target.kind === "topic" ? publicTopicPlace() : undefined));
   if (!row || row.kind !== (target.kind === "topic" ? "topic" : "reply")) return "reply_to_not_found";
   if (row.hiddenAt) return "reply_to_not_found";
   if (target.kind === "topic") return row.deletedAt ? "thread_deleted" : { threadId: target.id, parentId: null };
   const threadId = row.threadId as number;
-  const [topic] = await db.select({ deletedAt: entries.deletedAt, hiddenAt: entries.hiddenAt }).from(entries).where(and(eq(entries.id, threadId), eq(entries.kind, "topic")));
+  const [topic] = await db.select({ deletedAt: entries.deletedAt, hiddenAt: entries.hiddenAt, readablePlace: publicTopicPlace().mapWith(Boolean) })
+    .from(entries).where(and(eq(entries.id, threadId), eq(entries.kind, "topic")));
+  if (topic && !topic.readablePlace) return "reply_to_not_found";
   if (!topic || topic.deletedAt) return "thread_deleted";
   if (topic.hiddenAt) return "reply_to_not_found";
   // Deleted replies cannot receive replies; they are absent from the interface too.

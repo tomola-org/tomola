@@ -8,6 +8,7 @@ import { rankedThreadReplies, replyPageAt } from "~/lib/thread-page.server";
 import { canSeeHidden, type Viewer } from "~/lib/roles.server";
 import type { Lang } from "~/lib/languages";
 import { notificationColumns } from "~/lib/village-chat-notifications.server";
+import { publicTopicPlace } from "./visibility.server";
 
 // Rank all replies before excluding withheld content: deleted and hidden replies
 // still occupy positions in the thread. One query covers every topic on a page.
@@ -15,7 +16,8 @@ export async function loadLatestReplyLocations(db: Db, threadIds: readonly numbe
   if (threadIds.length === 0) return new Map();
   const ranked = rankedThreadReplies(db, inArray(entries.threadId, [...threadIds]));
   const rows = await db.selectDistinctOn([ranked.threadId], { id: ranked.id, threadId: ranked.threadId, position: ranked.position })
-    .from(ranked).where(and(isNull(ranked.deletedAt), isNull(ranked.hiddenAt)))
+    .from(ranked).innerJoin(entries, eq(entries.id, ranked.threadId))
+    .where(and(isNull(ranked.deletedAt), isNull(ranked.hiddenAt), publicTopicPlace()))
     .orderBy(ranked.threadId, desc(ranked.position));
   return new Map(rows.map(row => [row.threadId!, { id: row.id, page: replyPageAt(row.position) }]));
 }
@@ -27,7 +29,9 @@ export type ReplyTarget = { state: "visible"; href: string; authorHandle: string
 export async function loadReplyLocations(db: Db, threadIds: number[], ids: number[], opts: { viewer?: Viewer; lang?: string | null } = {}): Promise<Map<number, ReplyTarget>> {
   if (!threadIds.length || !ids.length) return new Map();
   const ranked = rankedThreadReplies(db, inArray(entries.threadId, threadIds));
-  const rows = await db.select({ id: ranked.id, threadId: ranked.threadId, authorId: ranked.authorId, lang: ranked.lang, deletedAt: ranked.deletedAt, hiddenAt: ranked.hiddenAt, position: ranked.position, authorHandle: retainedAuthorColumn(ranked.authorId) }).from(ranked).leftJoin(profiles, eq(profiles.userId, ranked.authorId)).where(inArray(ranked.id, ids));
+  const rows = await db.select({ id: ranked.id, threadId: ranked.threadId, authorId: ranked.authorId, lang: ranked.lang, deletedAt: ranked.deletedAt, hiddenAt: ranked.hiddenAt, position: ranked.position, authorHandle: retainedAuthorColumn(ranked.authorId) })
+    .from(ranked).innerJoin(entries, eq(entries.id, ranked.threadId)).leftJoin(profiles, eq(profiles.userId, ranked.authorId))
+    .where(and(inArray(ranked.id, ids), publicTopicPlace()));
   return new Map(rows.map(row => [row.id, row.deletedAt
     ? { state: "deleted" }
     : row.hiddenAt && !canSeeHidden(opts.viewer, row)
@@ -43,7 +47,7 @@ export async function followedThreadHrefs(db: Db, rows: readonly FollowedRow[]):
   const ids = rows.flatMap(r => [r.firstEntryId, r.entryId].filter((id): id is number => id !== null));
   if (!threadIds.length) return new Map();
   const topics = await db.select({ id: entries.id }).from(entries).where(and(
-    inArray(entries.id, threadIds), eq(entries.kind, "topic"), isNull(entries.deletedAt), isNull(entries.hiddenAt),
+    inArray(entries.id, threadIds), eq(entries.kind, "topic"), isNull(entries.deletedAt), isNull(entries.hiddenAt), publicTopicPlace(),
   ));
   const readable = new Set(topics.map(t => t.id));
   const locations = await loadReplyLocations(db, threadIds, ids);

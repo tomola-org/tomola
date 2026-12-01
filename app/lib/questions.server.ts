@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "~/lib/db/client.server";
 import { entries } from "~/lib/db/schema";
 import type { StanceAttrInput } from "~/lib/stances";
+import { publicTopicPlace } from "./visibility.server";
 
 // DB-reading helpers for question asks_stance topics. Attribute validation checkStanceAttributes is pure and does not access DB (app/lib/stances.ts),
 // These helpers read the facts needed by that validation inside a transaction.
@@ -27,7 +28,7 @@ export async function loadStanceAttrFacts(
     const query = db
       .select({ kind: entries.kind, asksStance: entries.asksStance, deletedAt: entries.deletedAt, hiddenAt: entries.hiddenAt })
       .from(entries)
-      .where(eq(entries.id, input.altOf));
+      .where(and(eq(entries.id, input.altOf), publicTopicPlace()));
     const [target] = await (input.lockAltTarget ? query.for("no key update") : query);
     facts.altTarget = target
       ? { kind: target.kind as "topic" | "reply", asksStance: target.asksStance, deleted: target.deletedAt !== null, hidden: target.hiddenAt !== null }

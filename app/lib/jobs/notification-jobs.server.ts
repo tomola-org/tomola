@@ -148,7 +148,7 @@ async function buildItems(db: Db, rows: readonly NotificationRow[], recipient: R
       // The topic must be readable (a hidden or deleted topic is not mailed: nothing may be shown). When only the latest reply is hidden or deleted, the mail says how many
       // replies there are without the author and the excerpt; its destination still starts at the first readable unread reply.
       const topic = row.threadId !== null ? topicById.get(row.threadId) : undefined;
-      if (!topic || topic.deletedAt || topic.hiddenAt) {
+      if (!topic?.publicPlace || topic.deletedAt || topic.hiddenAt) {
         suppressed.add(row.id);
         continue;
       }
@@ -174,7 +174,7 @@ async function buildItems(db: Db, rows: readonly NotificationRow[], recipient: R
       const entry = row.entryId !== null ? entryById.get(row.entryId) : undefined;
       const topic = kind === "response_to_topic" && row.threadId !== null ? topicById.get(row.threadId) : entry ? topicById.get(entry.threadId ?? entry.id) : undefined;
       // Suppress email if either reply or topic is deleted/hidden, exposing no content.
-      if (!entry || !topic || entry.deletedAt || entry.hiddenAt || topic.deletedAt || topic.hiddenAt || kind === "response_to_topic" && (!entry.publicPlace || !topic.publicPlace)) {
+      if (!entry || !topic?.publicPlace || entry.deletedAt || entry.hiddenAt || topic.deletedAt || topic.hiddenAt || kind === "response_to_topic" && !entry.publicPlace) {
         suppressed.add(row.id);
         continue;
       }
