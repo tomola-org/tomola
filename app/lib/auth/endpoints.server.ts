@@ -10,6 +10,8 @@
 // To add an endpoint, add its method and path here. Matching is exact, including case and trailing slashes.
 
 export const AUTH_BASE_PATH = "/api/auth";
+export const OAUTH_REGISTRATION_ENDPOINT = "/oauth2/register";
+export const OAUTH_REGISTRATION_PATH = `${AUTH_BASE_PATH}${OAUTH_REGISTRATION_ENDPOINT}`;
 import { googleLoginConfig } from "./google-config.server";
 
 export function isGoogleAuthEndpoint(request: Request): boolean {
@@ -23,7 +25,7 @@ export function isGoogleAuthEndpoint(request: Request): boolean {
 export const OAUTH_AUTH_ENDPOINTS: readonly { method: "GET" | "POST"; path: string }[] = [
   { method: "GET", path: "/oauth2/authorize" },
   { method: "POST", path: "/oauth2/token" },
-  { method: "POST", path: "/oauth2/register" },
+  { method: "POST", path: OAUTH_REGISTRATION_ENDPOINT },
   { method: "POST", path: "/oauth2/revoke" },
   { method: "GET", path: "/jwks" },
   { method: "GET", path: "/.well-known/oauth-authorization-server" },

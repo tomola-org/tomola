@@ -27,6 +27,8 @@ import { invitationRequired, magicLinkInvitationContext } from "./invitation-ref
 import type { SignupInvitationGrant } from "./signup-invitation.server";
 import { sharedMetadataSources, type MetadataFetch } from "~/lib/mcp/cimd.server";
 import type { MetadataSources } from "~/lib/mcp/cimd-cache.server";
+import { registrationMetadataLimitError } from "~/lib/mcp/registration-limits.server";
+import { OAUTH_REGISTRATION_ENDPOINT } from "./endpoints.server";
 
 type AuthOptions = { baseURL: string; secret: string; sendMagicLink: SendMagicLink; metadataFetch?: MetadataFetch };
 const g = globalThis as { __tomolaAuth?: Promise<Auth>; __tomolaAuthOptions?: WeakMap<object, AuthOptions> };
@@ -80,6 +82,10 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
       write("[auth]", safeErrorText([message, ...args]));
     } },
     hooks: { before: createAuthMiddleware(async ctx => {
+      if (ctx.path === OAUTH_REGISTRATION_ENDPOINT) {
+        const error = registrationMetadataLimitError(ctx.body);
+        if (error) throw new APIError("BAD_REQUEST", { error }, { "Cache-Control": "no-store" });
+      }
       await prepareGoogleFlow(ctx, !!google, (userId, sessionId) => loginReauthentication(db, userId, sessionId));
       const expected = ctx.path === "/magic-link/verify" && typeof ctx.query?.token === "string" ? `magic-link:${hashMagicLinkToken(ctx.query.token)}` : null;
       const passkeyAuthentication = ctx.path === "/passkey/verify-authentication";

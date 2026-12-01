@@ -1,8 +1,9 @@
 import type { Route } from "./+types/api.auth";
 import { authBaseURL, createAppAuth, getAuth } from "~/lib/auth/auth.server";
-import { isAllowedAuthEndpoint, isOAuthAuthEndpoint, isGoogleAuthEndpoint } from "~/lib/auth/endpoints.server";
+import { isAllowedAuthEndpoint, isOAuthAuthEndpoint, isGoogleAuthEndpoint, OAUTH_REGISTRATION_PATH } from "~/lib/auth/endpoints.server";
 import { handleOAuthHttp } from "~/lib/mcp/oauth-http.server";
 import { logOAuthFailure, oauthMachineEndpoint } from "~/lib/mcp/oauth-log.server";
+import { OAUTH_REGISTRATION_LIMITS } from "~/lib/mcp/registration-limits.server";
 import { clientAddress } from "~/lib/http/client-ip.server";
 import { getDb } from "~/lib/db/client.server";
 import { hitRateLimit, PASSKEY_IP_LIMIT, rateLimitHeaders } from "~/lib/rate-limit.server";
@@ -28,7 +29,10 @@ async function handle(request: Request) {
     const db = await getDb();
     const ip = clientAddress(request);
     if (ip !== null) {
-      const rate = await hitRateLimit(db, { key: `oauth:ip:${ip}`, limit: 120, windowSeconds: 900 });
+      let rate = await hitRateLimit(db, { key: `oauth:ip:${ip}`, limit: 120, windowSeconds: 900 });
+      if (rate.allowed && url.pathname === OAUTH_REGISTRATION_PATH) {
+        rate = await hitRateLimit(db, { key: `oauth:register:ip:${ip}`, ...OAUTH_REGISTRATION_LIMITS.perAddress });
+      }
       if (!rate.allowed) return logOAuthFailure(Response.json({ error: "rate_limited" }, { status: 429, headers: { ...rateLimitHeaders(rate), "Cache-Control": "private, no-store" } }), endpoint);
     }
     const response = await handleOAuthHttp(request, db, await getAuth(), baseURL);

@@ -1,4 +1,4 @@
-import { eq, lte } from "drizzle-orm";
+import { eq, lte, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { mcpRevokedToken, oauthRefreshToken, oauthClient } from "~/lib/db/schema";
 import { hashMagicLinkToken } from "~/lib/auth/plugins";
@@ -12,9 +12,11 @@ import { stripAccessTokenAuthorizationScheme } from "better-auth/oauth2";
 import { MetadataFetchBusy, withPreparedMetadata } from "./cimd.server";
 import { AUTHORIZE_PATH, scopeWithOfflineAccess } from "./authorization-scopes.server";
 import { metadataResponse } from "@better-auth/oauth-provider";
+import { OAUTH_REGISTRATION_PATH } from "~/lib/auth/endpoints.server";
+import { OAUTH_REGISTRATION_LIMITS, registrationCapacityAvailable } from "./registration-limits.server";
 
 // Consume bounded machine bodies once. Reconstruct the request so provider parsing has no unchecked stream.
-export async function boundedOAuthRequest(request: Request): Promise<Request | null> {
+export async function boundedOAuthRequest(request: Request, maxBytes = 64 * 1024): Promise<Request | null> {
   if (!request.body) return request;
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -23,7 +25,7 @@ export async function boundedOAuthRequest(request: Request): Promise<Request | n
     const part = await reader.read();
     if (part.done) break;
     bytes += part.value.byteLength;
-    if (bytes > 64 * 1024) { void reader.cancel(); return null; }
+    if (bytes > maxBytes) { void reader.cancel(); return null; }
     chunks.push(part.value);
   }
   return new Request(request.url, { method: request.method, headers: request.headers, body: Buffer.concat(chunks), redirect: request.redirect, signal: request.signal });
@@ -53,8 +55,15 @@ export function oauthCandidateClientId(request: Request, form: FormData): string
 export async function handleOAuthHttp(request: Request, db: Db, auth: McpAuth, baseURL: string) {
   const path = new URL(request.url).pathname;
   const endpoint = oauthMachineEndpoint(path);
-  const bounded = await boundedOAuthRequest(request);
+  const registration = request.method === "POST" && path === OAUTH_REGISTRATION_PATH;
+  const bounded = await boundedOAuthRequest(request, registration ? OAUTH_REGISTRATION_LIMITS.bodyBytes : undefined);
   if (!bounded) return logOAuthFailure(Response.json({ error: "request_too_large" }, { status: 413 }), endpoint);
+  if (registration) return db.transaction(async tx => {
+    // Keep the capacity check and registration in order across server processes.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('oauth-client-registration', 0))`);
+    if (!(await registrationCapacityAvailable(tx))) return Response.json({ error: "rate_limited" }, { status: 429, headers: noStore });
+    return bindAuthToDatabase(auth, tx).handler(bounded);
+  });
   if (path === "/api/auth/.well-known/oauth-authorization-server") return mcpAuthorizationServerMetadata(auth, bounded);
   if (endpoint) {
     let form: FormData;
