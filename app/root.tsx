@@ -12,7 +12,6 @@ import { safeErrorText } from "~/lib/error-text.server";
 import type { ShouldRevalidateFunctionArgs } from "react-router";
 import { skipRevalidationFor } from "~/lib/stance-ui";
 import { villageChatEnabled } from "~/lib/village-chat-enabled.server";
-import { initializeSiteMarkdown } from "~/lib/markdown-startup.server";
 import {
   Links,
   Meta,
@@ -41,7 +40,7 @@ import { getDb } from "~/lib/db/client.server";
 import { readTranslationWaits } from "~/lib/translation-wait.server";
 import { NORMAL_WAITS, TranslationWaitContext } from "~/lib/translation-wait";
 import { enabledLangs, previewLangs } from "~/lib/enabled-langs.server";
-import { getRequestUiLocale, negotiateUiLocale, withLocaleHeaders } from "~/lib/http/locale.server";
+import { withLocaleHeaders } from "~/lib/http/locale.server";
 import { prepareUiLocale } from "~/lib/http/member-locale.server";
 import { prepareSearchUiLocale } from "~/lib/http/search-locale.server";
 import { searchIndexingMiddleware } from "~/lib/search-indexing.server";
@@ -61,7 +60,7 @@ import { BrowserTranslationContext } from "~/lib/browser-translation";
 import { siteOrigin } from "~/lib/http/csrf.server";
 import { HomeTrialBanner } from "~/components/home-trial-banner";
 import { RouteError } from "~/components/route-error";
-import { MarkdownBusyError, withMarkdownScope } from "~/lib/markdown-budget.server";
+import { markdownScopeMiddleware } from "~/lib/markdown-scope-middleware.server";
 
 // securityHeadersMiddleware adds security headers such as CSP with a per-request nonce (app/lib/http/security-headers.server.ts). Keep it outermost to cover every response.
 // paraglide: the display language (cookie, saved member preference, ?lang=, Accept-Language, default; the browser reads <html lang>;
@@ -70,16 +69,7 @@ export const middleware: MiddlewareFunction[] = [
   securityHeadersMiddleware,
   searchIndexingMiddleware,
   maintenanceMiddleware,
-  async (ctx, next) => { await initializeSiteMarkdown(); return withMarkdownScope(ctx.request.method === "GET" || ctx.request.method === "HEAD" ? "read" : "write", undefined, async () => {
-    try { return await next(); }
-    catch (error) {
-      if (error instanceof MarkdownBusyError) {
-        const { locale } = negotiateUiLocale(ctx.request, enabledLangs(), getRequestUiLocale(ctx.request));
-        throw Response.json({ error: "temporarily_unavailable", message: m.error_unavailable({}, { locale }), retryAfter: "1" }, { status: 503, headers: { "Retry-After": "1" } });
-      }
-      throw error;
-    }
-  }); },
+  markdownScopeMiddleware,
   // Crawlers get the same robots file and sitemap regardless of session, locale and flash cookies.
   ...([
     sessionCookieMiddleware,
