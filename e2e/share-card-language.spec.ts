@@ -27,7 +27,7 @@ function anonymousGet(pathname: string, options: Pick<http.RequestOptions, "meth
   });
 }
 
-test("search indexing follows the configured origin and the public article edition", async ({ page }) => {
+test("search indexing follows the configured origin and the public article edition", async ({ browser, page }) => {
   const path = `/t/${fixture().indexing.topicId}`;
   const { baseURL } = state();
   const neutral = await anonymousGet(path);
@@ -77,6 +77,25 @@ test("search indexing follows the configured origin and the public article editi
   expect(sitemapWithCookies.body).toContain(`<loc>${baseURL}${translation}</loc>`);
   expect(sitemapWithCookies.headers["set-cookie"]).toBeUndefined();
   expect(sitemapWithCookies.headers["cache-control"]).toBe("public, max-age=60");
+
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  try {
+    await context.route(`${baseURL}/**`, async route => {
+      const headers = route.request().headers();
+      delete headers["accept-language"];
+      await route.continue({ headers });
+    });
+    const reader = await context.newPage();
+    await reader.goto(baseURL + path);
+    await expect(reader.locator("h1")).toHaveText("共有の原文 indexing");
+    const choice = reader.locator("details.reading-lang-menu").first();
+    await choice.locator("summary").click();
+    await choice.locator('a[hreflang="en"]').click();
+    await expect(reader.locator("h1")).toHaveText("Translated article indexing");
+    await expect(reader.locator("[data-reading-body]").first()).toHaveAttribute("lang", "en");
+  } finally {
+    await context.close();
+  }
 });
 
 test("public preview requests use source or hinted language and serve the fallback image anonymously", async ({ page }, info) => {

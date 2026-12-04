@@ -3,7 +3,7 @@ import { enabledLangs, isEnabledLang } from "~/lib/enabled-langs.server";
 import { type Lang } from "~/lib/languages";
 import type { Profile } from "~/lib/profiles.server";
 import { getLocale } from "~/paraglide/runtime.js";
-import { negotiateUiLocale } from "~/lib/http/locale.server";
+import { getRequestDocumentLocale, negotiateUiLocale, setRequestDocumentLocale } from "~/lib/http/locale.server";
 import { carriedLang, type ReadingLanguageChoice } from "~/lib/reading-lang";
 import type { VillageReader } from "~/lib/village-translation-view";
 
@@ -40,7 +40,10 @@ export function readingLanguageChoice(request: Request, profile?: Profile | null
   usualUrl.searchParams.delete("lang");
   // The current UI locale can itself come from ?lang=. Resolve the same request
   // without that query to find the language restored by removing the override.
-  const usualLocale = negotiateUiLocale(new Request(usualUrl, { headers: request.headers }), enabled, profile?.uiLocale ?? null).locale;
+  const usualRequest = new Request(usualUrl, { headers: request.headers });
+  const documentLocale = getRequestDocumentLocale(request);
+  if (documentLocale) setRequestDocumentLocale(usualRequest, documentLocale);
+  const usualLocale = negotiateUiLocale(usualRequest, enabled, profile?.uiLocale ?? null).locale;
   const ui = negotiateUiLocale(request, enabled, profile?.uiLocale ?? null);
   return { current: displayLangFor(request, profile), enabled, ui: ui.source === "query" ? ui.locale : null,
     usual: resolveDisplayLang({ profile: profile ?? { displayLang: null, readLangs: [] }, uiLocale: usualLocale, enabled }) };

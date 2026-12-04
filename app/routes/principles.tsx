@@ -12,8 +12,8 @@ import type { Route } from "./+types/principles";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { principlesDirection, principlesLanguageGroups, type PrinciplesLang } from "~/lib/principles-languages";
 import { isPrinciplesLang, principlesFor, principlesIndexVersions, principlesLangs, renderPrinciples } from "~/lib/principles.server";
-import { getRequestUiLocale, negotiateUiLocale } from "~/lib/http/locale.server";
-import { indexingOriginFor, searchIndexingOrigin } from "~/lib/search-indexing-config.server";
+import { getRequestDocumentLocale } from "~/lib/http/locale.server";
+import { indexingOriginFor } from "~/lib/search-indexing-config.server";
 import { indexablePage, normalizeIndexLanguage, setDocumentIndexing } from "~/lib/search-indexing.server";
 import { indexingMeta } from "~/lib/search-indexing";
 import { m } from "~/paraglide/messages.js";
@@ -28,22 +28,20 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const origin = indexingOriginFor(request);
   if (origin) normalizeIndexLanguage(url, principlesLangs(), "/principles");
   const asked = url.searchParams.get("lang");
-  const neutral = origin && asked === null && !request.headers.get("Accept-Language")?.trim()
-    && negotiateUiLocale(request, enabledLangs(), getRequestUiLocale(request)).source === "default";
   // All principles editions are available; an unknown tag falls back to the screen language.
-  const requested: PrinciplesLang = isPrinciplesLang(asked) ? asked : neutral ? "ja" : getLocale() as PrinciplesLang;
+  const requested = isPrinciplesLang(asked) ? asked : (getRequestDocumentLocale(request) ?? getLocale()) as PrinciplesLang;
   const view = principlesFor(requested);
   const rendered = await renderPrinciples(view.document);
   const page = view.document.lang === "ja" ? rendered : await decorateDocumentFigures(rendered, () => renderPrinciples(principlesFor("ja").document), view.document.lang);
   // The contents list is made from the section headings ("## 1. …"); the section ids s1 … s7 are the anchors.
   const headings = view.document.sections.map(section => ({ id: section.id, depth: 2 as const, text: section.markdown.split("\n")[0].replace(/^##\s+/, "").trim() }));
-  const indexing = origin ? setDocumentIndexing(context, indexablePage(origin, "/principles", asked, principlesIndexVersions())) : null;
+  const indexing = origin ? setDocumentIndexing(context, indexablePage(origin, "/principles", asked, principlesIndexVersions(), view.document.lang)) : null;
   return { requested: view.requested, shown: view.document.lang, status: view.status, page, headings,
     ...(indexing ? { indexing } : {}), languages: principlesLanguageGroups(enabledLangs()) };
 }
 
 export function headers() {
-  return { "X-Robots-Tag": "noindex", ...(searchIndexingOrigin() ? { "Cache-Control": "private" } : {}) };
+  return { "X-Robots-Tag": "noindex" };
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {

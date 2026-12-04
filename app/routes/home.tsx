@@ -101,7 +101,7 @@ async function loaderImplementation({ request, context }: Route.LoaderArgs) {
   clearReadingParams(filterReset);
   for (const key of ["page", "asks", "long", "_reading_chunk", "_routes"]) filterReset.delete(key);
   const origin = indexingOriginFor(request);
-  const indexing = origin ? setDocumentIndexing(context, indexablePage(origin, "/", null)) : null;
+  const indexing = origin && page === 1 ? setDocumentIndexing(context, indexablePage(origin, "/", null)) : null;
   return {
     ...(indexing ? { indexing } : {}),
     layout: "unified" as const,

@@ -41,7 +41,8 @@ export function topicIndexVersions(topic: IndexTopic, rows: readonly IndexTransl
     // Indexing also needs a complete translation of the current revision.
     const current = (field: string) => {
       const selected = pickTranslation(here.filter(row => row.field === field), topic.sourceHash, here[0]?.currentMentionRevision);
-      return selected && selected.sourceHash === topic.sourceHash && selected.hasText && !isStale(selected.flags) ? selected : null;
+      return selected && selected.sourceHash === topic.sourceHash && selected.hasText && !isStale(selected.flags)
+        && (selected.mentionRevision === null || selected.mentionRevision === selected.currentMentionRevision) ? selected : null;
     };
     const body = current("body");
     const title = topic.hasTitle ? current("title") : null;

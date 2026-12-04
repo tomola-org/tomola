@@ -7,6 +7,7 @@ import { enabledLangs } from "~/lib/enabled-langs.server";
 import { prepareUiLocale } from "~/lib/http/member-locale.server";
 import { getRequestUiLocale, negotiateUiLocale, withLocaleHeaders } from "~/lib/http/locale.server";
 import { prepareSearchUiLocale } from "~/lib/http/search-locale.server";
+import { readingLangSearch } from "~/lib/reading-lang";
 import { searchIndexingMiddleware } from "~/lib/search-indexing.server";
 import { sitemapPages } from "~/lib/sitemap.server";
 import { assertStartupConfig } from "~/lib/startup-checks.server";
@@ -60,6 +61,8 @@ describe("topic edition eligibility", () => {
     { case: "other without translation", rows: [], source: "other", expected: [] },
     { case: "old primary", rows: [row("title"), row("body", { sourceHash: "old" })], expected: ["ja"] },
     { case: "stale human", rows: [row("title"), row("body", { kind: "human", flags: ["stale"] })], expected: ["ja"] },
+    { case: "old mention revision", rows: [row("title"), row("body", { kind: "human", mentionRevision: 0 })], expected: ["ja"] },
+    { case: "unversioned mentions", rows: [row("title"), row("body", { kind: "human", mentionRevision: null })], expected: ["ja", "en"] },
     { case: "old human without flag", rows: [row("title"), row("body", { kind: "human", sourceHash: "old" })], expected: ["ja"] },
     { case: "secondary only", rows: [row("title"), row("body", { kind: "secondary" })], expected: ["ja"] },
   ])("indexes the eligible editions for $case", ({ rows, expected, closed, untitled, source }) => {
@@ -128,6 +131,12 @@ describe("public search pages", () => {
         { entryId, field: "body", lang: "en", kind: "primary", sourceHash: source.sourceHash, text: "Public translation.", createdAt: created, updatedAt: translated },
       ]);
     }
+    const [source] = await h.db.select({ sourceHash: entries.sourceHash }).from(entries).where(eq(entries.id, id));
+    await h.db.insert(translations).values([
+      { entryId: id, field: "title", lang: "fr", kind: "primary", sourceHash: source.sourceHash, text: "Titre traduit" },
+      { entryId: id, field: "body", lang: "fr", kind: "primary", sourceHash: source.sourceHash, text: "Texte traduit." },
+      { entryId: id, field: "body", lang: "en", kind: "human", sourceHash: "old", flags: ["stale"], text: "Older English translation." },
+    ]);
     // A second reply page without rendering a hundred fixture bodies during setup.
     await h.db.insert(entries).values(Array.from({ length: 101 }, () => ({ kind: "reply", threadId: id, authorId: author, lang: "ja", body: "Fixture reply" })));
     await h.db.update(entries).set({ replyCount: 101 }).where(eq(entries.id, id));
@@ -147,6 +156,12 @@ describe("public search pages", () => {
   const request = (path: string, init?: RequestInit) => new Request(new URL(path, origin), init);
   const args = (request: Request) => ({ request, params: {}, url: new URL(request.url), pattern: "", context: new RouterContextProvider() });
   const topicArgs = (request: Request, id: number) => ({ ...args(request), params: { id: String(id) } });
+  const noIndex = (tags: readonly object[], response: Response) => {
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+    expect(tags).toContainEqual({ name: "robots", content: "noindex" });
+    expect(tags).not.toContainEqual(expect.objectContaining({ rel: "canonical" }));
+    expect(tags.some(tag => "hrefLang" in tag)).toBe(false);
+  };
   async function discussion(path: string, id: number, init?: RequestInit) {
     const routeArgs = topicArgs(request(path, init), id);
     await prepareUiLocale(routeArgs.request);
@@ -178,7 +193,7 @@ describe("public search pages", () => {
     const path = `/t/${id}`;
     for (const [suffix, ui, content, canonical] of [
       ["", "ja", "ja", path],
-      ["?lang=en&sl=ja&rl=fr&posted=5", "en", "en", `${path}?lang=en`],
+      ["?lang=en&sl=ja&rl=fr&posted=5", "fr", "en", `${path}?lang=en`],
       ["?lang=ja", "ja", "ja", `${path}?lang=ja`],
     ]) {
       const result = await discussion(path + suffix, id);
@@ -209,6 +224,38 @@ describe("public search pages", () => {
     const signedIn = await discussion(`${path}?lang=ja`, id, { headers: member.headers });
     expect(signedIn.ui).toBe("en");
     expect(signedIn.page.displayLang).toBe("ja");
+    expect(signedIn.page.share).toBeNull();
+  });
+
+  it("preserves the share card hint without indexing its address", async () => {
+    const path = `/t/${id}?sl=en`;
+    const enabled = await discussion(path, id);
+    noIndex(enabled.tags, enabled.response);
+    vi.stubEnv("SEARCH_INDEXING", "");
+    const disabled = await discussion(path, id);
+    expect(enabled.tags.filter(tag => "property" in tag)).toEqual(disabled.tags.filter(tag => "property" in tag));
+    expect(enabled.tags).toContainEqual({ property: "og:url", content: `${origin}${path}` });
+    expect(enabled.tags).toContainEqual({ property: "og:locale", content: "en_US" });
+  });
+
+  it("keeps the document's default language when deriving reading choices", async () => {
+    const path = `/t/${id}`;
+    const { page } = await discussion(path, id);
+    const { current, usual, ui } = page.readingLanguage;
+    expect(current).toBe("ja");
+    const next = readingLangSearch("", "en", usual, ui);
+    const switched = await discussion(path + next, id);
+    expect(switched.page.displayLang).toBe("en");
+    expect(switched.tags).toContainEqual({ property: "og:title", content: "Public title" });
+  });
+
+  it("excludes preview and older translations shown at neutral topic URLs", async () => {
+    const path = `/t/${id}`;
+    for (const [suffix, language, shown] of [["", "fr", "translation"], [`?old=${id}`, "en", "older"]] as const) {
+      const { page, response, tags } = await discussion(path + suffix, id, { headers: { "Accept-Language": language } });
+      expect(page.topic).toMatchObject({ display: { shown, translation: { lang: language } } });
+      noIndex(tags, response);
+    }
   });
 
   it("keeps exclusions out of metadata and withholds restricted content", async () => {
@@ -251,14 +298,39 @@ describe("public search pages", () => {
     expect(result).toMatchObject({ status: 301, location: `${path}?${after}` });
   });
 
-  it("indexes the home URL and only reviewed principles editions", async () => {
-    const homePage = await home.loader(args(request("/?lang=en")) as Parameters<typeof home.loader>[0]);
-    expect(homePage.indexing).toEqual({ canonical: `${origin}/`, alternates: [] });
-    for (const [suffix, shown, indexed] of [["", "ja", true], ["?lang=en", "en", true], ["?lang=fr", "fr", false]] as const) {
-      const page = await principles.loader(args(request(`/principles${suffix}`)) as Parameters<typeof principles.loader>[0]);
+  it("indexes only the first page of the home list", async () => {
+    for (const [suffix, indexed] of [["?lang=en", true], ["?page=2", false]] as const) {
+      const routeArgs = args(request(`/${suffix}`));
+      const page = await home.loader(routeArgs as Parameters<typeof home.loader>[0]);
+      expect(page.indexing?.canonical).toBe(indexed ? `${origin}/` : undefined);
+      if (!indexed) {
+        const tags = routeMeta(home.meta, { loaderData: page, rootData });
+        const response = await searchIndexingMiddleware(routeArgs, async () => new Response(null, { headers: { "Content-Type": "text/html" } })) as Response;
+        noIndex(tags, response);
+      }
+    }
+  });
+
+  it("leaves the principles cache policy to the server", () => {
+    expect(principles.headers()).toEqual({ "X-Robots-Tag": "noindex" });
+  });
+
+  it("indexes only reviewed principles editions actually shown", async () => {
+    for (const [suffix, language, shown, indexed] of [
+      ["", "", "ja", true], ["", "en", "en", true], ["", "fr", "fr", false], ["?lang=en", "", "en", true], ["?lang=fr", "", "fr", false],
+    ] as const) {
+      const routeArgs = args(request(`/principles${suffix}`, language ? { headers: { "Accept-Language": language } } : {}));
+      await prepareSearchUiLocale(routeArgs.request);
+      setTestLocale(negotiateUiLocale(routeArgs.request, enabledLangs()).locale);
+      const page = await principles.loader(routeArgs as Parameters<typeof principles.loader>[0]).finally(() => setTestLocale("en"));
       expect(page.shown).toBe(shown);
       expect(page.indexing?.canonical).toBe(indexed ? `${origin}/principles${suffix}` : undefined);
       if (indexed) expect(page.indexing?.alternates.map(({ lang }) => lang)).toEqual(["ja", "en", "x-default"]);
+      else {
+        const tags = routeMeta(principles.meta, { loaderData: page, rootData });
+        const response = await searchIndexingMiddleware(routeArgs, async () => new Response(null, { headers: { "Content-Type": "text/html", ...principles.headers() } })) as Response;
+        noIndex(tags, response);
+      }
     }
   });
 

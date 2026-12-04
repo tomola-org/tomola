@@ -10,7 +10,7 @@ import { READING_ONLY_PARAM } from "~/lib/reading-lang";
 //   3. The lang query parameter, if it names an enabled language and the address has no reading-only mark (rl, app/lib/reading-lang.ts); a mark that names an enabled language (rl=fr) sets the screen language itself. Neither changes saved preferences.
 //   4. The first language of Accept-Language (in order of q) that matches an enabled language: the whole tag, or the part before the first "-" ("en-US" is en).
 //      Chinese tags are mapped by script first: zh-Hant (zh-Hant, zh-TW, zh-HK, zh-MO) and zh-Hans (zh-Hans, zh-CN, zh-SG, zh, every other zh-*).
-//   5. The default (defaultLangOf): en if it is enabled, otherwise the first enabled language.
+//   5. The document's default language if available and enabled, then en if enabled, otherwise the first enabled language.
 // The browser side is Paraglide's custom strategy "custom-htmlLang" (app/lib/http/locale-strategy.ts): it reads <html lang>, which the server rendered from this
 // decision, so the two cannot disagree and no matching rule is written twice (a second copy of Paraglide's navigator matching would drift and break hydration).
 
@@ -83,10 +83,14 @@ function cookieLocale(request: Request): string | null {
 }
 
 const memberLocales = new WeakMap<Request, string | null>();
-const documentLocales = new WeakMap<Request, { locale: Lang; explicit: boolean }>();
+const documentLocales = new WeakMap<Request, Lang>();
 
-export function setRequestDocumentLocale(request: Request, locale: Lang, explicit: boolean): void {
-  documentLocales.set(request, { locale, explicit });
+export function setRequestDocumentLocale(request: Request, locale: Lang): void {
+  documentLocales.set(request, locale);
+}
+
+export function getRequestDocumentLocale(request: Request): Lang | undefined {
+  return documentLocales.get(request);
 }
 
 // Root middleware supplies the already-cached member profile before Paraglide runs.
@@ -111,8 +115,6 @@ export function negotiateUiLocale(request: Request, enabled: readonly Lang[], sa
   }
   const stored = LANGS.find(l => l === saved);
   if (stored && enabled.includes(stored)) return { locale: stored, source: "profile" };
-  const document = documentLocales.get(request);
-  if (document?.explicit) return { locale: document.locale, source: "query" };
   // An address made by pressing a reading language on a page carries the mark: its ?lang= says what to read, not which language the screen speaks. When the mark names an enabled
   // language (rl=fr), the screen was in that language only because of an address, and stays in it.
   const params = new URL(request.url).searchParams;
@@ -124,7 +126,8 @@ export function negotiateUiLocale(request: Request, enabled: readonly Lang[], sa
   if (lang && enabled.includes(lang)) return { locale: lang, source: "query" };
   const preferred = pickEnabledLang(request.headers.get("accept-language"), enabled);
   if (preferred) return { locale: preferred, source: "accept-language" };
-  return { locale: document?.locale ?? defaultLangOf(enabled), source: "default" };
+  const document = getRequestDocumentLocale(request);
+  return { locale: document && enabled.includes(document) ? document : defaultLangOf(enabled), source: "default" };
 }
 
 // Keep browser translation available unless the reader chose a screen language or the screen matches their first browser language.

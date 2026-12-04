@@ -105,6 +105,7 @@ import { TopicContinuation } from "~/components/topic-continuation";
 
 import { publicReading, readingHeaders } from "~/lib/public-reading.server";
 import { topicShare } from "~/lib/share-preview.server";
+import { SHARE_LANG_PARAM } from "~/lib/share-language";
 import { indexingOriginFor, searchIndexingOrigin } from "~/lib/search-indexing-config.server";
 import { indexablePage, normalizeIndexLanguage, setDocumentIndexing } from "~/lib/search-indexing.server";
 import { indexingMeta } from "~/lib/search-indexing";
@@ -164,6 +165,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   const url = new URL(request.url);
   const id = parseId(params.id);
   const path = `/t/${id}`;
+  const hasShareMarker = url.searchParams.has(SHARE_LANG_PARAM);
   const indexingSite = searchIndexingOrigin();
   const indexingOrigin = indexingOriginFor(request, indexingSite);
   if (indexingOrigin) normalizeIndexLanguage(url, enabledLangs(), path);
@@ -193,7 +195,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   const agent = request.headers.get("user-agent") ?? "";
   const prefetch = /prefetch/i.test(`${request.headers.get("purpose")} ${request.headers.get("sec-purpose")}`);
   const interactive = !indexingSite || (request.method !== "HEAD" && !isbot(agent) && !isAiCrawler(agent));
-  const indexVersions = indexingOrigin && topicVisible && thread.page === 1
+  const indexVersions = indexingOrigin && topicVisible && thread.page === 1 && (!hasShareMarker || url.searchParams.has("lang"))
     ? loadTopicIndexVersions(db, [{ ...topic, hasTitle: topic.title !== null }]).then(versions => versions.get(id) ?? [])
     : [];
   // Return only fields needed by the UI, without raw body.
@@ -280,10 +282,10 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   const articleDisplay = displayOf(topic.id);
   // Per-post version controls can override the article inside an edition URL.
   const shownLang = articleDisplay.shown === "original" ? originalLanguageOf(topic) : displayLang;
-  const matchesEdition = alternateLang === null || (alternateLang === shownLang && (articleDisplay.shown === "original" ||
-    (articleDisplay.shown === "translation" && !articleDisplay.translation?.stale)));
-  const indexing = indexingOrigin && matchesEdition
-    ? setDocumentIndexing(context, indexablePage(indexingOrigin, path, alternateLang, versions))
+  const showsCurrentEdition = articleDisplay.shown === "original" ||
+    (articleDisplay.shown === "translation" && articleDisplay.translation?.stale === false);
+  const indexing = indexingOrigin && showsCurrentEdition
+    ? setDocumentIndexing(context, indexablePage(indexingOrigin, path, alternateLang, versions, shownLang))
     : null;
   const browserReading: ReadingDisplay = {
     sourceLang: topic.lang, readLang: articleDisplay.shown === "original" ? topic.lang : displayLang,
@@ -336,8 +338,8 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     postedNoticePromise,
     !showVillage ? null : showContinuation ? continuation?.village ?? null
       : topicVillage(db, topic.id).then(value => value ? localizeVillage(db, value, langs) : null),
-    publicReading() && topicVisible && (!user || indexingOrigin)
-      ? topicShare(db, topic, url.search, indexingOrigin ? { shown: articleDisplay.shown, lang: displayLang } : undefined) : null,
+    publicReading() && topicVisible && !user
+      ? topicShare(db, topic, url.search, indexingOrigin && !hasShareMarker ? { shown: articleDisplay.shown, lang: displayLang } : undefined) : null,
     nushiPromise,
     nushiOn ? nushiPreferences(db, user?.id, request) : { hide: false, citations: true },
     nushiOn && user?.id === topic.authorId ? nushiTopicDisabled(db, topic.id) : null,

@@ -4,9 +4,10 @@ import type { SearchIndexing } from "./search-indexing";
 
 export type IndexableVersion = { lang: string; lastmod?: Date };
 
-export function indexablePage(origin: string, path: string, lang: string | null, versions?: readonly IndexableVersion[]): SearchIndexing | null {
+export function indexablePage(origin: string, path: string, lang: string | null, versions?: readonly IndexableVersion[], shownLang = lang): SearchIndexing | null {
   const url = (lang: string | null) => `${origin}${path}${lang === null ? "" : `?lang=${encodeURIComponent(lang)}`}`;
-  if (versions && (versions.length === 0 || (lang !== null && !versions.some(version => version.lang === lang)))) return null;
+  if (lang !== null && lang !== shownLang) return null;
+  if (versions && (versions.length === 0 || (shownLang !== null && !versions.some(version => version.lang === shownLang)))) return null;
   return {
     canonical: url(lang),
     alternates: versions ? [...versions.map(({ lang }) => ({ lang, href: url(lang) })), { lang: "x-default", href: url(null) }] : [],
