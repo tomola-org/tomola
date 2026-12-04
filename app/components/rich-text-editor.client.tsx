@@ -373,12 +373,26 @@ export function RichTextEditor({ invalid, describedBy, placeholder, tall = false
       }
       return false;
     };
-    const selectImage = (view: EditorView, _pos: number, node: ProseNode, nodePos: number, event: MouseEvent, direct: boolean) => {
-      if (!direct || node.type.name !== "image" || event.button !== 0) return false;
+    const selectAtom = (view: EditorView, nodePos: number) => {
       view.dispatch(closeHistory(view.state.tr.setSelection(NodeSelection.create(view.state.doc, nodePos)).setMeta("pointer", true)));
       // Restore the native selection even when the same atom is selected again.
       view.focus();
+    };
+    const selectImage = (view: EditorView, _pos: number, node: ProseNode, nodePos: number, event: MouseEvent, direct: boolean) => {
+      if (!direct || node.type.name !== "image" || event.button !== 0) return false;
+      selectAtom(view, nodePos);
       editImage(view);
+      return true;
+    };
+    const selectDetails = (view: EditorView, event: MouseEvent) => {
+      if (event.button !== 0 || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || !(event.target instanceof Element)) return false;
+      const block = event.target.closest("[data-details-source]");
+      if (!block || !view.dom.contains(block)) return false;
+      // The source text inside the atom has no corresponding document position.
+      const nodePos = view.posAtDOM(block, 0, -1);
+      if (view.state.doc.nodeAt(nodePos)?.type.name !== "details_block") return false;
+      selectAtom(view, nodePos);
+      event.preventDefault();
       return true;
     };
     const bridge = $prose(ctx => new Plugin({
@@ -388,6 +402,7 @@ export function RichTextEditor({ invalid, describedBy, placeholder, tall = false
       } },
       props: {
         transformPasted: slice => new Slice(localImages(slice.content), slice.openStart, slice.openEnd),
+        handleDOMEvents: { click: selectDetails },
         handleClickOn: selectImage,
         handleDoubleClickOn: selectImage,
         handleTripleClickOn: selectImage,
