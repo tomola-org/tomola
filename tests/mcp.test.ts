@@ -13,7 +13,7 @@ import { isAllowedAuthEndpoint } from "~/lib/auth/endpoints.server";
 import type { Db } from "~/lib/db/client.server";
 import { apiTokens, draftReceipts, oauthAccessToken, oauthClientAssertion, oauthConsent, oauthClient, drafts, entries, notifications, profiles, translations, oauthRefreshToken, mcpRevokedToken, rateLimits, session, verification, villages, villageMembers } from "~/lib/db/schema";
 import { browserBindingIdentifier } from "~/lib/auth/magic-link-browser.server";
-import { lineMark, revokedLineId } from "~/lib/mcp/line.server";
+import { MCP_ACCESS_TOKEN_SECONDS, MCP_REFRESH_RETRY_SECONDS, lineMark, revokedLineId } from "~/lib/mcp/line.server";
 import { authenticateRead } from "~/lib/api/read-auth.server";
 import { clearMemoryReadLimitsForTests, hitRateLimit, READ_RATE_LIMIT } from "~/lib/rate-limit.server";
 import * as llm from "~/lib/llm/index.server";
@@ -1616,7 +1616,7 @@ describe("connecting an AI tool", () => {
     const first = await authorize(clientId, {}, "read draft") as { access_token: string; refresh_token: string; expires_in?: number };
     const other = await exchangeCode(clientId, await startAuthorize(clientId));
     const [consent] = await db.select({ id: oauthConsent.id }).from(oauthConsent).where(eq(oauthConsent.clientId, clientId));
-    expect(first.expires_in).toBe(900);
+    expect(first.expires_in).toBe(MCP_ACCESS_TOKEN_SECONDS);
     const second = await refresh(first.refresh_token, credentials);
     expect(second.status, await second.clone().text()).toBe(200);
     const rotated = await second.json() as { access_token: string; refresh_token: string };
@@ -1630,12 +1630,13 @@ describe("connecting an AI tool", () => {
     expect(head.revoked).toBeNull();
     expect(await db.query.mcpRevokedToken.findFirst({ where: eq(mcpRevokedToken.id, revokedLineId(mark)) })).toBeUndefined();
     expect((await modern("server/discover", rotated.access_token)).status).toBe(200);
-    await db.update(oauthRefreshToken).set({ rotationReplayExpiresAt: new Date(Date.now() - 1000) }).where(eq(oauthRefreshToken.id, original.id));
     await db.insert(oauthAccessToken).values([head, spare].map(row => ({
       id: randomUUID(), token: hashMagicLinkToken(randomUUID()), refreshId: row.id, clientId, userId: row.userId,
       authorizationCodeId: row.authorizationCodeId, scopes: ["read"], createdAt: new Date(), expiresAt: new Date(Date.now() + 600_000),
     })));
     const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(original.rotatedAt!.getTime() + (MCP_REFRESH_RETRY_SECONDS + 1) * 1000);
     try {
       // The provider trims the grant name before dispatching.
       const response = await refresh(first.refresh_token, { ...credentials, grant_type: " refresh_token " });
@@ -1650,7 +1651,7 @@ describe("connecting an AI tool", () => {
         { lineMark: mark, revokedCount: 1, secondsSinceRotation: expect.any(Number) },
         { endpoint: "token", grant_type: "refresh_token", status: 400, error: error.error, error_description: error.error_description, client_id: clientId },
       ]);
-      expect(events[0].secondsSinceRotation).toBeGreaterThanOrEqual(0);
+      expect(events[0].secondsSinceRotation).toBe(MCP_REFRESH_RETRY_SECONDS + 1);
       for (const secret of [first.refresh_token, rotated.refresh_token, first.access_token, rotated.access_token, original.token, head.token, original.authorizationCodeId!,
         `"${original.userId}"`, "member@example.com"]) expect(replayLines.join("\n")).not.toContain(secret);
 
@@ -1667,7 +1668,73 @@ describe("connecting an AI tool", () => {
       expect(renewed.status, await renewed.clone().text()).toBe(200);
       expect((await modern("server/discover", (await renewed.json()).access_token)).status).toBe(200);
       expect(await db.select({ id: oauthConsent.id }).from(oauthConsent).where(eq(oauthConsent.clientId, clientId))).toEqual([consent]);
-    } finally { logs.mockRestore(); }
+    } finally { vi.useRealTimers(); logs.mockRestore(); }
+  });
+
+  it.each([707, MCP_REFRESH_RETRY_SECONDS - 1, MCP_REFRESH_RETRY_SECONDS])(
+    "serves the saved refresh response %i seconds after rotation",
+    async elapsed => {
+      await relogin();
+      const clientId = await register();
+      const credentials = { client_id: clientId };
+      const first = await authorize(clientId);
+      const rotation = await refresh(first.refresh_token, credentials);
+      expect(rotation.status, await rotation.clone().text()).toBe(200);
+      const rotated = await rotation.json();
+      const original = (await refreshRow(first.refresh_token))!;
+      const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(original.rotatedAt!.getTime() + elapsed * 1000);
+      try {
+        const response = await refresh(first.refresh_token, credentials);
+        expect(response.status, await response.clone().text()).toBe(200);
+        const replayed = await response.json();
+        expect(replayed).toEqual({ ...rotated, expires_in: MCP_ACCESS_TOKEN_SECONDS - elapsed });
+        expect(replayed.expires_in).toBeGreaterThanOrEqual(60);
+        expect(original.rotationReplayExpiresAt!.getTime() - original.rotatedAt!.getTime()).toBe(MCP_REFRESH_RETRY_SECONDS * 1000);
+        const events = logs.mock.calls.flat().map(String).filter(line => line.startsWith("[http] OAuth refresh replay served "));
+        expect(events).toEqual([`[http] OAuth refresh replay served ${JSON.stringify({
+          lineMark: lineMark(original.authorizationCodeId!), secondsSinceRotation: elapsed,
+        })}`]);
+        for (const secret of [first.access_token, first.refresh_token, rotated.access_token, rotated.refresh_token,
+          original.token, original.authorizationCodeId!, `"${original.userId}"`, clientId]) {
+          expect(events[0]).not.toContain(secret);
+        }
+      } finally { vi.useRealTimers(); logs.mockRestore(); }
+    },
+  );
+
+  it("replays each generation's response and rotates the latest refresh token", async () => {
+    await relogin();
+    const clientId = await register();
+    const credentials = { client_id: clientId };
+    const first = await authorize(clientId);
+    const rotate = async (token: string) => {
+      const response = await refresh(token, credentials);
+      expect(response.status, await response.clone().text()).toBe(200);
+      return response.json() as Promise<{ access_token: string; refresh_token: string }>;
+    };
+    const second = await rotate(first.refresh_token);
+    const third = await rotate(second.refresh_token);
+    const original = (await refreshRow(first.refresh_token))!;
+    const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(original.rotatedAt!.getTime() + (MCP_REFRESH_RETRY_SECONDS - 1) * 1000);
+    try {
+      expect(await rotate(first.refresh_token)).toMatchObject({ access_token: second.access_token, refresh_token: second.refresh_token });
+      expect(await rotate(second.refresh_token)).toMatchObject({ access_token: third.access_token, refresh_token: third.refresh_token });
+      const fourth = await rotate(third.refresh_token);
+      expect(fourth.refresh_token).not.toBe(third.refresh_token);
+      expect((await refreshRow(fourth.refresh_token))?.revoked).toBeNull();
+      expect(logs.mock.calls.flat().map(String).filter(line => line.startsWith("[http] OAuth refresh replay served "))).toHaveLength(2);
+
+      vi.setSystemTime(original.rotatedAt!.getTime() + (MCP_REFRESH_RETRY_SECONDS + 1) * 1000);
+      expect((await refresh(first.refresh_token, credentials)).status).toBe(400);
+      for (const { refresh_token } of [first, second, third, fourth]) {
+        expect(await refreshRow(refresh_token)).toMatchObject({ revoked: expect.any(Date), rotationReplayResponse: null });
+      }
+      expect(logs.mock.calls.flat().map(String).filter(line => line.startsWith("[http] OAuth refresh replay served "))).toHaveLength(2);
+    } finally { vi.useRealTimers(); logs.mockRestore(); }
   });
 
   it("preserves the line when a rotated refresh token is expired or the request fails resource or scope validation", async () => {
@@ -1694,8 +1761,16 @@ describe("connecting an AI tool", () => {
       const wrongScope = await refresh(first.refresh_token, { ...credentials, scope: untrustedScope });
       expect(wrongScope.status).toBe(400);
       expect(await wrongScope.json()).toMatchObject({ error: "invalid_scope" });
+      await db.update(oauthRefreshToken).set({ rotationReplayExpiresAt: original.rotationReplayExpiresAt }).where(eq(oauthRefreshToken.id, original.id));
+      const changedScope = await refresh(first.refresh_token, { ...credentials, scope: "read" });
+      expect(changedScope.status).toBe(400);
+      expect(await changedScope.json()).toMatchObject({ error: "invalid_grant" });
+      await db.update(oauthRefreshToken).set({ rotationReplayResponse: "invalid-encrypted-response" }).where(eq(oauthRefreshToken.id, original.id));
+      const corruptReplay = await refresh(first.refresh_token, credentials);
+      expect(corruptReplay.status).toBe(400);
+      expect(await corruptReplay.json()).toMatchObject({ error: "invalid_grant" });
       const lines = logs.mock.calls.flat().map(String).filter(line => line.startsWith("[http] OAuth "));
-      expect(lines).toHaveLength(3);
+      expect(lines).toHaveLength(5);
       expect(lines.every(line => line.includes("OAuth failure"))).toBe(true);
       expect(lines.join("\n")).not.toContain(untrustedScope);
       expect(await refreshRow(rotated.refresh_token)).toMatchObject({ revoked: null });
@@ -1703,7 +1778,9 @@ describe("connecting an AI tool", () => {
       expect((await refresh(rotated.refresh_token, credentials)).status).toBe(200);
     } finally {
       logs.mockRestore();
-      await db.update(oauthRefreshToken).set({ rotationReplayExpiresAt: original.rotationReplayExpiresAt }).where(eq(oauthRefreshToken.id, original.id));
+      await db.update(oauthRefreshToken).set({
+        rotationReplayExpiresAt: original.rotationReplayExpiresAt, rotationReplayResponse: original.rotationReplayResponse,
+      }).where(eq(oauthRefreshToken.id, original.id));
     }
   });
 
@@ -1715,10 +1792,15 @@ describe("connecting an AI tool", () => {
     await exchangeCode(clientId, await startAuthorize(clientId));
     expect((await refresh(first.refresh_token, credentials)).status).toBe(200);
     const original = (await refreshRow(first.refresh_token))!;
-    await db.update(oauthRefreshToken).set({ authorizationCodeId: null, rotationReplayExpiresAt: new Date(Date.now() - 1000) })
-      .where(eq(oauthRefreshToken.id, original.id));
+    await db.update(oauthRefreshToken).set({ authorizationCodeId: null }).where(eq(oauthRefreshToken.id, original.id));
     const logs = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
+      expect((await refresh(first.refresh_token, credentials)).status).toBe(200);
+      expect(logs.mock.calls.flat().map(String).filter(line => line.startsWith("[http] OAuth refresh replay served "))).toEqual([
+        expect.stringMatching(/^\[http\] OAuth refresh replay served \{"lineMark":null,"secondsSinceRotation":\d+\}$/),
+      ]);
+      logs.mockClear();
+      await db.update(oauthRefreshToken).set({ rotationReplayExpiresAt: new Date(Date.now() - 1000) }).where(eq(oauthRefreshToken.id, original.id));
       const response = await refresh(first.refresh_token, credentials);
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ error: "invalid_grant", error_description: "invalid refresh token" });
@@ -1972,14 +2054,22 @@ describe("connecting an AI tool", () => {
     const rotated = await formPost("/api/auth/oauth2/token", { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token });
     expect(rotated.status, await rotated.clone().text()).toBe(200);
     const stored = () => db.select({ response: oauthRefreshToken.rotationReplayResponse }).from(oauthRefreshToken).where(eq(oauthRefreshToken.clientId, clientId));
+    const expiresAt = (await refreshRow(first.refresh_token))!.rotationReplayExpiresAt!;
     expect((await stored()).filter(row => row.response)).toHaveLength(1);
-    expect(await pruneRotationReplays(db)).toBe(0);
+    await pruneRotationReplays(db, expiresAt);
     expect((await stored()).filter(row => row.response)).toHaveLength(1);
     // The daily maintenance job does it, after the period.
-    await db.update(oauthRefreshToken).set({ rotationReplayExpiresAt: new Date(Date.now() - 1000) }).where(eq(oauthRefreshToken.clientId, clientId));
     const due = (await ensureCleanupScheduled(db)).runAt;
-    await runDueJobs(db, createMaintenanceHandlers(), { now: new Date(due.getTime() + 1000), logger: quietLogger });
+    const afterExpiry = expiresAt.getTime() + 1000;
+    await runDueJobs(db, createMaintenanceHandlers(), { now: new Date(Math.max(due.getTime(), afterExpiry)), logger: quietLogger });
     expect((await stored()).filter(row => row.response)).toHaveLength(0);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(afterExpiry);
+    try {
+      const replay = await refresh(first.refresh_token, { client_id: clientId });
+      expect(replay.status).toBe(400);
+      expect(await replay.json()).toMatchObject({ error: "invalid_grant" });
+    } finally { vi.useRealTimers(); }
   });
 
   // A revocation sent by the AI's side ends the token it sent and that token's line of rotations. The member's consent and any other line
@@ -2027,9 +2117,13 @@ describe("connecting an AI tool", () => {
       const head = await rotated.json() as { refresh_token: string };
       const stale = await revoke(clientId, `${prefix}${one.refresh_token}`);
       expect(stale.status, await stale.clone().text()).toBe(200);
-      // Right after the revocation, inside the 30-second grace period, the rotated token must not be answered with the stored reply (it holds the line's live tokens).
-      const replay = await refresh(clientId, one.refresh_token);
-      expect(replay.status, await replay.clone().text()).not.toBe(200);
+      // Revocation clears the stored reply even while the retry window is still open.
+      const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        const replay = await refresh(clientId, one.refresh_token);
+        expect(replay.status, await replay.clone().text()).toBe(400);
+        expect(logs.mock.calls.flat().map(String).some(line => line.startsWith("[http] OAuth refresh replay served "))).toBe(false);
+      } finally { logs.mockRestore(); }
       const renewed = await refresh(clientId, two.refresh_token);
       expect(renewed.status, await renewed.clone().text()).toBe(200);
       expect((await listConnections(db, "member")).filter(row => row.clientId === clientId)).toHaveLength(1);

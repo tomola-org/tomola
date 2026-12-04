@@ -137,8 +137,18 @@ describe.skipIf(!REAL_PG_URL)("OAuth issuance and connection cancellation on Pos
     expect(await pruneRotationReplays(cleanup, now)).toBe(1);
   });
 
-  it.each([ ["public", "issue"], ["public", "cancel"], ["private_key_jwt", "issue"], ["private_key_jwt", "cancel"], ["public", "revoke"] ] as const)(
-    "%s client, %s arrives first: no refresh or JWT survives cancellation", async (method, first) => {
+  it.each([
+    ["public", "refresh", "settings", "refresh"],
+    ["public", "refresh", "settings", "revocation"],
+    ["private_key_jwt", "refresh", "settings", "refresh"],
+    ["private_key_jwt", "refresh", "settings", "revocation"],
+    ["public", "replay", "settings", "refresh"],
+    ["public", "replay", "settings", "revocation"],
+    ["public", "replay", "RFC 7009", "refresh"],
+    ["public", "replay", "RFC 7009", "revocation"],
+  ] as const)(
+    "%s client, %s with %s revocation, %s locks first: no credentials survive",
+    async (method, grantType, revocation, first) => {
       const [block, issue, cancel] = await Promise.all([scratch.open("oauth-block"), scratch.open("oauth-issue"), scratch.open("oauth-cancel")]);
       const userId = `oauth-member-${++sequence}`;
       await addMember(block, userId, `oauth_${sequence}`);
@@ -173,39 +183,59 @@ describe.skipIf(!REAL_PG_URL)("OAuth issuance and connection cancellation on Pos
       expect(initial.status, await initial.clone().text()).toBe(200);
       const token = await initial.json();
       const accessTokens = [token.access_token];
-      if (first === "revoke") {
-        const rotated = await handleOAuthHttp(post({ grant_type: "refresh_token", refresh_token: token.refresh_token, ...credentials() }), block, auth, baseURL);
-        expect(rotated.status).toBe(200);
-        accessTokens.push((await rotated.json()).access_token);
-      }
+      const refreshRequest = (db: Db, token: string) =>
+        handleOAuthHttp(post({ grant_type: "refresh_token", refresh_token: token, ...credentials() }), db, createAuth(db, options), baseURL);
+      const rotate = async (previous: string) => {
+        const response = await refreshRequest(block, previous);
+        expect(response.status, await response.clone().text()).toBe(200);
+        const rotated = await response.json() as { access_token: string; refresh_token: string };
+        accessTokens.push(rotated.access_token);
+        return rotated;
+      };
+      const byClient = eq(oauthRefreshToken.clientId, clientId);
+      const savedReplay = grantType === "replay" ? await rotate(token.refresh_token) : undefined;
+      if (savedReplay) await rotate(savedReplay.refresh_token);
+      const before = await block.select().from(oauthRefreshToken).where(byClient);
+      if (savedReplay) expect(before.filter(row => row.rotationReplayResponse !== null)).toHaveLength(2);
+
       const [grant] = await block.select().from(oauthConsent).where(eq(oauthConsent.clientId, clientId));
       const held = holdTx(block, tx => tx.select().from(oauthClient).where(eq(oauthClient.clientId, clientId)).for("no key update"));
       await held.ready;
-      let issuing!: Promise<Response>;
-      let cancelling!: Promise<boolean>;
+      const startRefresh = () => refreshRequest(issue, token.refresh_token);
+      const startRevocation = () => revocation === "settings"
+        ? revokeConnection(cancel, userId, grant.id)
+        : handleOAuthHttp(new Request(`${baseURL}/api/auth/oauth2/revoke`, {
+          method: "POST", body: new URLSearchParams({ token: token.refresh_token, token_type_hint: "refresh_token", ...credentials() }),
+        }), cancel, createAuth(cancel, options), baseURL).then(response => response.status === 200);
+      let refreshing!: Promise<Response>;
+      let revoking!: Promise<boolean>;
       try {
-        const startIssue = () => handleOAuthHttp(post({ grant_type: "refresh_token", refresh_token: token.refresh_token, ...credentials() }), issue, createAuth(issue, options), baseURL);
-        if (first === "issue") {
-          issuing = startIssue(); await waitForLockWait(admin, "oauth-issue");
-          cancelling = revokeConnection(cancel, userId, grant.id); await waitForLockWait(admin, "oauth-cancel");
+        if (first === "refresh") {
+          refreshing = startRefresh(); await waitForLockWait(admin, "oauth-issue");
+          revoking = startRevocation(); await waitForLockWait(admin, "oauth-cancel");
         } else {
-          cancelling = first === "revoke"
-            ? handleOAuthHttp(new Request(`${baseURL}/api/auth/oauth2/revoke`, { method: "POST", body: new URLSearchParams({ token: token.refresh_token, ...credentials() }) }), cancel, createAuth(cancel, options), baseURL).then(response => response.ok)
-            : revokeConnection(cancel, userId, grant.id);
-          await waitForLockWait(admin, "oauth-cancel");
-          issuing = startIssue(); await waitForLockWait(admin, "oauth-issue");
+          revoking = startRevocation(); await waitForLockWait(admin, "oauth-cancel");
+          refreshing = startRefresh(); await waitForLockWait(admin, "oauth-issue");
         }
       } finally { await held.commit(); }
-      const [response, revoked] = await expectSettlesWithin(Promise.all([issuing, cancelling]), 15_000, "OAuth refresh and cancellation");
+      const [response, revoked] = await expectSettlesWithin(Promise.all([refreshing, revoking]), 15_000, "OAuth refresh and revocation");
       expect(revoked).toBe(true);
-      expect(response.status).toBe(first === "issue" ? 200 : 400);
-      expect(await block.select().from(oauthConsent).where(eq(oauthConsent.clientId, clientId))).toHaveLength(first === "revoke" ? 1 : 0);
-      const remaining = await block.select().from(oauthRefreshToken).where(eq(oauthRefreshToken.clientId, clientId));
-      if (first === "revoke") {
-        expect(remaining.length).toBeGreaterThan(0);
-        expect(remaining.every(row => row.revoked && !row.rotationReplayResponse)).toBe(true);
-      } else expect(remaining).toHaveLength(0);
-      for (const accessToken of [...accessTokens, ...(response.ok ? [(await response.json()).access_token] : [])]) {
+      expect(response.status).toBe(first === "refresh" ? 200 : 400);
+      if (response.ok) {
+        const returned = await response.json();
+        if (savedReplay) expect(returned).toMatchObject(savedReplay);
+        accessTokens.push(returned.access_token);
+      }
+      expect(await block.select().from(oauthConsent).where(eq(oauthConsent.clientId, clientId))).toHaveLength(revocation === "settings" ? 0 : 1);
+      expect((await refreshRequest(issue, token.refresh_token)).status).toBe(400);
+      const remaining = await block.select().from(oauthRefreshToken).where(byClient);
+      if (revocation === "settings") {
+        expect(remaining).toHaveLength(0);
+      } else {
+        expect(remaining.map(row => row.id).sort()).toEqual(before.map(row => row.id).sort());
+        for (const row of remaining) expect(row).toMatchObject({ revoked: expect.any(Date), rotationReplayResponse: null });
+      }
+      for (const accessToken of accessTokens) {
         const request = new Request(`${baseURL}/mcp`, { headers: { authorization: `Bearer ${accessToken}` } });
         expect((await withMcpAuth(request, { db: block, auth, baseURL }, async () => new Response(null, { status: 200 }))).status).toBe(401);
       }

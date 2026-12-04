@@ -12,7 +12,7 @@ import { magicLinkNextIdentifier, safeMagicLinkNext } from "./magic-link-next.se
 import { magicLinkInvitationIdentifier, parseInvitationRef } from "./invitation-ref.server";
 import { APIError } from "better-auth/api";
 import { MCP_SCOPES } from "~/lib/connect-paths";
-import { MCP_ACCESS_TOKEN_SECONDS, lineMark } from "~/lib/mcp/line.server";
+import { MCP_ACCESS_TOKEN_SECONDS, MCP_REFRESH_RETRY_SECONDS, lineMark } from "~/lib/mcp/line.server";
 import { magicLinkReauthenticationIdentifier, markVerifiedLogin } from "./login-method.server";
 
 // Magic-link token storage in the DB verification table: SHA-256 encoded as unpadded base64url. This matches Better Auth's default (storeToken: "hashed"),
@@ -119,10 +119,11 @@ export function authPlugins(sendMagicLink: SendMagicLink, opts: { baseURL: strin
       clientRegistrationDefaultApplicationType: "infer",
       // Access tokens last 15 minutes. withMcpAuth checks connection revocation on every request.
       // A suspended member can continue reading, and write requests are refused during suspension.
-      // Within 30 seconds the provider can replay the previous rotation response.
-      // After that the token endpoint revokes the affected authorization line.
+      // During the retry window, the provider returns the previous rotation response for a matching request.
+      // The window leaves at least 60 seconds of access token lifetime at the issuer. After the window,
+      // the token endpoint revokes the affected authorization line.
       accessTokenExpiresIn: MCP_ACCESS_TOKEN_SECONDS,
-      refreshTokenReuseInterval: 30,
+      refreshTokenReuseInterval: MCP_REFRESH_RETRY_SECONDS,
       storeTokens: { hash: async (token) => hashMagicLinkToken(token) },
       extensions: [{ clientDiscovery: [cimd, dcrJwks] }, { claims: { accessToken: async ({ ctx, client, user, grantType }) => {
         if (!user) throw new Error("MCP requires a member authorization grant");

@@ -7,6 +7,7 @@ import { mcpUnauthorized, tokenDigest, type McpAuth } from "./auth.server";
 import { verifyLocalMcpJwt } from "./jwt.server";
 import { deleteRefreshLineAccessTokens, refreshReplayScope, stopRefreshLine } from "./refresh-revocation.server";
 import { logOAuthFailure, oauthMachineEndpoint, refreshReplayDescription } from "./oauth-log.server";
+import { lineMark } from "./line.server";
 import { isCredentialSessionFresh } from "~/lib/auth/credential-session.server";
 import { stripAccessTokenAuthorizationScheme } from "better-auth/oauth2";
 import { MetadataFetchBusy, withPreparedMetadata } from "./cimd.server";
@@ -115,7 +116,11 @@ async function dispatchOAuthHttp(request: Request, db: Db, auth: McpAuth, baseUR
           const replay: ReturnType<typeof refreshReplayScope.getStore> = sent ? { sent } : undefined;
           const processRequest = () => processOAuthHttp(bounded, tx, auth, baseURL, transactional.handler);
           const response = await (replay ? refreshReplayScope.run(replay, processRequest) : processRequest());
-          return { response, replay: replay?.outcome };
+          const servedReplay = sent?.rotatedAt && response.status === 200 ? {
+            lineMark: sent.authorizationCodeId === null ? null : lineMark(sent.authorizationCodeId),
+            secondsSinceRotation: Math.max(0, Math.floor((Date.now() - sent.rotatedAt.getTime()) / 1000)),
+          } : null;
+          return { response, replay: replay?.outcome, servedReplay };
         } finally {
           // Provider discovery translates transport errors into OAuth responses. Check for a
           // deferred resource explicitly so that even those responses roll back this attempt.
@@ -123,6 +128,9 @@ async function dispatchOAuthHttp(request: Request, db: Db, auth: McpAuth, baseUR
         }
       }));
       let { response } = result;
+      if (result.servedReplay) {
+        console.log(`[http] OAuth refresh replay served ${JSON.stringify(result.servedReplay)}`);
+      }
       if (result.replay) {
         if ("lineMark" in result.replay) {
           console.log(`[http] OAuth refresh replay revoked line ${JSON.stringify(result.replay)}`);
