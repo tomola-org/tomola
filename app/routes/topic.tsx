@@ -70,7 +70,7 @@ import { loadOwnTranslationReports } from "~/lib/translation-reports.server";
 import { availabilityKey, loadTranslationAvailability } from "~/lib/translation-availability.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { loadReactions, NO_REACTIONS } from "~/lib/votes.server";
-import { isLang, type Lang, type SourceLang } from "~/lib/languages";
+import { isLang, originalLanguageOf, type Lang, type SourceLang } from "~/lib/languages";
 import { languageLabel } from "~/lib/language-label";
 import { threadMdMiddleware } from "~/lib/md/twin.server";
 import { readingReturnMiddleware } from "~/lib/auth/reading-return.server";
@@ -105,6 +105,11 @@ import { TopicContinuation } from "~/components/topic-continuation";
 
 import { publicReading, readingHeaders } from "~/lib/public-reading.server";
 import { topicShare } from "~/lib/share-preview.server";
+import { indexingOriginFor, searchIndexingOrigin } from "~/lib/search-indexing-config.server";
+import { indexablePage, normalizeIndexLanguage, setDocumentIndexing } from "~/lib/search-indexing.server";
+import { indexingMeta } from "~/lib/search-indexing";
+import { loadTopicIndexVersions } from "~/lib/topic-indexing.server";
+import { isbot } from "isbot";
 import { sharePreviewMeta } from "~/lib/share-meta";
 import { readerLoginHref, readingRobotsMeta } from "~/lib/public-reading";
 import { consumeStanceResume, stanceResumeMiddleware } from "~/lib/stance-resume.server";
@@ -151,19 +156,24 @@ export const middleware: Route.MiddlewareFunction[] = [threadMdMiddleware, readi
 // without body, title, or author even in page data.
 type Placeholder = { id: number; placeholder: "hidden" | "deleted" };
 
-async function loaderImplementation({ request, params }: Route.LoaderArgs) {
+async function loaderImplementation({ request, params, context }: Route.LoaderArgs) {
   // When the reactions were read, as a lower bound: taken before any read, so a /vote response (whose `at` is taken after its own read) is never judged older than values this loader
   // read before it (components/reactions.tsx compares the two).
   const loadedAt = new Date().toISOString();
   const { user, db, profile } = await getReader(request);
   const url = new URL(request.url);
+  const id = parseId(params.id);
+  const path = `/t/${id}`;
+  const indexingSite = searchIndexingOrigin();
+  const indexingOrigin = indexingOriginFor(request, indexingSite);
+  if (indexingOrigin) normalizeIndexLanguage(url, enabledLangs(), path);
   // Show hidden post content only to the author, assigned moderators, and operators (viewer).
   const viewer = user ? await getRequestViewer(request) : undefined;
   // Replies paginate 100 per page (?page=); beyond the last page returns 404. Deleted replies retain their positions and count toward pagination.
   // ?tag=<tag> filters replies to that tag, excluding deleted and hidden entries. Paginate the filtered sequence. Unknown values do not filter.
   const tagParam = url.searchParams.get("tag");
   const stanceTag = isStanceTag(tagParam) ? tagParam : null;
-  const thread = await getThread(db, parseId(params.id), { page: parsePage(request), viewer, stanceTag: stanceTag ?? undefined });
+  const thread = await getThread(db, id, { page: parsePage(request), viewer, stanceTag: stanceTag ?? undefined });
   if (!thread) throw data("Not found", { status: 404 });
   if (thread.page > thread.pageCount) throw data("Not found", { status: 404 });
   const { topic, replies } = thread;
@@ -180,13 +190,19 @@ async function loaderImplementation({ request, params }: Route.LoaderArgs) {
   const questionVisible = topicVisible && asksStance;
   const showVillage = villagesEnabled() && topicReadable;
   const showContinuation = showVillage && topicVisible;
+  const agent = request.headers.get("user-agent") ?? "";
+  const prefetch = /prefetch/i.test(`${request.headers.get("purpose")} ${request.headers.get("sec-purpose")}`);
+  const interactive = !indexingSite || (request.method !== "HEAD" && !isbot(agent) && !isAiCrawler(agent));
+  const indexVersions = indexingOrigin && topicVisible && thread.page === 1
+    ? loadTopicIndexVersions(db, [{ ...topic, hasTitle: topic.title !== null }]).then(versions => versions.get(id) ?? [])
+    : [];
   // Return only fields needed by the UI, without raw body.
   // ?orig=<id>, ?tr=<id>, and ?old=<id> are link targets for switching versions without JavaScript.
   const displaysPromise = loadEntryDisplays(
     db,
     shown.map((e) => ({ id: e.id, kind: e.kind, lang: e.lang, langCode: e.langCode, sourceHash: e.sourceHash })),
     {
-      browser: new Set(shown.filter(e => e.visibility === "visible").map(e => e.id)),
+      browser: new Set(interactive ? shown.filter(e => e.visibility === "visible").map(e => e.id) : []),
       readLangs,
       displayLang,
       forceOriginal: parseIdSet(url.searchParams.getAll("orig")),
@@ -209,7 +225,7 @@ async function loaderImplementation({ request, params }: Route.LoaderArgs) {
   const [
     displays, { reasonsLoaded, authorNames, reasonExcerpts, reactions }, avatars, hiddenActions,
     ownOpenReportIds, ownTranslationReports, latestReply, ownStances, follow, replyParents,
-    related, continuation, headline, objections, origin, translating,
+    related, continuation, headline, objections, origin, translating, versions,
   ] = await Promise.all([
     displaysPromise,
     reasonData,
@@ -232,6 +248,7 @@ async function loaderImplementation({ request, params }: Route.LoaderArgs) {
       ? loadTranslationAvailability(db, [topic], enabledLangs())
         .then(states => enabledLangs().filter(lang => lang !== topic.lang && states.get(availabilityKey(topic.id, lang)) === "pending"))
       : [],
+    indexVersions,
     // Acknowledge the followed-thread notification on the same request as the layout.
     synchronizeTopicRead(request),
   ]);
@@ -261,13 +278,19 @@ async function loaderImplementation({ request, params }: Route.LoaderArgs) {
   })) : null;
   const alternateLang = url.searchParams.get("lang");
   const articleDisplay = displayOf(topic.id);
+  // Per-post version controls can override the article inside an edition URL.
+  const shownLang = articleDisplay.shown === "original" ? originalLanguageOf(topic) : displayLang;
+  const matchesEdition = alternateLang === null || (alternateLang === shownLang && (articleDisplay.shown === "original" ||
+    (articleDisplay.shown === "translation" && !articleDisplay.translation?.stale)));
+  const indexing = indexingOrigin && matchesEdition
+    ? setDocumentIndexing(context, indexablePage(indexingOrigin, path, alternateLang, versions))
+    : null;
   const browserReading: ReadingDisplay = {
     sourceLang: topic.lang, readLang: articleDisplay.shown === "original" ? topic.lang : displayLang,
     isTranslated: articleDisplay.shown !== "original",
   };
   const countCrawler = request.method === "GET" && url.pathname === `/t/${topic.id}` && thread.page === 1 && topicVisible &&
-    !/prefetch/i.test(`${request.headers.get("purpose")} ${request.headers.get("sec-purpose")}`) &&
-    isAiCrawler(request.headers.get("user-agent") ?? "");
+    !prefetch && isAiCrawler(agent);
   const nushiReplyId = Number(url.searchParams.get("nushi_reply"));
   const canTarget = targetId !== null && Number.isSafeInteger(targetId) && topicVisible;
   const nushiOn = nushiEnabled();
@@ -313,8 +336,8 @@ async function loaderImplementation({ request, params }: Route.LoaderArgs) {
     postedNoticePromise,
     !showVillage ? null : showContinuation ? continuation?.village ?? null
       : topicVillage(db, topic.id).then(value => value ? localizeVillage(db, value, langs) : null),
-    // Member pages do not fetch public preview data.
-    !user && publicReading() && topicVisible ? topicShare(db, topic, url.search) : null,
+    publicReading() && topicVisible && (!user || indexingOrigin)
+      ? topicShare(db, topic, url.search, indexingOrigin ? { shown: articleDisplay.shown, lang: displayLang } : undefined) : null,
     nushiPromise,
     nushiOn ? nushiPreferences(db, user?.id, request) : { hide: false, citations: true },
     nushiOn && user?.id === topic.authorId ? nushiTopicDisabled(db, topic.id) : null,
@@ -408,6 +431,7 @@ async function loaderImplementation({ request, params }: Route.LoaderArgs) {
     };
   };
   return {
+    ...(indexing ? { indexing } : {}),
     aiMaterialLinks: [
       ...(material ? [{ href: `/t/${topic.id}/ai-materials`, label: m.ai_material_link() }] : []),
       ...(user?.id === topic.authorId ? [{ href: `/t/${topic.id}/ai-materials/edit`, label: material ? m.ai_material_title() : m.ai_material_add() }] : []),
@@ -505,10 +529,10 @@ export function meta({ loaderData, location, matches }: Route.MetaArgs) {
   const title = line ? full?.title === null && Array.from(line).length > 40 ? `${Array.from(line).slice(0, 40).join("")}…` : line : m.site_name();
   const share = loaderData?.share;
   return [
-    ...readingRobotsMeta(matches),
+    ...indexingMeta(loaderData?.indexing, readingRobotsMeta(matches)),
     { title },
     // The preview of a link to this page. Only a topic everyone may read has one (`share`); a hidden, deleted or closed one gets none.
-    ...sharePreviewMeta(matches, location, full && share && share.title ? { type: "article", title: share.title, description: share.description, lang: share.lang, image: share.image, publishedTime: new Date(full.createdAt).toISOString(), author: share.author } : null),
+    ...sharePreviewMeta(matches, location, full && share && share.title ? { type: "article", title: share.title, description: share.description, lang: share.lang, image: share.image, publishedTime: new Date(full.createdAt).toISOString(), author: share.author } : null, loaderData?.indexing?.canonical),
     // Equivalent Markdown without a token. Preserve ?lang=.
     ...(topic ? [{ tagName: "link" as const, rel: "alternate", type: "text/markdown", href: loaderData!.markdownHref }] : []),
   ];

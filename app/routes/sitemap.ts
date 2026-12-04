@@ -1,0 +1,15 @@
+import type { Route } from "./+types/sitemap";
+import { notFound, publicResponse } from "~/lib/api/http.server";
+import { getDb } from "~/lib/db/client.server";
+import { indexingOriginFor } from "~/lib/search-indexing-config.server";
+import { buildSitemap } from "~/lib/sitemap.server";
+
+export async function loader({ request }: Route.LoaderArgs) {
+  const origin = indexingOriginFor(request);
+  if (!origin) return notFound(request, "text");
+  const cursor = new URL(request.url).searchParams.get("after");
+  const after = cursor === null ? null : Number(cursor);
+  if (cursor !== null && (!/^(0|[1-9]\d*)$/.test(cursor) || !Number.isSafeInteger(after))) return notFound(request, "text");
+  const xml = await buildSitemap(await getDb(), origin, after);
+  return xml === null ? notFound(request, "text") : publicResponse(request, xml, "application/xml; charset=utf-8", 60);
+}

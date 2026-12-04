@@ -15,6 +15,7 @@ import { assertEnabledLangsConfigured, assertEnabledLangsReviewed, type ReviewCo
 import { isDevOrTest } from "~/lib/env.server";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
 import { publicReading } from "~/lib/public-reading.server";
+import { searchIndexingOrigin } from "~/lib/search-indexing-config.server";
 import { operatorOnlyInvitations } from "~/lib/invitation-permissions.server";
 import { trustedProxyHops } from "~/lib/http/client-ip.server";
 import { divergenceDetectionEnabled, judgeThinking, primaryModelOf, resolveEmbeddingEngine, resolveEngines, retryModelOf, translationThinking } from "~/lib/llm/config.server";
@@ -178,6 +179,7 @@ export function assertStartupConfig(
   // ENABLED_LANGS: a malformed value stops startup everywhere; production must set it explicitly (app/lib/enabled-langs.server.ts).
   assertEnabledLangsConfigured(env);
   publicReading(env);
+  searchIndexingOrigin(env);
   assertAiQuestionConfig(env);
   assertNushiConfig(env);
   assertVillageSlugSuggestConfig(env);

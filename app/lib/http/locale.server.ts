@@ -83,6 +83,11 @@ function cookieLocale(request: Request): string | null {
 }
 
 const memberLocales = new WeakMap<Request, string | null>();
+const documentLocales = new WeakMap<Request, { locale: Lang; explicit: boolean }>();
+
+export function setRequestDocumentLocale(request: Request, locale: Lang, explicit: boolean): void {
+  documentLocales.set(request, { locale, explicit });
+}
 
 // Root middleware supplies the already-cached member profile before Paraglide runs.
 export function setRequestUiLocale(request: Request, locale: string | null): void {
@@ -106,6 +111,8 @@ export function negotiateUiLocale(request: Request, enabled: readonly Lang[], sa
   }
   const stored = LANGS.find(l => l === saved);
   if (stored && enabled.includes(stored)) return { locale: stored, source: "profile" };
+  const document = documentLocales.get(request);
+  if (document?.explicit) return { locale: document.locale, source: "query" };
   // An address made by pressing a reading language on a page carries the mark: its ?lang= says what to read, not which language the screen speaks. When the mark names an enabled
   // language (rl=fr), the screen was in that language only because of an address, and stays in it.
   const params = new URL(request.url).searchParams;
@@ -117,7 +124,7 @@ export function negotiateUiLocale(request: Request, enabled: readonly Lang[], sa
   if (lang && enabled.includes(lang)) return { locale: lang, source: "query" };
   const preferred = pickEnabledLang(request.headers.get("accept-language"), enabled);
   if (preferred) return { locale: preferred, source: "accept-language" };
-  return { locale: defaultLangOf(enabled), source: "default" };
+  return { locale: document?.locale ?? defaultLangOf(enabled), source: "default" };
 }
 
 // Keep browser translation available unless the reader chose a screen language or the screen matches their first browser language.

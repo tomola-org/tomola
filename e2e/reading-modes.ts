@@ -24,7 +24,7 @@ export const publicOnly = [
   ["display-name", "personal villages use"],
   ["personal-villages", ".*"],
   ["cross-language-touches", ".*"],
-  ["share-card-language", "public preview requests|guest address hints"],
+  ["share-card-language", "public preview requests|guest address hints|search indexing follows"],
   ["shared-invitations", ".*"],
   ["village-invite-signup", ".*"],
   ["ai-moderation", "chat assessments"],

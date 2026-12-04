@@ -43,6 +43,8 @@ import { NORMAL_WAITS, TranslationWaitContext } from "~/lib/translation-wait";
 import { enabledLangs, previewLangs } from "~/lib/enabled-langs.server";
 import { getRequestUiLocale, negotiateUiLocale, withLocaleHeaders } from "~/lib/http/locale.server";
 import { prepareUiLocale } from "~/lib/http/member-locale.server";
+import { prepareSearchUiLocale } from "~/lib/http/search-locale.server";
+import { searchIndexingMiddleware } from "~/lib/search-indexing.server";
 import { securityHeadersMiddleware } from "~/lib/http/security-headers.server";
 import { startWorker } from "~/lib/jobs/worker.server";
 import { syncOperatorRolesOnce } from "~/lib/roles.server";
@@ -66,6 +68,7 @@ import { MarkdownBusyError, withMarkdownScope } from "~/lib/markdown-budget.serv
 // app/lib/http/locale.server.ts, locale-strategy.ts). sessionCookieMiddleware: puts the Set-Cookie of a session refresh that getSession returns on the response (so the session of an active member does not expire).
 export const middleware: MiddlewareFunction[] = [
   securityHeadersMiddleware,
+  searchIndexingMiddleware,
   maintenanceMiddleware,
   async (ctx, next) => { await initializeSiteMarkdown(); return withMarkdownScope(ctx.request.method === "GET" || ctx.request.method === "HEAD" ? "read" : "write", undefined, async () => {
     try { return await next(); }
@@ -77,17 +80,18 @@ export const middleware: MiddlewareFunction[] = [
       throw error;
     }
   }); },
-  // Keep the operator's public robots.txt independent of session cookies, locale and flash messages.
+  // Crawlers get the same robots file and sitemap regardless of session, locale and flash cookies.
   ...([
     sessionCookieMiddleware,
     async (ctx, next) => {
       await prepareUiLocale(ctx.request);
+      await prepareSearchUiLocale(ctx.request);
       return paraglideMiddleware(ctx.request, async () => withLocaleHeaders(await next()));
     },
     logoutNoticeMiddleware,
     welcomeMiddleware,
   ] satisfies MiddlewareFunction[]).map<MiddlewareFunction>(middleware => (ctx, next) =>
-    ctx.pattern.replace(/^\//, "") === "robots.txt" ? next() : middleware(ctx, next)),
+    /^\/?(?:robots\.txt|sitemap\.xml)$/.test(ctx.pattern) ? next() : middleware(ctx, next)),
 ];
 
 // Start one job worker on the process's first load (startWorker uses globalThis to prevent duplicate startup;

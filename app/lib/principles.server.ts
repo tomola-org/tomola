@@ -100,6 +100,10 @@ export function isPrinciplesLang(x: unknown): x is PrinciplesLang {
   return typeof x === "string" && (principlesLangs() as readonly string[]).includes(x);
 }
 
+export function principlesIndexVersions() {
+  return principlesLangs().filter(lang => principlesFor(lang).status !== "unverified").map(lang => ({ lang }));
+}
+
 export type PrinciplesView = {
   // The language the reader asked for.
   requested: PrinciplesLang;

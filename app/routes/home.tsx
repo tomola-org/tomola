@@ -34,6 +34,9 @@ import { feedAlternate, sharePreviewMeta } from "~/lib/share-meta";
 
 import { readingHeaders } from "~/lib/public-reading.server";
 import { readingRobotsMeta } from "~/lib/public-reading";
+import { indexingOriginFor } from "~/lib/search-indexing-config.server";
+import { indexablePage, setDocumentIndexing } from "~/lib/search-indexing.server";
+import { indexingMeta } from "~/lib/search-indexing";
 
 export const handle = { PasskeyPrompt };
 
@@ -62,17 +65,17 @@ export function headers() {
 
 export function meta({ loaderData, location, matches }: Route.MetaArgs) {
   return [
-    ...readingRobotsMeta(matches),
+    ...indexingMeta(loaderData?.indexing, readingRobotsMeta(matches)),
     { title: "tomola" },
     // The preview of a link to the home page: the site's own introduction, in the language of the screen.
-    ...sharePreviewMeta(matches, location, { type: "website", title: m.site_name(), description: m.home_intro_guest(), lang: getLocale() }),
+    ...sharePreviewMeta(matches, location, { type: "website", title: m.site_name(), description: m.home_intro_guest(), lang: getLocale() }, loaderData?.indexing?.canonical),
     { tagName: "link" as const, rel: "alternate", type: "text/markdown", href: `/home.md${listAlternateQuery(location.search, { followingHome: loaderData?.scope === "following" })}` },
     ...feedAlternate(matches, "/feed.xml", m.site_name(), location),
   ];
 }
 
 // Topics in every language, ordered by creation, latest activity or Insightful marks.
-async function loaderImplementation({ request }: Route.LoaderArgs) {
+async function loaderImplementation({ request, context }: Route.LoaderArgs) {
   const { user, db, profile } = await getReader(request);
   const page = parsePage(request);
   const asksOnly = parseAsks(request);
@@ -97,7 +100,10 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   const filterReset = new URLSearchParams(url.search);
   clearReadingParams(filterReset);
   for (const key of ["page", "asks", "long", "_reading_chunk", "_routes"]) filterReset.delete(key);
+  const origin = indexingOriginFor(request);
+  const indexing = origin ? setDocumentIndexing(context, indexablePage(origin, "/", null)) : null;
   return {
+    ...(indexing ? { indexing } : {}),
     layout: "unified" as const,
     readingLanguage: readingLanguageChoice(request, profile),
     reader: !user,

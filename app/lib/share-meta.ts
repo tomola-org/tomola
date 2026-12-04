@@ -38,7 +38,7 @@ export function shareUrl(site: Site, location: { pathname: string; search: strin
   return `${site.origin}${location.pathname}${hint ? `?${hint.param}=${hint.lang}` : ""}`;
 }
 
-export function sharePreviewMeta(matches: Matches | undefined, location: { pathname: string; search: string }, preview: SharePreview | null): MetaTag[] {
+export function sharePreviewMeta(matches: Matches | undefined, location: { pathname: string; search: string }, preview: SharePreview | null, canonical?: string): MetaTag[] {
   const site = shareSite(matches);
   if (!site || !preview) return [];
   const locale = ogLocale(preview.lang);
@@ -48,7 +48,7 @@ export function sharePreviewMeta(matches: Matches | undefined, location: { pathn
     { property: "og:type", content: preview.type },
     { property: "og:title", content: preview.title },
     ...(preview.description ? [{ property: "og:description", content: preview.description }, { name: "description", content: preview.description }] : []),
-    { property: "og:url", content: shareUrl(site, location) },
+    { property: "og:url", content: canonical ?? shareUrl(site, location) },
     ...(locale ? [{ property: "og:locale", content: locale }] : []),
     ...(preview.author ? [{ property: "article:author", content: preview.author }] : []),
     ...(preview.publishedTime ? [{ property: "article:published_time", content: preview.publishedTime }] : []),

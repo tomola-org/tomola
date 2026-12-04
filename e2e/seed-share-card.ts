@@ -8,7 +8,7 @@ import { createTopic } from "../app/lib/entries.server";
 export async function seedShareCard(db: Db, dir: string) {
   const fixtures: Record<string, { topicId: number; nextId: number }> = {};
   const at = new Date("2025-12-01T12:00:00Z");
-  for (const scenario of ["guest", "member", "source"]) {
+  for (const scenario of ["guest", "member", "source", "indexing"]) {
     const [member] = await db.select({ id: user.id }).from(user).where(eq(user.email, `card_${scenario}@example.com`));
     const next = await createTopic(db, member.id, { lang: "en", title: `Next article ${scenario}`, body: "An English original." }, { now: at });
     if (!next.ok) throw new Error("Share card next fixture failed");

@@ -4,6 +4,7 @@ import { readReadingMark } from "~/lib/reading-mark.server";
 import { resolveBrowserReading } from "~/lib/reading-language.server";
 import { data } from "react-router";
 import { z } from "zod";
+import { isbot } from "isbot";
 import type { Route } from "./+types/topic-translations";
 import { getTranslationReader } from "~/lib/auth/session.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
@@ -11,6 +12,7 @@ import { clientAddress } from "~/lib/http/client-ip.server";
 import { displayLangFor } from "~/lib/display-lang.server";
 import { parseId, parsePage } from "~/lib/params.server";
 import { isStanceTag } from "~/lib/stances";
+import { searchIndexingOrigin } from "~/lib/search-indexing-config.server";
 import { hitMemoryReadLimit, hitRateLimit, rateLimitHeaders, translationReadLimitKey } from "~/lib/rate-limit.server";
 import { markTranslationsSeen, requestBodyTranslations, translationPageInputs, TRANSLATION_READ_BATCH_MAX, TRANSLATION_READ_IP_HOURLY, TRANSLATION_READ_MEMBER_HOURLY, TRANSLATION_READ_CALLS_HOURLY } from "~/lib/translation-on-read.server";
 
@@ -22,9 +24,11 @@ export function loader() { throw data("Method not allowed", { status: 405, heade
 // fetch metadata apply equally to requests, status checks and display reports.
 export async function action({ request, params }: Route.ActionArgs) {
   assertSameOrigin(request);
+  const agent = request.headers.get("user-agent") ?? "";
+  const indexing = searchIndexingOrigin() !== null;
   if (request.headers.get("sec-fetch-site") !== "same-origin" || request.headers.get("sec-fetch-dest") !== "empty" ||
       !["cors", "same-origin"].includes(request.headers.get("sec-fetch-mode") ?? "") ||
-      isBrowserRobot(request.headers.get("user-agent") ?? "")) throw data("Forbidden", { status: 403, headers });
+      isBrowserRobot(agent) || (indexing && isbot(agent))) throw data("Forbidden", { status: 403, headers });
   const referrer = request.headers.get("referer");
   const url = new URL(request.url);
   let pageUrl: URL | null = null;
@@ -47,7 +51,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   const parsed = bodySchema.safeParse(raw);
   if (!parsed.success) throw data("Invalid request", { status: 400, headers });
   const { intent } = parsed.data;
-  if (intent === "read" && isAiCrawler(request.headers.get("user-agent") ?? "")) throw data("Forbidden", { status: 403, headers });
+  if ((intent === "read" || (indexing && intent === "request")) && isAiCrawler(agent)) throw data("Forbidden", { status: 403, headers });
   const ids = [...new Set(parsed.data.ids)];
   if (intent !== "seen" && ids.length > TRANSLATION_READ_BATCH_MAX) throw data("Invalid request", { status: 400, headers });
   const ip = clientAddress(request);

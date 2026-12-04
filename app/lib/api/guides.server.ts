@@ -10,6 +10,7 @@ import { MEMBER_EXPORT_VERSION } from "~/lib/exports.server";
 import { siteUrl } from "~/lib/md/urls.server";
 import { principlesLangs, principlesReviewStates } from "~/lib/principles.server";
 import { publicReading } from "~/lib/public-reading.server";
+import { searchIndexingOrigin } from "~/lib/search-indexing-config.server";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
 import { OPEN_IN_AI_TTL_SECONDS } from "~/lib/open-in-ai.server";
 
@@ -83,7 +84,7 @@ ${villagesEnabled() ? `- RSS feed of one village: ${o}/v/<slug>/feed.xml
 - Writing Markdown, preparing images and creating drafts (public): ${o}${WRITING_MD_PATH}
 - This guide: ${o}/llms.txt. Usage policy: ${o}/ai.txt. Examples: ${o}/help/ai.md. OpenAPI 3.1: ${o}/api/openapi.json. Steps for connecting an AI tool (public): ${o}/connect.md
 
-The HTML pages link to their twin with <link rel="alternate" type="text/markdown">.
+The HTML pages link to their twin with <link rel="alternate" type="text/markdown">.${searchIndexingOrigin() ? `\nThe search sitemap at ${o}/sitemap.xml lists eligible public HTML pages. Markdown twins stay out of search indexes. See the operator's policy at ${o}/ai.txt for automated use.` : ""}
 
 A thread twin always includes the ORIGINAL text. A displayable translation follows each post when available. Without \`?lang=\`, the translation language is the member’s saved preference, then their last stored interface language, then the first enabled language they read in the original, then the site default. Accept-Language does not affect machine reads. Add \`?lang=<tag>\` to override this language for one request. \`<tag>\` must be one of the languages of this site (${langs}); another tag is 400 \`invalid_lang\`. Replies are paged by 100 (\`?page=\`, from 1); the last block of every file says which page it is and gives the URL of the next one.
 

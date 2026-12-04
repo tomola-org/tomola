@@ -14,6 +14,8 @@ import { markdownToPlainText } from "~/lib/plain-text.server";
 import { previewText } from "~/lib/share-text";
 import type { ShareImage } from "~/lib/share-meta";
 import { siteOrigin } from "~/lib/http/csrf.server";
+import type { Shown } from "~/lib/display";
+import { originalLanguageOf } from "~/lib/languages";
 
 // A topic's shared preview, made in its loader: Markdown cannot be read in the browser, so `meta` gets the result as loader data.
 
@@ -78,17 +80,21 @@ export type TopicShare = { title: string; author: string | null; lang: SourceLan
 
 // For a topic everyone may read (checked by the caller). Explicit reading language, then preview hint, then source language; never reader preferences.
 // The title and body must both be available in the requested language. The image is the first in the source, with that version's alt text when it has the same image.
-export async function topicShare(db: Db, topic: { id: number; authorHandle?: string; lang: SourceLang; title: string | null; body: string; sourceHash: string | null }, search: string): Promise<TopicShare> {
+export async function topicShare(db: Db, topic: { id: number; authorHandle?: string; lang: SourceLang; langCode?: string | null; title: string | null; body: string; sourceHash: string | null }, search: string, displayed?: { shown: Shown; lang: Lang }): Promise<TopicShare> {
   const origin = siteOrigin();
   let markdown = topic.body;
-  let lang = topic.lang;
+  const originalLang = displayed ? originalLanguageOf(topic) as SourceLang : topic.lang;
+  let lang = originalLang;
   let title = topic.title;
-  const requested = shareLanguageHint(search, enabledLangs())?.lang;
-  if (requested && requested !== topic.lang) {
-    const rows = (await loadPickedTranslations(db, [{ id: topic.id, kind: "topic", lang: topic.lang, sourceHash: topic.sourceHash }], requested, topic.title === null ? ["body"] : ["title", "body"])).get(topic.id);
-    if (rows?.body && (topic.title === null || rows.title)) {
-      markdown = rows.body.text;
-      title = topic.title === null ? null : rows.title!.text;
+  const requested = displayed ? (displayed.shown === "original" ? null : displayed.lang) : shareLanguageHint(search, enabledLangs())?.lang;
+  if (requested && requested !== originalLang) {
+    const rows = (await loadPickedTranslations(db, [{ id: topic.id, kind: "topic", lang: originalLang, sourceHash: topic.sourceHash }], requested, topic.title === null ? ["body"] : ["title", "body"])).get(topic.id);
+    const older = displayed?.shown === "older";
+    const body = older ? rows?.bodyOlder : rows?.body;
+    const translatedTitle = topic.title === null ? null : older ? rows?.titleOlder ?? rows?.title : rows?.title;
+    if (body && (displayed || topic.title === null || translatedTitle)) {
+      markdown = body.text;
+      title = translatedTitle?.text ?? null;
       lang = requested;
     }
   }
@@ -96,7 +102,7 @@ export async function topicShare(db: Db, topic: { id: number; authorHandle?: str
   const cardTitle = title ?? await headlineFromBody(markdown);
   const original = firstMediaImage(topic.body, origin);
   const shown = original && markdown !== topic.body ? firstMediaImage(markdown, origin) : null;
-  const image = original ? await publicImage(db, { id: original.id, alt: lang === topic.lang ? original.alt : shown?.id === original.id ? shown.alt : cardTitle }, origin) : null;
+  const image = original ? await publicImage(db, { id: original.id, alt: lang === originalLang ? original.alt : shown?.id === original.id ? shown.alt : cardTitle }, origin) : null;
   const names = await loadDisplayNames(db, [topic.authorHandle ?? null]);
   const author = topic.authorHandle ? selectDisplayName(names.get(topic.authorHandle), lang) ?? authorLabel(topic.authorHandle) : null;
   return { title: cardTitle, author, lang, description: description === "" ? null : description, image };

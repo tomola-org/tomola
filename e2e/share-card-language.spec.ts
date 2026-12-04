@@ -11,7 +11,7 @@ import { captureLogomarkPreviews } from "./logomark-preview";
 const fixture = (): Record<string, { topicId: number; nextId: number }> => JSON.parse(fs.readFileSync(path.join(state().dir, "share-card.json"), "utf8"));
 
 // Node's HTTP client sends no Accept-Language, cookies or member session.
-function anonymousGet(pathname: string): Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }> {
+function anonymousGet(pathname: string, options: Pick<http.RequestOptions, "method" | "headers"> = {}): Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }> {
   const url = new URL(`${state().baseURL}${pathname}`);
   return new Promise((resolve, reject) => {
     const onResponse = (response: http.IncomingMessage) => {
@@ -21,10 +21,63 @@ function anonymousGet(pathname: string): Promise<{ status: number; body: string;
       response.on("end", () => resolve({ status: response.statusCode!, body, headers: response.headers }));
     };
     // The build server is behind a local proxy with a self-signed certificate.
-    const request = url.protocol === "https:" ? https.get(url, { rejectUnauthorized: false }, onResponse) : http.get(url, onResponse);
+    const request = url.protocol === "https:" ? https.request(url, { ...options, rejectUnauthorized: false }, onResponse) : http.request(url, options, onResponse);
     request.on("error", reject);
+    request.end();
   });
 }
+
+test("search indexing follows the configured origin and the public article edition", async ({ page }) => {
+  const path = `/t/${fixture().indexing.topicId}`;
+  const { baseURL } = state();
+  const neutral = await anonymousGet(path);
+  expect(neutral.status).toBe(200);
+  expect(neutral.headers["cache-control"]).toMatch(/^private/);
+  expect(neutral.headers.vary).toMatch(/cookie/i);
+  expect(neutral.headers.vary).toMatch(/accept-language/i);
+  const sitemap = await anonymousGet("/sitemap.xml");
+  if (process.env.SEARCH_INDEXING !== "1") {
+    expect(neutral.headers["x-robots-tag"]).toBe("noindex");
+    expect(neutral.body).toContain('<meta name="robots" content="noindex"');
+    expect(sitemap.status).toBe(404);
+    return;
+  }
+
+  expect(neutral.headers["x-robots-tag"]).toBeUndefined();
+  expect(neutral.body).toContain('<html lang="ja"');
+  expect(neutral.body).toContain(`<link rel="canonical" href="${baseURL}${path}"`);
+  expect(neutral.body).toContain('<meta property="og:locale" content="ja_JP"');
+  const negotiated = await anonymousGet(path, { headers: { "Accept-Language": "en-US" } });
+  expect(negotiated.body).toContain('<html lang="en"');
+  expect(negotiated.body).toContain('<meta property="og:locale" content="en_US"');
+
+  const translation = `${path}?lang=en`;
+  await page.goto(`${translation}&sl=ja`);
+  await expect(page.locator("h1")).toHaveText("Translated article indexing");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", baseURL + translation);
+  await expect(page.locator('link[hreflang="x-default"]')).toHaveAttribute("href", baseURL + path);
+  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute("content", baseURL + translation);
+  const head = await anonymousGet(translation, { method: "HEAD" });
+  expect(head.status).toBe(200);
+  expect(head.headers["x-robots-tag"]).toBeUndefined();
+  expect(head.body).toBe("");
+
+  const excluded = await anonymousGet(`${path}?lang=fr`);
+  expect(excluded.headers["x-robots-tag"]).toBe("noindex");
+  expect(excluded.body).not.toContain('rel="canonical"');
+  const alias = await anonymousGet(path, { headers: { Host: "alias.example.org" } });
+  expect(alias.headers["x-robots-tag"]).toBe("noindex");
+  expect(alias.body).not.toContain('rel="canonical"');
+  expect(sitemap.status).toBe(200);
+  expect(sitemap.body).toContain(`<loc>${baseURL}${translation}</loc>`);
+  expect(sitemap.body).not.toContain(`<loc>${baseURL}${path}?lang=fr</loc>`);
+  const sitemapWithCookies = await anonymousGet("/sitemap.xml", { headers: {
+    Cookie: "tomola.logged-out=1; tomola.welcome=article; PARAGLIDE_LOCALE=ja",
+  } });
+  expect(sitemapWithCookies.body).toContain(`<loc>${baseURL}${translation}</loc>`);
+  expect(sitemapWithCookies.headers["set-cookie"]).toBeUndefined();
+  expect(sitemapWithCookies.headers["cache-control"]).toBe("public, max-age=60");
+});
 
 test("public preview requests use source or hinted language and serve the fallback image anonymously", async ({ page }, info) => {
   const { topicId } = fixture().guest;
