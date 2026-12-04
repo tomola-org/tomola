@@ -9,3 +9,8 @@ overrides:
   katex: ^0.19.1
   # The retired Drizzle loader pins esbuild before the development-server security fix.
   "@esbuild-kit/core-utils>esbuild": ^0.25.12
+  # Use a patched cross-spawn 7 for the development tools that still resolve to 7.0.6.
+  "@modelcontextprotocol/client>cross-spawn": 7.1.2
+  "@modelcontextprotocol/sdk>cross-spawn": 7.1.2
+  "eslint>cross-spawn": 7.1.2
+  "execa>cross-spawn": 7.1.2
