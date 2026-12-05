@@ -1,11 +1,11 @@
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createAuth } from "~/lib/auth/auth.server";
 import { hashMagicLinkToken } from "~/lib/auth/plugins";
 import type { Db } from "~/lib/db/client.server";
-import { oauthClient, oauthConsent, oauthRefreshToken } from "~/lib/db/schema";
+import { oauthClient, oauthConsent, oauthRefreshToken, oauthResource } from "~/lib/db/schema";
 import { withMcpAuth } from "~/lib/mcp/auth.server";
 import type { MetadataFetch } from "~/lib/mcp/cimd.server";
 import { authorizationRedirect } from "~/lib/mcp/consent.server";
@@ -26,6 +26,48 @@ describe.skipIf(!REAL_PG_URL)("OAuth issuance and connection cancellation on Pos
   beforeAll(async () => { scratch = await createScratchDb(); admin = await scratch.admin(); }, 120_000);
   afterEach(async () => { await scratch.closeOpened(); });
   afterAll(async () => { await scratch?.drop(); }, 60_000);
+
+  it("seeds a single OAuth resource across concurrent token requests", async () => {
+    const [block, first, second] = await Promise.all([scratch.open(), scratch.open("oauth-seed-first"), scratch.open("oauth-seed-second")]);
+    const clientIds = ["first-seed-client", "second-seed-client"];
+    await block.insert(oauthClient).values(clientIds.map(clientId => ({ id: clientId, clientId,
+      redirectUris: [`${baseURL}/callback`], tokenEndpointAuthMethod: "none" })));
+    const auth = createAuth(block, { baseURL, secret, sendMagicLink: async () => {} });
+    // Finish startup seeding before testing the request-bound providers against an empty table.
+    await auth.$context;
+    await block.delete(oauthResource);
+    const held = holdTx(block, tx => tx.execute(sql`lock table ${oauthResource} in share mode`));
+    const start = deferred();
+    const exchange = async (db: Db, clientId: string) => {
+      await start.promise;
+      return handleOAuthHttp(new Request(`${baseURL}/api/auth/oauth2/token`, { method: "POST", body: new URLSearchParams({
+        client_id: clientId, grant_type: "authorization_code", code: "unused-code", redirect_uri: `${baseURL}/callback`,
+        code_verifier: "c".repeat(64), resource: `${baseURL}/mcp`,
+      }) }), db, auth, baseURL);
+    };
+    const requests = [exchange(first, clientIds[0]), exchange(second, clientIds[1])];
+    const settled = Promise.allSettled(requests);
+    try {
+      await held.ready;
+      start.resolve();
+      // The table lock allows reads. Both providers must reach their INSERT before either can write.
+      await Promise.all([waitForLockWait(admin, "oauth-seed-first"), waitForLockWait(admin, "oauth-seed-second")]);
+      const waiting = await admin.query<{ query: string }>("select query from pg_stat_activity where datname = current_database() and application_name in ('oauth-seed-first', 'oauth-seed-second') and wait_event_type = 'Lock'");
+      expect(waiting.rows.map(row => row.query)).toEqual([
+        expect.stringMatching(/^insert into "oauth_resource"/i),
+        expect.stringMatching(/^insert into "oauth_resource"/i),
+      ]);
+    } finally {
+      await held.rollback();
+      start.resolve();
+      await expectSettlesWithin(settled, 10_000, "concurrent OAuth token requests");
+    }
+    for (const response of await Promise.all(requests)) {
+      expect(response.status, await response.clone().text()).toBe(400);
+      expect(await response.json()).toMatchObject({ error: "invalid_grant" });
+    }
+    expect(await block.select({ identifier: oauthResource.identifier }).from(oauthResource)).toEqual([{ identifier: `${baseURL}/mcp` }]);
+  }, 30_000);
 
   it.each(["cimd", "dcr"] as const)("reuses pending %s client resources across grant and revoke without holding PostgreSQL connections", async registration => {
     const issue = await scratch.open("oauth-discovery-issue");
@@ -188,7 +230,7 @@ describe.skipIf(!REAL_PG_URL)("OAuth issuance and connection cancellation on Pos
       const rotate = async (previous: string) => {
         const response = await refreshRequest(block, previous);
         expect(response.status, await response.clone().text()).toBe(200);
-        const rotated = await response.json() as { access_token: string; refresh_token: string };
+        const rotated = await response.json() as { access_token: string; refresh_token: string; expires_in: number };
         accessTokens.push(rotated.access_token);
         return rotated;
       };
@@ -223,7 +265,12 @@ describe.skipIf(!REAL_PG_URL)("OAuth issuance and connection cancellation on Pos
       expect(response.status).toBe(first === "refresh" ? 200 : 400);
       if (response.ok) {
         const returned = await response.json();
-        if (savedReplay) expect(returned).toMatchObject(savedReplay);
+        if (savedReplay) {
+          const { expires_in: originalLifetime, ...savedFields } = savedReplay;
+          expect(returned).toMatchObject(savedFields);
+          expect(returned.expires_in).toBeGreaterThanOrEqual(60);
+          expect(returned.expires_in).toBeLessThanOrEqual(originalLifetime);
+        }
         accessTokens.push(returned.access_token);
       }
       expect(await block.select().from(oauthConsent).where(eq(oauthConsent.clientId, clientId))).toHaveLength(revocation === "settings" ? 0 : 1);

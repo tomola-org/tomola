@@ -57,9 +57,9 @@ function wrap<T extends Pick<Adapter, "create" | "findOne" | "findMany" | "delet
     create: query => {
       if (query.model === "user") return createUser(query);
       if (query.model === "oauthClient") return adapter.create({ ...query, data: { ...query.data, ...disabledClientLogout } });
-      // Roll back duplicate assertion inserts to a savepoint so the provider
-      // can read the existing row and return invalid_client.
-      if (query.model === "oauthClientAssertion" && is(db, PgTransaction)) {
+      // Roll back duplicate assertion or resource inserts to a savepoint so
+      // the provider can read the existing row and handle the conflict.
+      if ((query.model === "oauthClientAssertion" || query.model === "oauthResource") && is(db, PgTransaction)) {
         return db.transaction(tx => makeAdapter(tx).create(query));
       }
       return adapter.create(query);
