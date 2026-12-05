@@ -42,6 +42,8 @@ GEMINI_API_KEY= ANTHROPIC_API_KEY= SMTP_URL= MAIL_FROM= \
 
 Open `http://localhost:5173`, matching `BETTER_AUTH_URL`. The development server uses embedded PostgreSQL through PGlite, with data in `.data/pglite`. PGlite permits one process to open that directory at a time.
 
+PGlite 0.6 uses PostgreSQL 19. To upgrade from PGlite 0.5, stop the development server, keep the PostgreSQL 18 data directory, and set `PGLITE_DATA_DIR` to a new path. To carry data forward, open the old directory with PGlite 0.5 and use a logical export and restore into the new database.
+
 To create a local invitation, stop the development server, run the command below, then restart it. The address is an example; replace it with your local test address.
 
 ```sh

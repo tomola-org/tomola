@@ -94,6 +94,15 @@ describe("acquireLock", () => {
 
 // Disk-backed DBs initialize PostgreSQL from scratch rather than cloning an in-memory DB, taking several seconds under parallel load.
 describe("openPgliteDb and getDb", { timeout: 30_000 }, () => {
+  it("preserves a PostgreSQL 18 data directory and releases the lock after rejecting it", async () => {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const versionPath = path.join(dataDir, "PG_VERSION");
+    fs.writeFileSync(versionPath, "18\n");
+    await expect(openPgliteDb(dataDir)).rejects.toThrow(/set PGLITE_DATA_DIR to a new path/);
+    expect(fs.readFileSync(versionPath, "utf8")).toBe("18\n");
+    expect(fs.existsSync(lockPath)).toBe(false);
+  });
+
   it("locks a data directory but not an in-memory database", async () => {
     await closeDb(await openPgliteDb(undefined, { migrate: false }));
     await closeDb(await openPgliteDb(undefined, { migrate: false }));

@@ -8,7 +8,7 @@ import * as schema from "./schema";
 import { migrationsFolder } from "./client.server";
 
 // Extensions loaded into PGlite: pgvector for embedding search. Migration 0036's CREATE EXTENSION uses this loaded extension.
-// In the 0.5 series, pgvector is a separate package, `@electric-sql/pglite-pgvector`, rather than `@electric-sql/pglite/vector` in the main package.
+// The pgvector package is pinned to the matching PGlite build because it loads a native extension.
 // Supply extensions whenever opening an instance, including instances restored with loadDataDir: their shared libraries are not included in the data.
 // Direct PGlite constructors (tests/helpers/db.ts, tests/global-setup.ts) also obtain extensions here.
 export const PGLITE_EXTENSIONS = { vector } satisfies PGliteOptions["extensions"];
@@ -69,12 +69,26 @@ export function acquireLock(dataDir: string): () => void {
   throw new Error(`Could not acquire the lock for the PGlite data directory: ${dataDir}`);
 }
 
+function checkPgliteDataVersion(dataDir: string): void {
+  let version: string;
+  try {
+    version = fs.readFileSync(path.join(dataDir, "PG_VERSION"), "utf8").trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  if (version === "18") {
+    throw new Error("PGlite 0.6 requires a PostgreSQL 19 data directory. Keep the PostgreSQL 18 directory and set PGLITE_DATA_DIR to a new path.");
+  }
+}
+
 // migrate: run migrations immediately after opening. Defaults to true for PGlite (development/tests).
 export async function openPglite(dataDir?: string, opts: { migrate?: boolean } = {}) {
   // In-memory test databases are separate per process and need no lock.
   const release = dataDir ? acquireLock(dataDir) : undefined;
   let client: PGlite | undefined;
   try {
+    if (dataDir) checkPgliteDataVersion(dataDir);
     client = dataDir ? new PGlite(dataDir, { extensions: PGLITE_EXTENSIONS }) : new PGlite({ extensions: PGLITE_EXTENSIONS });
     const db = drizzlePglite({ client, schema });
     if (opts.migrate ?? true) {
