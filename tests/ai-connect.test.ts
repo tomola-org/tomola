@@ -189,15 +189,21 @@ describe("/connect", () => {
       expect(data.addresses[0].label).toBe(!member && !publicReading ? m.connect_members_address() : m.connect_public_address());
       if (publicReading) expect(data.addresses[1].label).toBe(member ? m.connect_read_only_address() : m.connect_member_address());
       for (const text of [data.text.prompt, m.connect_internet(), m.connect_publish({ title: m.mcp_connect_title(), allow: m.mcp_allow() }), m.connect_copy_post({ open: m.open_in_ai(), copy: m.open_in_ai_copy_md() }), m.connect_write_without_connection({ write: m.ai_write_button(), more: REPLY_MORE_SYMBOL })]) expect(html).toContain(escape(text));
-      for (const { url } of data.addresses) expect(html).toContain(`<code>${url}</code>`);
-      expect(html.indexOf("<code>")).toBeLessThan(html.indexOf('id="connect-offline-heading"'));
-      expect(html.slice(html.indexOf('id="connect-offline-heading"'))).not.toContain("<code>");
-      expect(html.includes(escape(m.connect_connections_read_only()))).toBe(member);
+      const content = html.slice(html.indexOf("<main"));
+      const sections = [...content.matchAll(/<section aria-labelledby="([^"]+)"[^>]*><h2 id="\1"[^>]*>([^<]*)<\/h2>(.*?)<\/section>/gs)];
+      const wayHeadings = [m.connect_way_ask(), m.connect_way_address(), m.connect_way_copy()]
+        .map((title, index) => m.connect_way_heading({ number: index + 1, title }));
+      expect(sections.map(section => section[2])).toEqual([...wayHeadings, m.connect_account_heading()].map(escape));
+      expect(sections.map(section => [...section[3].matchAll(/<code>(.*?)<\/code>/g)].map(match => match[1])))
+        .toEqual([[], data.addresses.map(({ url }) => url), [], []]);
+      const account = sections[3][3];
+      expect(account.includes(escape(m.connect_connections_read_only()))).toBe(member);
+      expect(account.includes(escape(m.connect_connections_empty()))).toBe(member);
+      expect(account.includes('href="/settings/connections"')).toBe(member);
       expect(html.includes(escape(m.connect_read_only_address()))).toBe(member && publicReading);
       if (!publicReading) expect(html).not.toContain(plan.publicMcpUrl);
       // Server-rendered buttons cannot imply that copying works before hydration.
       expect(html.match(/<fieldset\b[^>]*\sdisabled=""/g)).toHaveLength(data.addresses.length);
-      const content = html.slice(html.indexOf("<main"));
       for (const element of ["<nav", "<details", "claude mcp", "codex mcp"]) expect(content).not.toContain(element);
       for (const client of [...plan.clients, ...plan.appGuides]) expect(html).not.toContain(client.label);
       if (!member) {

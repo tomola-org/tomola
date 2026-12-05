@@ -31,15 +31,21 @@ for (const [lang, locale, messages] of [["ja", "ja-JP", ja], ["en", "en-US", en]
       const origin = new URL(page.url()).origin;
       const urls = publicReading ? [`${origin}/mcp/public`, `${origin}/mcp`] : [`${origin}/mcp`];
       await expect(main.getByRole("heading", { level: 1, name: messages.footer_connect, exact: true })).toBeVisible();
+      const [askHeading, addressHeading, copyHeading] = [messages.connect_way_ask, messages.connect_way_address, messages.connect_way_copy]
+        .map((title, index) => formatMessage(messages.connect_way_heading, { number: index + 1, title }));
+      await expect(main.getByRole("heading", { level: 2 })).toHaveText([askHeading, addressHeading, copyHeading, messages.connect_account_heading]);
+      const address = main.getByRole("region", { name: addressHeading, exact: true });
+      const copySection = main.getByRole("region", { name: copyHeading, exact: true });
+      const account = main.getByRole("region", { name: messages.connect_account_heading, exact: true });
+      const groups = address.getByRole("group");
       await expect(main.getByText(formatMessage(messages.connect_prompt, { site: new URL(page.url()).host }), { exact: true })).toBeVisible();
       await expect(main.getByText(messages.connect_internet, { exact: true })).toBeVisible();
-      await expect(main.getByText(formatMessage(messages.connect_publish, { title: messages.mcp_connect_title, allow: messages.mcp_allow }), { exact: true })).toBeVisible();
-      await expect(main.getByText(formatMessage(messages.connect_write_without_connection, { write: messages.ai_write_button, more: REPLY_MORE_SYMBOL }), { exact: true })).toBeVisible();
-      await expect(main.getByRole("group").first()).toHaveAccessibleName(publicReading ? messages.connect_public_address : messages.connect_members_address);
-      const offline = main.getByRole("region", { name: messages.connect_offline_heading, exact: true });
-      await expect(offline.getByText(formatMessage(messages.connect_copy_post, { open: messages.open_in_ai, copy: messages.open_in_ai_copy_md }), { exact: true })).toBeVisible();
-      await expect(offline.locator("code")).toHaveCount(0);
-      await expect(main.locator("code")).toHaveText(urls);
+      await expect(account.getByText(formatMessage(messages.connect_publish, { title: messages.mcp_connect_title, allow: messages.mcp_allow }), { exact: true })).toBeVisible();
+      await expect(copySection.getByText(formatMessage(messages.connect_write_without_connection, { write: messages.ai_write_button, more: REPLY_MORE_SYMBOL }), { exact: true })).toBeVisible();
+      await expect(groups.first()).toHaveAccessibleName(publicReading ? messages.connect_public_address : messages.connect_members_address);
+      await expect(copySection.getByText(formatMessage(messages.connect_copy_post, { open: messages.open_in_ai, copy: messages.open_in_ai_copy_md }), { exact: true })).toBeVisible();
+      await expect(copySection.locator("code")).toHaveCount(0);
+      await expect(groups.locator("code")).toHaveText(urls);
       await expect(main.getByRole("navigation")).toHaveCount(0);
       await expect(main.locator("details")).toHaveCount(0);
       await expect(main.locator('a[href="/settings/connections"]')).toHaveCount(0);
@@ -49,7 +55,6 @@ for (const [lang, locale, messages] of [["ja", "ja-JP", ja], ["en", "en-US", en]
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await captureScreenshot(page, { path: `${publicReading ? "A" : "C"}-${lang}-${width}.png`, fullPage: true }, "connect");
       }
-      const groups = main.getByRole("group");
       for (let index = 0; index < urls.length; index++) {
         const group = groups.nth(index);
         const button = group.getByRole("button");
@@ -108,14 +113,17 @@ for (const [lang, locale, messages] of [["ja", "ja-JP", ja], ["en", "en-US", en]
       await useMember(page, `connect_page_${lang}@example.com`, "/connect");
       await waitForClientRoute(page);
       const main = page.getByRole("main");
+      const addressHeading = formatMessage(messages.connect_way_heading, { number: 2, title: messages.connect_way_address });
+      const address = main.getByRole("region", { name: addressHeading, exact: true });
+      const account = main.getByRole("region", { name: messages.connect_account_heading, exact: true });
       const publicReading = Boolean(test.info().project.metadata.publicReading);
       const origin = new URL(page.url()).origin;
       await expect(main.getByText(formatMessage(messages.connect_member_prompt, { site: new URL(page.url()).host }), { exact: true })).toBeVisible();
-      await expect(main.locator("code")).toHaveText(publicReading ? [`${origin}/mcp`, `${origin}/mcp/public`] : [`${origin}/mcp`]);
-      await expect(main.getByRole("group").first()).toHaveAccessibleName(messages.connect_public_address);
-      await expect(main.getByRole("group", { name: messages.connect_read_only_address, exact: true })).toHaveCount(publicReading ? 1 : 0);
-      await expect(main.getByText(messages.connect_connections_empty, { exact: true })).toBeVisible();
-      await expect(main.getByText(messages.connect_connections_read_only, { exact: true })).toBeVisible();
+      await expect(address.locator("code")).toHaveText(publicReading ? [`${origin}/mcp`, `${origin}/mcp/public`] : [`${origin}/mcp`]);
+      await expect(address.getByRole("group").first()).toHaveAccessibleName(messages.connect_public_address);
+      await expect(address.getByRole("group", { name: messages.connect_read_only_address, exact: true })).toHaveCount(publicReading ? 1 : 0);
+      await expect(account.getByText(messages.connect_connections_empty, { exact: true })).toBeVisible();
+      await expect(account.getByText(messages.connect_connections_read_only, { exact: true })).toBeVisible();
       await expect(main.getByText(formatMessage(messages.connect_write_without_connection, { write: messages.ai_write_button, more: REPLY_MORE_SYMBOL }), { exact: true })).toBeVisible();
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 900 });
@@ -179,8 +187,9 @@ test("a member sees only their connection count through connecting and removing"
   try {
   await useMember(page, "connect_count@example.com");
   await page.goto("/connect");
-  await expect(page.getByText(en.connect_connections_empty, { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: en.connect_connections_manage, exact: true })).toHaveAttribute("href", "/settings/connections");
+  const account = page.getByRole("region", { name: en.connect_account_heading, exact: true });
+  await expect(account.getByText(en.connect_connections_empty, { exact: true })).toBeVisible();
+  await expect(account.getByRole("link", { name: en.connect_connections_manage, exact: true })).toHaveAttribute("href", "/settings/connections");
   const redirect = loopback.redirectURI;
   const registration = await request.post("/api/auth/oauth2/register", { data: {
     client_name: "Fictional count client", application_type: "native", redirect_uris: [redirect],
@@ -195,7 +204,7 @@ test("a member sees only their connection count through connecting and removing"
   await page.getByRole("button", { name: en.mcp_allow, exact: true }).click();
   await expect(page).toHaveURL(url => url.href.startsWith(redirect) && url.searchParams.has("code"));
   await page.goto("/connect");
-  await expect(page.getByText(formatMessage(en.connect_connections_count, { count: 1 }), { exact: true })).toBeVisible();
+  await expect(account.getByText(formatMessage(en.connect_connections_count, { count: 1 }), { exact: true })).toBeVisible();
   const guest = await browser.newContext();
   try {
     const other = await guest.newPage();
@@ -205,12 +214,12 @@ test("a member sees only their connection count through connecting and removing"
     await other.goto("/connect");
     await expect(other.getByText(en.connect_connections_empty, { exact: true })).toBeVisible();
   } finally { await guest.close(); }
-  await page.getByRole("link", { name: en.connect_connections_manage, exact: true }).click();
+  await account.getByRole("link", { name: en.connect_connections_manage, exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: en.mcp_connections_title, exact: true })).toBeVisible();
   const client = page.getByRole("main").locator("section").filter({ has: page.getByRole("heading", { name: "Fictional count client", exact: true }) });
   await client.getByRole("button", { name: en.mcp_revoke, exact: true }).click();
   await expect(page.getByText(en.mcp_connections_empty, { exact: true })).toBeVisible();
   await page.goto("/connect");
-  await expect(page.getByText(en.connect_connections_empty, { exact: true })).toBeVisible();
+  await expect(account.getByText(en.connect_connections_empty, { exact: true })).toBeVisible();
   } finally { await loopback.close(); }
 });
