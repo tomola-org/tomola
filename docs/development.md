@@ -34,7 +34,7 @@ Review `pnpm outdated` and `pnpm audit --prod` when updating dependencies. Updat
 
 Type checking uses TypeScript 7's `tsc`. Tools that need the TypeScript 6 compiler API, including `@typescript-eslint/parser`, use the `typescript` compatibility package. The two npm aliases follow [TypeScript's side-by-side installation guide](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/): `@typescript/native` supplies TypeScript 7, while `typescript` points to `@typescript/typescript6`, which re-exports the TypeScript 6 API and supplies `tsc6`. Keep both until the API consumers support TypeScript 7.
 
-ESLint stays on 9 while `eslint-plugin-jsx-a11y` 6.10.2 declares peers only through ESLint 9. `eslint-plugin-react-hooks` 7.1.1 and `@typescript-eslint/parser` 8.74.0 accept ESLint 10. Recheck the accessibility plugin's published peer range and [upstream support issue](https://github.com/jsx-eslint/eslint-plugin-jsx-a11y/issues/1075) before upgrading; keep peer validation enabled.
+ESLint 10 runs the existing accessibility rules from `eslint-plugin-jsx-a11y` 6.10.2. pnpm reports a peer mismatch because the plugin declares support through ESLint 9. Keep peer validation enabled and recheck the accessibility rules and the [upstream support issue](https://github.com/jsx-eslint/eslint-plugin-jsx-a11y/issues/1075) when upgrading either package.
 
 Paraglide reads its plugins from `node_modules` through `project.inlang/settings.json`; paths are relative to the repository root. Once dependencies are installed, `pnpm typecheck` and `pnpm build` work offline. The Docker build stage disables networking for compilation. A fresh dependency installation still needs registry access or a complete local package store.
 
