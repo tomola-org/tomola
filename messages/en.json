@@ -3230,6 +3230,7 @@
   "draft_review_failed": "Could not review the draft. Try again.",
   "draft_review_reload": "Reload the page and try again.",
   "draft_translation_check": "Check a translation",
+  "draft_translation_check_selected": "Check a translation: {language}",
   "draft_translation_request": "Translate",
   "draft_translation_again": "Translate again",
   "draft_translation_retry": "Try again",
@@ -3257,5 +3258,12 @@
   "draft_terms_limit": "Over the limit.",
   "draft_terms_invalid": "Enter a term on one line, using plain text.",
   "draft_terms_length": "The term or its translation is too long.",
-  "author_translation_terms": "Terms set by the author"
+  "author_translation_terms": "Terms set by the author",
+  "draft_report_retrying": "Translating again.",
+  "draft_report_unchanged": "The translation did not change.",
+  "draft_report_carry": "When you publish, the translation moderators will receive this report, and readers will see that the translation has been reported.",
+  "draft_report_withdraw": "Withdraw the report",
+  "draft_report_withdraw_body": "Withdraw the report about the body",
+  "draft_report_withdraw_title": "Withdraw the report about the title",
+  "draft_report_show_previous": "Show the translation before the report"
 }

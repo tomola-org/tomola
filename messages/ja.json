@@ -2424,6 +2424,7 @@
   "draft_review_failed": "下書きを確認できませんでした。もう一度試してください。",
   "draft_review_reload": "ページを読み直して、もう一度試してください。",
   "draft_translation_check": "翻訳を確認",
+  "draft_translation_check_selected": "翻訳を確認：{language}",
   "draft_translation_request": "翻訳する",
   "draft_translation_again": "翻訳し直す",
   "draft_translation_retry": "もう一度試す",
@@ -2451,5 +2452,12 @@
   "draft_terms_limit": "上限を超えています。",
   "draft_terms_invalid": "記法を使わず、1行で入力してください。",
   "draft_terms_length": "原文の語か訳語が長すぎます。",
-  "author_translation_terms": "著者が指定した訳語"
+  "author_translation_terms": "著者が指定した訳語",
+  "draft_report_retrying": "訳し直しています。",
+  "draft_report_unchanged": "訳は変わりませんでした。",
+  "draft_report_carry": "公開すると、この指摘が翻訳の担当者に届き、読み手にも指摘があることが表示されます。",
+  "draft_report_withdraw": "指摘を取り消す",
+  "draft_report_withdraw_body": "本文の指摘を取り消す",
+  "draft_report_withdraw_title": "題の指摘を取り消す",
+  "draft_report_show_previous": "前の訳を見る"
 }

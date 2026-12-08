@@ -2,13 +2,15 @@ import { data, Link, redirect, type ShouldRevalidateFunctionArgs } from "react-r
 import { useEffect, useState } from "react";
 import type { Route } from "./+types/draft-preview";
 import { ArticleByline, ArticleSignature, ArticleVillageLink } from "~/components/article-byline";
-import { DraftTranslationControls, type DraftTranslationRequestFeedback } from "~/components/draft-translation-controls";
+import { DraftTranslationControls, DraftTranslationMenu, type DraftTranslationRequestFeedback } from "~/components/draft-translation-controls";
 import { DraftTranslationTerms, type TermFeedback } from "~/components/draft-translation-terms";
+import { DraftTranslationReports } from "~/components/draft-translation-reports";
+import { changeDraftTranslationReport } from "~/lib/draft-translation-reports.server";
 import { RouteError } from "~/components/route-error";
 import { SendButton, EntryForm } from "~/components/entry-form";
 import { SigningChanges, SigningLastEditor } from "~/components/signing-changes";
 import { StanceChoices } from "~/components/stance-panel";
-import { TranslatedEntry } from "~/components/translated-entry";
+import { TranslatedEntry, initialReportedTranslation } from "~/components/translated-entry";
 import { Badge } from "~/components/ui/badge";
 import { buttonVariants } from "~/components/ui/button";
 import { requireMember, requireWriter } from "~/lib/auth/session.server";
@@ -119,6 +121,26 @@ export async function action(args: Route.ActionArgs) {
       url.searchParams.set("terms", "open");
       return redirect(`/drafts/${id}/preview${url.search}#draft-translation-terms`, { status: 303, headers: headers() });
     }
+    if (intent === "report") {
+      const form = await args.request.formData();
+      const type = form.get("intent");
+      const field = String(form.get("field") ?? "");
+      if (type !== "report" && type !== "report-details" && type !== "withdraw") throw data("Not found", { status: 404, headers: headers() });
+      const result = await changeDraftTranslationReport(db, user.id, id, lang, {
+        intent: type, field, reportId: parseIdOrNull(String(form.get("reportId") ?? "")),
+        excerpt: String(form.get("excerpt") ?? ""), note: String(form.get("note") ?? ""),
+        fingerprint: { sourceHash: String(form.get("sourceHash") ?? ""), termsHash: String(form.get("termsHash") ?? "") },
+        generation: parseIdOrNull(String(form.get("generation") ?? "")),
+      });
+      if (result.error === "not_found") throw data("Not found", { status: 404, headers: headers() });
+      if (!result.error && type === "withdraw") {
+        url.searchParams.delete("translationAction");
+        return redirect(`/drafts/${id}/preview${url.search}#draft-translation-reports`, { status: 303, headers: headers() });
+      }
+      return data({ intent: "report", entryId: id, lang: lang ?? "", field, reported: !result.error, error: result.error, reportId: result.id }, {
+        status: result.error === "rate_limited" ? 429 : result.error ? 400 : 200, headers: headers(),
+      });
+    }
     if (intent !== "request") throw data("Not found", { status: 404, headers: headers() });
     const result = await requestDraftTranslation(db, user.id, id, lang);
     if (result.status === "not_found" || result.status === "invalid_language") throw data("Not found", { status: 404, headers: headers() });
@@ -147,7 +169,9 @@ export default function DraftPreview({ loaderData, actionData }: Route.Component
   const editPath = `/drafts/${id}`;
   const backState = useDraftPreviewBackState(id);
   const place = village ? postingVillageName(village, author.handle) : m.village_target_unavailable();
-  const publication = actionData && "error" in actionData ? actionData : undefined;
+  const preview = loaderData.preview;
+  const [shownTranslation, setShownTranslation] = useState(() => preview ? initialReportedTranslation(preview.display) : null);
+  const publication = actionData && "error" in actionData && !("reported" in actionData) ? actionData : undefined;
   const feedback = actionData && "translationFeedback" in actionData ? actionData.translationFeedback : undefined;
   const termFeedback = actionData && "termFeedback" in actionData ? actionData.termFeedback : undefined;
   const error = publication?.error;
@@ -190,20 +214,28 @@ export default function DraftPreview({ loaderData, actionData }: Route.Component
         <div className="reading-article-content space-y-2">
           <TranslatedEntry key={`${loaderData.preview?.lang ?? ""}:${loaderData.preview?.display.shown ?? "original"}`}
             id={id} kind="topic" {...content} headline={headline} html={html} reading={reading}
-            display={loaderData.preview?.display ?? original} standaloneVersionLinks={!!loaderData.preview}
-            toolsBefore={(asksStance || loaderData.langs.length > 0) && <>
+            display={preview?.display ?? original} standaloneVersionLinks={!!preview} onReportedChange={setShownTranslation}
+            toolsBefore={(asksStance || !!preview) && <>
               {asksStance && <Badge variant="secondary" className="bg-info text-info-foreground">{m.question_badge()}</Badge>}
-              {!!loaderData.langs.length && <DraftTranslationControls langs={loaderData.langs} preview={loaderData.preview} feedback={feedback} />}
+              {preview && <DraftTranslationControls preview={{ ...preview, canCarry: preview.canCarry && !!shownTranslation && !preview.beforeReport }} feedback={feedback} />}
+              {preview?.beforeReport && <p role="status">{m.label_older()}</p>}
               {loaderData.preview && <DraftTranslationTerms lang={loaderData.preview.lang} sourceLang={content.lang}
                 {...loaderData.preview.terms} feedback={termFeedback} />}
             </>}
-            meta={<ArticleByline {...author} details={<>
+            meta={(_info, controls, view) => <ArticleByline {...author} details={<>
               <ArticleVillageLink village={village} />
               <span>{m.draft_preview_unpublished()}</span>
-            </>} />}
+              <DraftTranslationMenu langs={loaderData.langs} selected={preview?.lang} />
+            </>} more={controls && <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 ui-meta text-muted-foreground" data-reading-language="">
+              {view.aiUse && <Link to="/ai-use" title={view.title} className="link-ui underline">{view.text}</Link>}
+              {controls}
+            </div>} />}
             footer={() => <ArticleSignature handle={author.handle} name={author.name} latin={author.latin} />}
           />
         </div>
+        {preview?.state === "current" && preview.reportTarget && <DraftTranslationReports id={id} lang={preview.lang} hasTitle={!!content.title}
+          showForm={!!shownTranslation && !preview.beforeReport} target={preview.reportTarget} canCarry={preview.canCarry}
+          reports={preview.reports} retrying={preview.retrying} hasPrevious={preview.hasPrevious} beforeReport={preview.beforeReport} />}
       </article>
       {asksStance && <section id="stance" className="space-y-2 rounded border p-3">
         <h2 className="text-lg font-semibold">{m.stance_title()}</h2>

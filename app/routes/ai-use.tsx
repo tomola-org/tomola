@@ -32,6 +32,7 @@ export default function AiUse({ loaderData: page }: Route.ComponentProps) {
           {page.rows.map(row => <li key={row.purpose} data-ai-purpose={row.purpose} className="space-y-2 py-4">
             <h3 className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 font-semibold">{row.title}<span className="text-sm font-normal text-muted-foreground">{row.status}</span></h3>
             {row.enabled && <p className="text-sm">{row.provider} · <code className="break-all">{row.model}</code></p>}
+            {row.retry && <p className="text-sm">{row.retry.label} · {row.retry.provider} · <code className="break-all">{row.retry.model}</code>{row.retry.thinking && ` · ${row.retry.thinking}`}</p>}
             {row.settings.length > 0 && <p className="text-sm">{row.settings.join(" · ")}</p>}
             <p className="text-sm">{row.sent}</p>
             {row.unrecorded && <p role="note" className="text-sm text-notice-muted">{page.unrecorded}</p>}

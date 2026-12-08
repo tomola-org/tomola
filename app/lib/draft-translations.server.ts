@@ -1,8 +1,9 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { carryDraftTranslationReports, loadDraftTranslationReports } from "./draft-translation-reports.server";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { changeAuthoredTerm } from "./authored-translation-terms.server";
 import { bodyWithinLimits } from "./body-length";
 import type { Db, Tx } from "./db/client.server";
-import { drafts, draftTranslations, jobs, translations } from "./db/schema";
+import { drafts, draftTranslations, jobs, rateLimits, translations } from "./db/schema";
 import { isUsablePrimary } from "./display";
 import { enabledTargetLangs, isEnabledLang } from "./enabled-langs.server";
 import type { Lang, SourceLang } from "./languages";
@@ -19,6 +20,7 @@ import { enqueue } from "./jobs/queue.server";
 
 export const DRAFT_TRANSLATE_JOB = "translate_draft";
 export const DRAFT_TRANSLATION_LIMITS = [{ limit: 5, windowSeconds: 3600 }, { limit: 15, windowSeconds: 86400 }] as const;
+const draftTranslationRateKey = (authorId: string, windowSeconds: number) => `member:draft-translation:${windowSeconds}:${authorId}`;
 export const DRAFT_TRANSLATION_BUDGET_ERROR = "Draft translation budget unavailable";
 export type DraftTranslationRow = typeof draftTranslations.$inferSelect;
 export type TranslationDraft = typeof drafts.$inferSelect;
@@ -68,18 +70,17 @@ function currentPair(draft: TranslationDraft, lang: Lang, rows: DraftTranslation
 
 export async function draftTranslationStatus(db: Db, draft: TranslationDraft, lang: Lang) {
   const fingerprint = draftTranslationFingerprint(draft, lang);
-  const [rows, [job]] = await Promise.all([
-    rowsFor(db, draft.id, lang),
-    db.select({ status: jobs.status, lastError: jobs.lastError, id: jobs.id }).from(jobs)
-      .where(matchingJob(draft.id, lang, fingerprint)).orderBy(desc(jobs.id)).limit(1),
-  ]);
+  const rows = await rowsFor(db, draft.id, lang);
+  const [job] = await db.select({ status: jobs.status, lastError: jobs.lastError }).from(jobs)
+    .where(matchingJob(draft.id, lang, fingerprint)).orderBy(desc(jobs.id)).limit(1);
+  const reports = await loadDraftTranslationReports(db, draft.id, lang, fingerprint);
   const current = currentPair(draft, lang, rows);
   const older = !current ? usablePair(rows, rows.some(row => row.field === "title")) : null;
   const pending = job?.status === "queued" || job?.status === "running";
   const failure = job?.status === "failed";
   const budget = failure && job.lastError?.includes(DRAFT_TRANSLATION_BUDGET_ERROR);
   const state = pending ? "pending" : current ? "current" : budget ? "budget" : failure ? "failed" : older ? "older" : "missing";
-  return { state, current, older, canCarry: !!current && !pending && current.body.responseTo === responseTarget(draft) && (!current.title || current.title.responseTo === responseTarget(draft)) } as const;
+  return { state, current, older, reports, canCarry: !!current && !pending && !reports.some(report => report.state === "pending") && current.body.responseTo === responseTarget(draft) && (!current.title || current.title.responseTo === responseTarget(draft)) } as const;
 }
 
 export async function estimateDraftTranslation(db: Db, draft: TranslationDraft, lang: Lang, opts: LlmOptions) {
@@ -99,6 +100,15 @@ export async function estimateDraftTranslation(db: Db, draft: TranslationDraft, 
 
 class DraftTranslationRateLimit extends Error {
   constructor(readonly resetAt: Date) { super("Draft translation rate limit"); }
+}
+
+export async function draftTranslationResetAt(db: Db, authorId: string, now = new Date()) {
+  const rules = new Map(DRAFT_TRANSLATION_LIMITS.map(rule => [draftTranslationRateKey(authorId, rule.windowSeconds), rule.limit]));
+  const rows = await db.select({ key: rateLimits.key, count: rateLimits.count, expiresAt: rateLimits.expiresAt }).from(rateLimits)
+    .where(and(inArray(rateLimits.key, [...rules.keys()]), gt(rateLimits.expiresAt, now)))
+    .orderBy(desc(rateLimits.expiresAt));
+  const exhausted = rows.find(row => row.count >= rules.get(row.key)!);
+  return exhausted?.expiresAt.toISOString();
 }
 
 export async function requestDraftTranslation(db: Db, authorId: string, id: number, target: unknown, opts: LlmOptions = {}) {
@@ -125,7 +135,7 @@ export async function requestDraftTranslation(db: Db, authorId: string, id: numb
       }
       const rates = [];
       for (const cap of DRAFT_TRANSLATION_LIMITS) {
-        rates.push(await hitRateLimit(tx, { key: `member:draft-translation:${cap.windowSeconds}:${authorId}`, ...cap, now }));
+        rates.push(await hitRateLimit(tx, { key: draftTranslationRateKey(authorId, cap.windowSeconds), ...cap, now }));
       }
       const resetAt = rates.filter(rate => !rate.allowed).reduce((latest, rate) => Math.max(latest, rate.resetAt.getTime()), 0);
       if (resetAt) throw new DraftTranslationRateLimit(new Date(resetAt));
@@ -178,11 +188,14 @@ export async function carryDraftTranslations(tx: Tx, draft: TranslationDraft, en
     const status = await draftTranslationStatus(tx, draft, lang);
     if (!status.canCarry || !status.current || status.current.body.responseTo !== (parseResponsePost(entry.body)?.topicId ?? null)) continue;
     const { body, title } = status.current;
-    await tx.insert(translations).values((title ? [body, title] : [body]).map(row => ({
+    const rows = title ? [body, title] : [body];
+    await tx.insert(translations).values(rows.map(row => ({
       entryId: entry.id, field: row.field, lang, kind: "primary", text: row.text, sourceHash: row.sourceHash,
       mentionRevision: 0, engine: row.engine, model: row.model, promptVersion: row.promptVersion,
-      glossaryVersion: row.glossaryVersion, flags: row.flags, fallback: row.fallback, createdAt: row.updatedAt, updatedAt: row.updatedAt,
+      glossaryVersion: row.glossaryVersion, flags: row.flags, fallback: row.fallback,
+      createdAt: new Date(status.reports.find(report => report.field === row.field)?.previous?.updatedAt ?? row.updatedAt), updatedAt: row.updatedAt,
     })));
+    await carryDraftTranslationReports(tx, draft, entry.id, rows, status.reports);
     carried.push(lang);
   }
   return carried;

@@ -42,6 +42,11 @@ describe("public AI use", () => {
     });
   });
 
+  it("lists the report retry model on the same draft translation row", () => {
+    const preview = row(aiUsePage("en", { ...fake, DRAFT_TRANSLATION_PREVIEW: "1", TRANSLATION_RETRY_MODEL: "fake-retry" }), "draft-translation-preview");
+    expect(preview).toMatchObject({ model: "fake-1", retry: { model: "fake-retry" } });
+  });
+
   it("uses actual configured models and settings without making a provider call", () => {
     const fetch = vi.fn(() => { throw new Error("A public information page must not call providers"); });
     vi.stubGlobal("fetch", fetch);

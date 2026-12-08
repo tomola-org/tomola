@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { useLocation, useRevalidator } from "react-router";
+import { TranslationWorkingNotice } from "./translation-working-notice";
 import { PendingText } from "~/components/pending-text";
 import { BODY_TRANSLATION_POLL_MIN_MS, BODY_TRANSLATION_WAIT_MS, bodyTranslationPollDelay } from "~/lib/body-translation-poll";
 import { languageLabel } from "~/lib/language-label";
@@ -209,10 +210,7 @@ export default function BodyTranslationWait({ entryId, original }: { entryId: nu
     <div role="status" className={shownState === "idle" ? "sr-only" : "rounded border border-notice-border bg-notice-soft px-3 py-2 ui-help text-notice-foreground"}>
       {message}
       {shownState === "working" && <>
-        <p data-article-translation-waiting="" className="font-semibold">
-          <span aria-hidden="true" className="me-2 inline-block size-2 rounded-full bg-current motion-safe:animate-pulse" />
-          {m.translation_article_working({ target: languageLabel(original.target) })}
-        </p>
+        <TranslationWorkingNotice target={original.target} />
         <p>{m.translation_article_original({ source: languageLabel(original.source, original.sourceCode) })}</p>
         {original.long && <p>{m.translation_article_long()}</p>}
       </>}

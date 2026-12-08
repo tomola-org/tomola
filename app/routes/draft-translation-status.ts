@@ -15,6 +15,6 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const [draft] = id === null ? [] : await db.select().from(drafts).where(topicDraftForTranslation(id, user.id));
   const lang = draft && draftTranslationTarget(draft, new URL(request.url).searchParams.get("translation"));
   if (!draft || !lang) throw data("Not found", { status: 404, headers });
-  const { state } = await draftTranslationStatus(db, draft, lang);
-  return data({ state }, { headers });
+  const { state, reports } = await draftTranslationStatus(db, draft, lang);
+  return data({ state: reports.some(report => report.state === "pending") ? "pending" : state }, { headers });
 }

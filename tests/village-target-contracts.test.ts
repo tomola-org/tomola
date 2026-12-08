@@ -15,6 +15,7 @@ import { action as signingAction } from "~/routes/signing";
 import { llmsTxt, helpAiMd, aiTxt } from "~/lib/api/guides.server";
 import { openApiDocument } from "~/lib/api/openapi.server";
 import { MEMBER_FIXTURES, VILLAGE_MEMBER_FIXTURES } from "../e2e/member-fixtures";
+import { draftTranslationPrivateMarkers, seedDraftTranslationPrivacy } from "./helpers/draft-translation-privacy";
 
 let shared: Awaited<ReturnType<typeof setup>>;
 beforeAll(async () => { shared = await setup(); });
@@ -107,14 +108,18 @@ it("serves draft Markdown to its owner only and leaves the old route untouched w
   await h.signIn("vt_reader");
   const saved = await createDraft(h.db, h.ids.vt_owner, { kind: "topic", body: "Owned text.", lang: "en", village: "en" });
   if (!saved.ok) throw new Error(saved.error);
+  await seedDraftTranslationPrivacy(h.db, saved.id, "Owned");
   const next = vi.fn(async () => new Response("original"));
   const read = (as?: string, headers?: Record<string, string>, method = "GET") => draftMdMiddleware({ request: new Request(h.request(`/drafts/${saved.id}.md`, { as, headers }), { method }), params: { id: `${saved.id}.md` } }, next);
   const response = await read("vt_owner");
+  expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   expect(response.headers.get("x-ratelimit-limit")).toBe("600");
   expect(Number(response.headers.get("x-ratelimit-remaining"))).toBeGreaterThanOrEqual(0);
   expect(Number(response.headers.get("x-ratelimit-reset"))).toBeGreaterThan(0);
-  expect(parseBlocks(await response.text())[0]).toMatchObject({ fm: { village: "en" }, body: "Owned text." });
+  const markdown = await response.text();
+  expect(parseBlocks(markdown)[0]).toMatchObject({ fm: { village: "en" }, body: "Owned text." });
+  for (const marker of draftTranslationPrivateMarkers) expect(markdown).not.toContain(marker);
   for (const [header, value] of Object.entries({ "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex", "x-content-type-options": "nosniff", vary: "Authorization, Cookie" })) expect(response.headers.get(header)).toBe(value);
   expect(await (await read("vt_owner", undefined, "HEAD")).text()).toBe("");
   expect((await h.outcome(() => read("vt_reader"))).status).toBe(404);

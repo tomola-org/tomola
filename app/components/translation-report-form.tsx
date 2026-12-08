@@ -1,5 +1,5 @@
 import { pathWithoutNoticeParams } from "~/lib/notice-params";
-import { Fragment, useId, useState } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "~/components/ui/select";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Textarea } from "~/components/ui/textarea";
@@ -18,7 +18,7 @@ type Part = "body" | "title";
 // report (when two parts are reported, a choice says which one). Both forms also work as native POSTs.
 // The forms take no space of their own (`contents`): their buttons, panel and message are items of the row of actions that holds them. The words drawn are the names read out.
 // `inline` is accepted for callers that name it; there is one look now.
-export function TranslationReportForm({ entryId, lang, kind, hasTitle = true, reports = [] }: { entryId: number; lang: string; kind: "topic" | "reply"; hasTitle?: boolean; inline?: boolean; reports?: Report[] }) {
+export function TranslationReportForm({ entryId, lang, kind, hasTitle = true, reports = [], actionUrl, contextFields }: { entryId: number; lang: string; kind: "topic" | "reply"; hasTitle?: boolean; inline?: boolean; reports?: Report[]; actionUrl?: string; contextFields?: ReactNode }) {
   const reasonId = useId();
   const partNoteId = useId();
   const location = useLocation();
@@ -39,7 +39,7 @@ export function TranslationReportForm({ entryId, lang, kind, hasTitle = true, re
   const busy = reporting.state !== "idle" || amending.state !== "idle";
   const sending = reporting.formData?.get("field");
   const anchor = `#${kind === "topic" ? "p" : "c"}-${entryId}`;
-  const action = pathWithoutNoticeParams(location.pathname, location.search, anchor);
+  const action = actionUrl ?? pathWithoutNoticeParams(location.pathname, location.search, anchor);
   const guard = (event: { preventDefault(): void }) => { if (busy) event.preventDefault(); };
   const result = last === "details" ? mine(amending.data) : mine(reporting.data);
   const shownResult = result && (result.reported || result.error) ? result : undefined;
@@ -57,6 +57,7 @@ export function TranslationReportForm({ entryId, lang, kind, hasTitle = true, re
       const submitted = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
       if (submitted === "body" || submitted === "title") setEditing(submitted);
     }}>
+      {contextFields}
       <input type="hidden" name="intent" value="report" />
       <input type="hidden" name="entryId" value={entryId} />
       <input type="hidden" name="lang" value={lang} />
@@ -73,6 +74,7 @@ export function TranslationReportForm({ entryId, lang, kind, hasTitle = true, re
     </reporting.Form>
     {part && <ActionPanel label={m.report_optional_summary()} open={!!mine(reporting.data)?.reported && reportedParts.length > 0} className="min-w-0 ui-meta open:basis-full" summaryClassName="touch-action h-auto px-1 ui-meta">
       <amending.Form method="post" action={action} className="space-y-2 rounded border p-3" onSubmit={event => { setLast("details"); guard(event); }}>
+        {contextFields}
         <input type="hidden" name="intent" value="report-details" />
         <input type="hidden" name="entryId" value={entryId} />
         <input type="hidden" name="lang" value={lang} />

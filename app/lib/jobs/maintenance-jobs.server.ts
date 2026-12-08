@@ -1,3 +1,4 @@
+import { draftTranslationRetryUses } from "~/lib/db/schema";
 import { reconcileMissingTranslations } from "./translation-backfill.server";
 import { pruneChatTranslationReports } from "~/lib/chat-translation-reports.server";
 import { pruneChatReportSnapshots } from "~/lib/village-chat-reports.server";
@@ -66,6 +67,8 @@ export function runMaintenanceCleanup(db: Db, now = new Date(), options: Retenti
     const entries = await pruneDeletedEntries(db, now, results);
     console.log(`[retention] entry cleanup: ${JSON.stringify(entries)}`);
     const removed = await deleteFinishedJobs(db, now, results);
+    await drainRetentionRows(db, "draft_translation_retry_uses", draftTranslationRetryUses,
+      lt(draftTranslationRetryUses.createdAt, daysBefore(now, 1)), results);
     await pruneVillageReportSnapshots(db, now, results);
     await pruneChatReportSnapshots(db, now, results);
     await pruneIdentitySnapshots(db, now, results);

@@ -3286,6 +3286,7 @@
   "draft_review_failed": "Impossible de vérifier le brouillon. Réessayez.",
   "draft_review_reload": "Rechargez la page et réessayez.",
   "draft_translation_check": "Vérifier une traduction",
+  "draft_translation_check_selected": "Vérifier une traduction : {language}",
   "draft_translation_request": "Traduire",
   "draft_translation_again": "Retraduire",
   "draft_translation_retry": "Réessayer",
@@ -3313,5 +3314,12 @@
   "draft_terms_limit": "La limite est dépassée.",
   "draft_terms_invalid": "Saisissez le terme sur une seule ligne, en texte brut.",
   "draft_terms_length": "Le terme ou sa traduction est trop long.",
-  "author_translation_terms": "Termes choisis par l’auteur"
+  "author_translation_terms": "Termes choisis par l’auteur",
+  "draft_report_retrying": "Nouvelle traduction en cours.",
+  "draft_report_unchanged": "La traduction n’a pas changé.",
+  "draft_report_carry": "À la publication, les responsables des traductions recevront ce signalement et les lecteurs verront que la traduction a été signalée.",
+  "draft_report_withdraw": "Retirer le signalement",
+  "draft_report_withdraw_body": "Retirer le signalement concernant le texte",
+  "draft_report_withdraw_title": "Retirer le signalement concernant le titre",
+  "draft_report_show_previous": "Voir la traduction avant le signalement"
 }

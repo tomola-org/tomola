@@ -24,7 +24,7 @@ export function aiUsePage(locale: Lang, env: LlmEnv = process.env, settings: AiU
   }
   const titleFor = (purpose: AiUsePurpose) => m[AI_USE_DEFINITIONS[purpose].label]({}, options);
   const providers = { gemini: "Google", claude: "Anthropic", fake: m.ai_use_local({}, options) };
-  const rows = readAiUseConfigurations(env).map(({ purpose, definition, config }) => {
+  const rows = readAiUseConfigurations(env).map(({ purpose, definition, config, retry }) => {
     const recorded = latest.get(purpose);
     const details: string[] = [];
     if (config?.thinking) details.push(m.ai_use_thinking({ setting: config.thinking }, options));
@@ -38,6 +38,8 @@ export function aiUsePage(locale: Lang, env: LlmEnv = process.env, settings: AiU
       status: config ? m.ai_use_enabled({}, options) : disabled,
       provider: config ? providers[config.id] : null,
       model: config ? publicModel(config.model) : null,
+      ...(retry && { retry: { label: m.ai_use_retry({}, options), provider: providers[retry.id], model: publicModel(retry.model),
+        thinking: retry.thinking ? m.ai_use_thinking({ setting: retry.thinking }, options) : null } }),
       settings: details,
       sent: m.ai_use_sent({ data: m[definition.sent]({}, options) }, options),
       unrecorded: recorded ? recorded.toModel !== (config?.model ?? null) : config !== null,
@@ -101,6 +103,7 @@ export function aiUseMarkdown(page: Page): string {
     ...page.rows.flatMap(row => [
       `### ${markdownText(row.title)} — ${markdownText(row.status)}`,
       [row.provider, row.model, ...row.settings].filter((value): value is string => value !== null).map(markdownText).join(" · "),
+      ...(row.retry ? [[row.retry.label, row.retry.provider, row.retry.model, row.retry.thinking].filter(Boolean).map(value => markdownText(value!)).join(" · ")] : []),
       markdownText(row.sent),
       ...(row.unrecorded ? [markdownText(page.unrecorded)] : []),
     ]),

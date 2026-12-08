@@ -1,18 +1,23 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "~/lib/db/client.server";
-import { drafts, draftTranslations, entries, jobs, llmUsage, rateLimits, translations, user } from "~/lib/db/schema";
+import { drafts, draftTranslationRetryUses, draftTranslations, entries, jobs, llmUsage, profiles, rateLimits, translationReports, translationRevisions, translations, user } from "~/lib/db/schema";
 import { createDraft, deleteDraft, publishDraft, updateDraft } from "~/lib/drafts.server";
-import { draftTranslationStatus, requestDraftTranslation, updateDraftTranslationTerm } from "~/lib/draft-translations.server";
-import { editEntry } from "~/lib/entries.server";
+import { changeDraftTranslationReport } from "~/lib/draft-translation-reports.server";
+import { createTranslationReport, withinRetryCaps } from "~/lib/translation-reports.server";
+import { draftTranslationResetAt, draftTranslationStatus, requestDraftTranslation, updateDraftTranslationTerm } from "~/lib/draft-translations.server";
+import { createTopic, editEntry } from "~/lib/entries.server";
 import { postTranslationTermsFor } from "~/lib/translation-terms.server";
 import { createTranslationHandlers } from "~/lib/jobs/translation-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
 import { createFakeEngine } from "~/lib/llm/engines/fake.server";
-import { FLAG_PROVISIONAL_TITLE } from "~/lib/llm/flags";
+import { FLAG_PROVISIONAL_TITLE, FLAG_RETRIED_AFTER_REPORT } from "~/lib/llm/flags";
 import type { LlmEnv, TranslationEngine, TranslationRequest } from "~/lib/llm/types";
+import { hitMemberLimit, MEMBER_RATE_LIMITS } from "~/lib/rate-limit.server";
 import { addMember, createTestDb } from "./helpers/db";
 import { quietLogger as logger } from "./helpers/logger";
+import { setupRouteHarness } from "./helpers/route-harness";
+import { EXCLUDED_RESIDENCE_COUNTRIES } from "./helpers/operator";
 
 const env = { DRAFT_TRANSLATION_PREVIEW: "1", TRANSLATION_PRIMARY: "fake", ENABLED_LANGS: "ja,en,fr,ko" };
 const now = new Date("2031-01-01T00:05:00Z");
@@ -138,6 +143,7 @@ describe("draft translations", () => {
 
   it("limits actual job inserts to five per hour and fifteen per day", async () => {
     const { db, id } = await setup();
+    expect(await draftTranslationResetAt(db, "author", now)).toBeUndefined();
     for (let hour = 0; hour < 4; hour++) {
       const at = new Date(now.getTime() + hour * 3600_000);
       for (let n = 0; n < 6; n++) {
@@ -146,7 +152,9 @@ describe("draft translations", () => {
         if (n < 5 && hour < 3) expect(result.status).toBe("queued");
         else expect(result).toMatchObject({ status: "limited", resetAt: hour >= 2 ? "2031-01-02T00:00:00.000Z" : `2031-01-01T0${hour + 1}:00:00.000Z` });
       }
+      expect(await draftTranslationResetAt(db, "author", at)).toEqual(hour >= 2 ? "2031-01-02T00:00:00.000Z" : `2031-01-01T0${hour + 1}:00:00.000Z`);
     }
+    expect(await draftTranslationResetAt(db, "author", new Date("2031-01-02T00:00:00Z"))).toBeUndefined();
     expect(await work(db)).toHaveLength(15);
   });
 
@@ -163,6 +171,22 @@ describe("draft translations", () => {
     expect(await work(db)).toHaveLength(1);
   });
 
+  it("refuses a reply draft and a topic estimate that would cross the normal budget boundary", async () => {
+    const { db, id } = await setup();
+    const post = await createTopic(db, "author", source);
+    if (!post.ok) throw new Error(post.error);
+    const reply = await createDraft(db, "author", { kind: "reply", threadId: post.id, lang: "en", body: "A reply draft." });
+    if (!reply.ok) throw new Error(reply.error);
+    expect(await request(db, reply.id)).toEqual({ status: "not_found" });
+    const primary = { ...createFakeEngine(), id: "gemini" as const, model: "gemini-3.6-flash" };
+    await db.insert(llmUsage).values({ engine: "fake", model: "fake-1", purpose: "translate", costUsdMicro: 799_999, createdAt: now });
+    expect(await requestDraftTranslation(db, "author", id, "fr", {
+      env: { ...env, LLM_MONTHLY_BUDGET_USD: "1" }, engines: { primary, secondary: null, judge: null }, now,
+    })).toEqual({ status: "budget" });
+    expect(await work(db)).toHaveLength(0);
+    expect(await db.select().from(rateLimits)).toHaveLength(0);
+  });
+
   it("leaves queued work inert while the feature or target language is off", async () => {
     const { db, id } = await setup();
     await request(db, id);
@@ -177,6 +201,48 @@ describe("draft translations", () => {
   });
 });
 
+describe("draft preview translation POSTs", () => {
+  it("uses the same writer denials as publication and published reports", async () => {
+    const h = await setupRouteHarness();
+    vi.stubEnv("DRAFT_TRANSLATION_PREVIEW", "1");
+    try {
+      const author = await h.signIn("author", { homeArea: "en" });
+      const post = await createTopic(h.db, author, source);
+      const draft = await createDraft(h.db, author, source);
+      if (!post.ok || !draft.ok) throw new Error("Fixture creation failed");
+      const preview = `/drafts/${draft.id}/preview`;
+      const draftRoute = await import("~/routes/draft-preview");
+      const topicRoute = await import("~/routes/topic");
+      const submit = (action: typeof draftRoute.action | typeof topicRoute.action, path: string, id: number, form: Record<string, string>, headers?: Record<string, string>) =>
+        h.outcome(() => action(h.args(h.request(path, { as: "author", form, headers }), { id: String(id) })));
+
+      expect(await submit(draftRoute.action, `${preview}?translation=fr&translationAction=request`, draft.id, {},
+        { origin: "https://outside.example.test" })).toMatchObject({ status: 403 });
+
+      for (const [restriction, location] of [
+        [{ suspendedUntil: new Date("2099-01-01") }, "/suspended"],
+        [{ suspendedUntil: null, residenceCountry: EXCLUDED_RESIDENCE_COUNTRIES[0] }, "/onboarding"],
+      ] as const) {
+        await h.db.update(profiles).set(restriction).where(eq(profiles.userId, author));
+        const denied = { status: 302, location };
+        expect(await submit(draftRoute.action, preview, draft.id, { intent: "publish" })).toMatchObject(denied);
+        expect(await submit(topicRoute.action, `/t/${post.id}`, post.id, { intent: "report", lang: "fr", field: "body" })).toMatchObject(denied);
+        for (const [action, form] of [
+          ["request", {}],
+          ["set-term", { source: "fern", term: "fougère" }],
+          ["remove-term", { source: "fern" }],
+          ["report", { intent: "report", field: "body" }],
+          ["report", { intent: "withdraw", field: "body", reportId: "1" }],
+        ] as const) {
+          expect(await submit(draftRoute.action, `${preview}?translation=fr&translationAction=${action}`, draft.id, form)).toMatchObject(denied);
+        }
+      }
+      expect(await work(h.db)).toHaveLength(0);
+    } finally {
+      h.restore();
+    }
+  });
+});
 
 describe("author terms on drafts", () => {
   const set = (db: Db, id: number, source: string, translation: string | null, target = "fr") =>
@@ -214,7 +280,7 @@ describe("author terms on drafts", () => {
     expect((await status(db, id)).state).toBe("older");
     expect((await status(db, id, "ja")).state).toBe("current");
     expect(await work(db)).toHaveLength(2);
-    expect(await set(db, id, "fern", "fougère")).toEqual({ status: "saved" });
+    expect(await set(db, id, "\tfern ", " fougère\t")).toEqual({ status: "saved" });
     expect((await status(db, id)).state).toBe("current");
     expect(await saved(db, id)).toMatchObject({ version: 5, translationTerms: [
       { lang: "fr", source: "fern", translation: "fougère" }, { lang: "ja", source: "fern", translation: "シダ" },
@@ -270,5 +336,164 @@ describe("author terms on drafts", () => {
     }
     const queued = await work(db);
     expect(await status(db, id)).toMatchObject({ state: "older", older: { body: { generation: Math.max(...queued.map(row => row.id)) } } });
+  });
+});
+
+
+describe("reports on a draft translation", () => {
+  const retryEnv = { ...env, TRANSLATION_RETRY_MODEL: "fake-retry" };
+  const retry = createFakeEngine({ model: "fake-retry" });
+  const opts = { env: retryEnv, now };
+  const first = { intent: "report", field: "body", excerpt: "a mistaken term", note: "a private explanation", reportId: null } as const;
+
+  function runRetry(db: Db, translate = retry.translate, override = retryEnv) {
+    const { retranslate_draft_report } = createTranslationHandlers({ llm: {
+      engines: { primary: createFakeEngine(), retry: { ...retry, translate }, secondary: null, judge: null }, env: override,
+    } });
+    return runDueJobs(db, { retranslate_draft_report }, { now, limit: 10, logger });
+  }
+
+  async function ready() {
+    const { db, id } = await setup();
+    await request(db, id);
+    await run(db);
+    return { db, id };
+  }
+
+  it("retries only the reported field, preserves its earlier text and spends a single published retry slot", async () => {
+    const { db, id } = await ready();
+    const initial = (await status(db, id)).current!;
+    const result = await changeDraftTranslationReport(db, "author", id, "fr", first, opts);
+    expect(result.id).toBeTruthy();
+    expect((await status(db, id)).canCarry).toBe(false);
+    const captured: TranslationRequest[] = [];
+    await runRetry(db, req => { captured.push(req); return retry.translate(req); });
+    expect(captured.map(req => req.field)).toEqual(["body"]);
+    expect(JSON.stringify(captured)).not.toContain(first.note);
+    expect(JSON.stringify(captured)).not.toContain(first.excerpt);
+    const revised = await status(db, id);
+    expect(revised.canCarry).toBe(true);
+    expect(revised.reports[0]).toMatchObject({ state: "resolved", previous: { text: initial.body.text } });
+    expect(revised.current!.title!.text).toBe(initial.title!.text);
+    expect(revised.current!.body.flags).toContain(FLAG_RETRIED_AFTER_REPORT);
+    expect(await db.select().from(llmUsage).where(eq(llmUsage.purpose, "retry"))).toHaveLength(1);
+    const published = await publishDraft(db, "author", id, { now });
+    if (!published.ok) throw new Error(published.error);
+    expect(await db.select().from(translationRevisions)).toMatchObject([{ entryId: published.id, text: initial.body.text, reason: "report_retry" }]);
+    expect(await db.select().from(translationReports)).toMatchObject([{ entryId: published.id, retrySlot: true, status: "resolved", outcome: "machine_retranslated" }]);
+    expect(await db.select().from(draftTranslationRetryUses)).toHaveLength(0);
+    expect(await db.transaction(tx => withinRetryCaps(tx, "author", now, { perMember: 2, total: 2 }))).toBe(true);
+    expect(await db.transaction(tx => withinRetryCaps(tx, "author", now, { perMember: 1, total: 1 }))).toBe(false);
+    expect(await createTranslationReport(db, "other", { entryId: published.id, lang: "fr", field: "body" }, { now, llm: opts })).toMatchObject({ route: "moderator" });
+    expect(await db.select().from(jobs).where(eq(jobs.kind, "retranslate_after_report"))).toHaveLength(0);
+  });
+
+  it("keeps an unresolved report on a second report, without starting another retry", async () => {
+    const { db, id } = await ready();
+    await changeDraftTranslationReport(db, "author", id, "fr", first, opts);
+    await runRetry(db);
+    await changeDraftTranslationReport(db, "author", id, "fr", { ...first, note: "A second report" }, opts);
+    const spy = vi.fn(retry.translate);
+    await runRetry(db, spy);
+    expect(spy).not.toHaveBeenCalled();
+    expect((await status(db, id)).reports[0]).toMatchObject({ state: "open", failed: false });
+    expect((await publishDraft(db, "author", id, { now })).ok).toBe(true);
+    const open = await db.select().from(translationReports).where(eq(translationReports.status, "open"));
+    expect(open).toMatchObject([{ reporterId: "author", note: "A second report", retrySlot: false, route: "moderator" }]);
+    expect(await db.select().from(translationReports).where(eq(translationReports.status, "resolved"))).toMatchObject([{ note: first.note, excerpt: first.excerpt }]);
+    expect(await db.select().from(translationRevisions)).toHaveLength(1);
+  });
+
+  it("keeps the spent slot without a correction when the same terms are translated again", async () => {
+    const { db, id } = await setup();
+    for (const [index, translation] of ["fougère", "ptéridophyte", "fougère"].entries()) {
+      expect(await updateDraftTranslationTerm(db, "author", id, "fr", { source: "fern", translation }, opts)).toEqual({ status: "saved" });
+      expect(await request(db, id)).toEqual({ status: "queued" });
+      expect(await run(db)).toMatchObject({ done: 1 });
+      if (index === 0) {
+        await changeDraftTranslationReport(db, "author", id, "fr", first, opts);
+        await runRetry(db);
+        expect((await status(db, id)).current!.body.flags).toContain(FLAG_RETRIED_AFTER_REPORT);
+      }
+    }
+    const current = (await status(db, id)).current!.body;
+    expect(current.flags).not.toContain(FLAG_RETRIED_AFTER_REPORT);
+    const published = await publishDraft(db, "author", id, { now });
+    if (!published.ok) throw new Error(published.error);
+    expect(await db.select().from(translations).where(eq(translations.entryId, published.id)))
+      .toContainEqual(expect.objectContaining({ field: "body", lang: "fr", text: current.text, flags: current.flags }));
+    expect(await db.select().from(translationReports)).toMatchObject([
+      { entryId: published.id, status: "resolved", retrySlot: true, outcome: null, correctedAt: null, note: "", excerpt: "" },
+    ]);
+    expect(await db.select().from(translationRevisions)).toHaveLength(0);
+  });
+
+  it("does not return a used slot when an unchanged report is withdrawn", async () => {
+    const { db, id } = await ready();
+    await changeDraftTranslationReport(db, "author", id, "fr", first, opts);
+    await runRetry(db, createFakeEngine().translate);
+    const { reports } = await status(db, id);
+    expect(reports[0]).toMatchObject({ state: "open", failed: true });
+    await hitMemberLimit(db, "translation-report", "author", now);
+    const rateKey = eq(rateLimits.key, "member:translation-report:author");
+    await db.update(rateLimits).set({ count: MEMBER_RATE_LIMITS["translation-report"].limit }).where(rateKey);
+    expect(await changeDraftTranslationReport(db, "author", id, "fr", { ...first, intent: "withdraw", reportId: reports[0].id }, opts)).toMatchObject({ id: reports[0].id });
+    expect(await db.select({ count: rateLimits.count }).from(rateLimits).where(rateKey)).toEqual([{ count: MEMBER_RATE_LIMITS["translation-report"].limit }]);
+    const published = await publishDraft(db, "author", id, { now });
+    if (!published.ok) throw new Error(published.error);
+    expect(await db.select().from(translationReports)).toMatchObject([{ status: "resolved", retrySlot: true, note: "", excerpt: "" }]);
+    expect(await db.select().from(translationRevisions)).toHaveLength(0);
+    expect(await createTranslationReport(db, "other", { entryId: published.id, lang: "fr" }, { now, llm: opts })).toMatchObject({ route: "moderator" });
+  });
+
+  it.each([{ TRANSLATION_RETRY_MODEL: "" }, { TRANSLATION_RETRY_DAILY_MAX: "0" }, { LLM_MONTHLY_BUDGET_USD: "0" }])("retains the report without model work when retries are unavailable (%j)", async config => {
+    const { db, id } = await ready();
+    await changeDraftTranslationReport(db, "author", id, "fr", { ...first, field: "title" }, { now, env: { ...retryEnv, ...config } });
+    const spy = vi.fn(retry.translate);
+    await runRetry(db, spy);
+    expect(spy).not.toHaveBeenCalled();
+    expect((await status(db, id)).reports[0]).toMatchObject({ state: "open", retryUsedAt: null, failed: false });
+    expect((await publishDraft(db, "author", id, { now })).ok).toBe(true);
+    expect(await db.select().from(translationReports)).toMatchObject([{ field: "title", status: "open", route: "moderator", note: first.note }]);
+  });
+
+  it("counts publication and draft retries together, including a deleted draft", async () => {
+    const { db, id } = await ready();
+    const second = await draft(db);
+    await request(db, second);
+    await run(db);
+    await changeDraftTranslationReport(db, "author", id, "fr", first, opts);
+    await deleteDraft(db, "author", id);
+    expect(await db.select().from(draftTranslationRetryUses)).toHaveLength(1);
+    await changeDraftTranslationReport(db, "author", second, "fr", first, { now, env: { ...retryEnv, TRANSLATION_RETRY_MEMBER_DAILY_MAX: "1" } });
+    expect((await status(db, second)).reports[0]).toMatchObject({ state: "open", retryUsedAt: null });
+    expect(await db.transaction(tx => withinRetryCaps(tx, "author", new Date(now.getTime() + 86401_000), { perMember: 1, total: 1 }))).toBe(true);
+  });
+
+  it("discards a result when the draft changes during retranslation, and does not publish the old report", async () => {
+    const { db, id } = await ready();
+    await changeDraftTranslationReport(db, "author", id, "fr", first, opts);
+    await runRetry(db, async req => {
+      await updateDraft(db, "author", id, { ...source, body: "A new fern." });
+      return retry.translate(req);
+    });
+    const current = await status(db, id);
+    expect(current).toMatchObject({ state: "older", reports: [] });
+    expect(current.older?.body.flags).not.toContain(FLAG_RETRIED_AFTER_REPORT);
+    expect((await publishDraft(db, "author", id, { now })).ok).toBe(true);
+    expect(await db.select().from(translationReports)).toHaveLength(0);
+    expect(await db.select().from(draftTranslationRetryUses)).toHaveLength(1);
+  });
+
+  it("publishes the original when a retry is still running", async () => {
+    const { db, id } = await ready();
+    await changeDraftTranslationReport(db, "author", id, "fr", first, opts);
+    await runRetry(db, async req => {
+      expect((await publishDraft(db, "author", id, { now })).ok).toBe(true);
+      return retry.translate(req);
+    });
+    expect(await db.select().from(translations)).toHaveLength(0);
+    expect(await db.select().from(translationReports)).toHaveLength(0);
+    expect(await db.select().from(draftTranslations)).toHaveLength(0);
   });
 });

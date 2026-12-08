@@ -46,6 +46,7 @@ export const jobDefinitions = {
   translate_draft: { schema: z.strictObject({ draftId: id, lang, sourceHash: hash, termsHash: hash, primaryRefused: z.boolean().optional() }), priority: 2 },
   translate_entry: { schema: postTranslationAttempt, priority: 2 },
   measure_divergence: { schema: postTranslation, priority: DEFAULT_JOB_PRIORITY },
+  retranslate_draft_report: { schema: z.strictObject({ draftId: id, reportId: id }), priority: 2 },
   retranslate_after_report: { schema: z.object({ reportId: id, entryId: id }), priority: DEFAULT_JOB_PRIORITY },
   translate_village: { schema: z.strictObject({ villageId: compactId, lang, sourceHash: hash }), priority: 2 },
   translate_invitation_note: { schema: z.strictObject({ invitationId: z.string().uuid(), lang }), priority: 2 },

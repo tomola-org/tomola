@@ -3174,6 +3174,7 @@
   "draft_review_failed": "Không thể kiểm tra bản nháp. Hãy thử lại.",
   "draft_review_reload": "Hãy tải lại trang rồi thử lại.",
   "draft_translation_check": "Xem bản dịch",
+  "draft_translation_check_selected": "Kiểm tra bản dịch: {language}",
   "draft_translation_request": "Dịch",
   "draft_translation_again": "Dịch lại",
   "draft_translation_retry": "Thử lại",
@@ -3201,5 +3202,12 @@
   "draft_terms_limit": "Vượt quá giới hạn.",
   "draft_terms_invalid": "Hãy nhập từ trên một dòng bằng văn bản thuần túy.",
   "draft_terms_length": "Từ gốc hoặc cách dịch quá dài.",
-  "author_translation_terms": "Cách dịch do tác giả chỉ định"
+  "author_translation_terms": "Cách dịch do tác giả chỉ định",
+  "draft_report_retrying": "Đang dịch lại.",
+  "draft_report_unchanged": "Bản dịch không thay đổi.",
+  "draft_report_carry": "Khi bạn đăng, người phụ trách dịch thuật sẽ nhận được báo cáo này và người đọc sẽ thấy bản dịch đã được báo cáo.",
+  "draft_report_withdraw": "Rút lại báo cáo",
+  "draft_report_withdraw_body": "Rút báo cáo về nội dung",
+  "draft_report_withdraw_title": "Rút báo cáo về tiêu đề",
+  "draft_report_show_previous": "Xem bản dịch trước khi báo cáo"
 }

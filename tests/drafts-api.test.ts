@@ -11,6 +11,8 @@ import { countApiDrafts, getDraft, publishDraft } from "~/lib/drafts.server";
 import { createReply, createTopic, softDeleteEntry } from "~/lib/entries.server";
 import { createApiToken, revokeApiToken } from "~/lib/tokens.server";
 import { BASE, setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
+import * as draftService from "~/lib/drafts.server";
+import { draftTranslationPrivateMarkers, seedDraftTranslationPrivacy } from "./helpers/draft-translation-privacy";
 
 let h: RouteHarness;
 let draftToken: string;
@@ -55,6 +57,28 @@ async function post(body: string | Uint8Array | null, opts: { token?: string | n
 }
 const md = (frontmatter: string, body = "Body text.") => `---\n${frontmatter}\n---\n${body}`;
 const errorOf = async (body: string, opts: Parameters<typeof post>[1] = {}) => (await post(body, opts)).json.error;
+
+it("excludes preview terms, translations and reports from the draft creation response", async () => {
+  const create = draftService.createDraft;
+  let draftId: number | undefined;
+  const spy = vi.spyOn(draftService, "createDraft").mockImplementationOnce(async (...args) => {
+    const created = await create(...args);
+    if (!created.ok) throw new Error(created.error);
+    draftId = created.id;
+    await seedDraftTranslationPrivacy(h.db, created.id, "cedar");
+    return created;
+  });
+  try {
+    const res = await post(md("type: topic\nlang: en", "A cedar grows here."));
+    expect(res.status).toBe(201);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(res.json).toMatchObject({ id: expect.any(Number), issues: [] });
+    for (const marker of draftTranslationPrivateMarkers) expect(JSON.stringify(res.json)).not.toContain(marker);
+  } finally {
+    spy.mockRestore();
+    if (draftId !== undefined) await draftService.deleteDraft(h.db, h.ids.hana, draftId);
+  }
+});
 
 describe("POST /api/drafts: authentication", () => {
   it("needs a Bearer draft token: no header, a cookie, ?k=, a malformed header and unknown or revoked tokens are 401", async () => {

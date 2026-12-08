@@ -1118,13 +1118,6 @@ export const aiQuestionReports = pgTable("ai_question_reports", {
   check("ai_question_reports_target_check", sql`(${t.topicId} is not null) <> (${t.villageId} is not null)`),
 ]);
 
-// Translations: derivatives of source entries, one row per entry × field × language × kind.
-// field: title | body. kind: primary (main machine translation, including the single retry after a mistranslation report) | secondary (independent system for disagreement measurement, not displayed) | human (manual correction).
-// Author translations (kind = author) are no longer supported; migration 0042 deleted the rows.
-// Populate engine/model for machine translations (primary/secondary), allowing observation exports to identify whether the secondary used the same provider as the primary. Null for human.
-// source_hash is the source version when this translation was created or verified (entries.source_hash). Do not display stale primary translations; retranslate them.
-// Keep human translations when the source changes, adding "stale" to flags. Other flags include structure_mismatch and retried_after_report (retranslated after a mistranslation report; app/lib/llm/flags.ts).
-// html/html_version cache rendered body translations using the same rules as entries.html. Title translations are plaintext and do not use them.
 export const draftTranslations = pgTable(
   "draft_translations",
   {
@@ -1151,6 +1144,53 @@ export const draftTranslations = pgTable(
   ],
 );
 
+// The draft owns the report and its comparison text. A used retry also
+// has a separate, short-lived accounting row that survives deletion.
+export const draftTranslationReports = pgTable(
+  "draft_translation_reports",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    draftId: bigint("draft_id", { mode: "number" }).notNull().references(() => drafts.id, { onDelete: "cascade" }),
+    lang: text("lang").notNull(),
+    field: text("field").$type<"body" | "title">().notNull(),
+    sourceHash: text("source_hash").notNull(),
+    termsHash: text("terms_hash").notNull(),
+    generation: bigint("generation", { mode: "number" }).notNull(),
+    state: text("state").$type<"pending" | "open" | "resolved" | "withdrawn">().notNull(),
+    failed: boolean("failed").notNull(),
+    excerpt: text("excerpt").notNull(),
+    note: text("note").notNull(),
+    retryJobId: bigint("retry_job_id", { mode: "number" }),
+    retryUsedAt: timestamp("retry_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    previous: jsonb("previous").$type<Omit<typeof draftTranslations.$inferSelect, "updatedAt"> & { updatedAt: string; reportExcerpt: string; reportNote: string }>(),
+  },
+  (t) => [
+    uniqueIndex("draft_translation_reports_fingerprint_idx").on(t.draftId, t.lang, t.field, t.sourceHash, t.termsHash),
+    check("draft_translation_reports_lang_check", oneOf(t.lang, LANGS)),
+    check("draft_translation_reports_field_check", oneOf(t.field, ["title", "body"])),
+    check("draft_translation_reports_state_check", oneOf(t.state, ["pending", "open", "resolved", "withdrawn"])),
+  ],
+);
+
+export const draftTranslationRetryUses = pgTable(
+  "draft_translation_retry_uses",
+  {
+    reportId: bigint("report_id", { mode: "number" }).primaryKey(),
+    reporterId: text("reporter_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("draft_translation_retry_uses_created_idx").on(t.createdAt)],
+);
+
+// Translations: derivatives of source entries, one row per entry × field × language × kind.
+// field: title | body. kind: primary (main machine translation, including the single retry after a mistranslation report) | secondary (independent system for disagreement measurement, not displayed) | human (manual correction).
+// Author translations (kind = author) are no longer supported; migration 0042 deleted the rows.
+// Populate engine/model for machine translations (primary/secondary), allowing observation exports to identify whether the secondary used the same provider as the primary. Null for human.
+// source_hash is the source version when this translation was created or verified (entries.source_hash). Do not display stale primary translations; retranslate them.
+// Keep human translations when the source changes, adding "stale" to flags. Other flags include structure_mismatch and retried_after_report (retranslated after a mistranslation report; app/lib/llm/flags.ts).
+// html/html_version cache rendered body translations using the same rules as entries.html. Title translations are plaintext and do not use them.
 export const translations = pgTable(
   "translations",
   {

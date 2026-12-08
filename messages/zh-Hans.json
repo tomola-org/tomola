@@ -2570,6 +2570,7 @@
   "draft_review_failed": "未能核对草稿。请重试。",
   "draft_review_reload": "请重新加载页面后再试。",
   "draft_translation_check": "查看译文",
+  "draft_translation_check_selected": "查看翻译：{language}",
   "draft_translation_request": "翻译",
   "draft_translation_again": "重新翻译",
   "draft_translation_retry": "重试",
@@ -2597,5 +2598,12 @@
   "draft_terms_limit": "已超过上限。",
   "draft_terms_invalid": "请在一行内输入纯文本。",
   "draft_terms_length": "原文中的词或译法过长。",
-  "author_translation_terms": "作者指定的译法"
+  "author_translation_terms": "作者指定的译法",
+  "draft_report_retrying": "正在重新翻译。",
+  "draft_report_unchanged": "译文没有变化。",
+  "draft_report_carry": "发布后，翻译审核员会收到这条反馈，读者也会看到该译文已被指出存在问题。",
+  "draft_report_withdraw": "撤回反馈",
+  "draft_report_withdraw_body": "撤回对正文的报告",
+  "draft_report_withdraw_title": "撤回对标题的报告",
+  "draft_report_show_previous": "查看收到反馈之前的译文"
 }

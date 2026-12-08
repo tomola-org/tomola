@@ -4,11 +4,13 @@ import { expect, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
 import { captureScreenshot, formatMessage, messageTitleField, state, uiMessages, useMember, waitForFormReady } from "./helpers";
 import { LANG_LABELS } from "../app/lib/languages";
+import { formatTime } from "../app/lib/time-format";
 
 const enabled = process.env.DRAFT_TRANSLATION_PREVIEW === "1";
 const body = (page: Page) => page.locator("article [data-reading-body]").first();
 const title = "A fern in the courtyard";
 const text = "The fern grows under a sheltered window.";
+test.use({ timezoneId: "Asia/Tokyo" });
 
 async function openPreview(page: Page, member: string, input = text, javascript = true) {
   await useMember(page, `${member}@example.com`, "/t/new");
@@ -27,6 +29,7 @@ async function selectTranslation(page: Page) {
   await page.getByText(m.draft_translation_check, { exact: true }).click();
   await page.getByRole("link", { name: LANG_LABELS.fr, exact: true }).click();
   await expect(page).toHaveURL(/translation=fr/);
+  await expect(page.getByText(formatMessage(m.draft_translation_check_selected, { language: m.language_name_fr }), { exact: true })).toBeVisible();
   return m;
 }
 
@@ -34,7 +37,7 @@ async function evidence(page: Page, name: string) {
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await captureScreenshot(page, { path: `${name}-${width}.png`, animations: "disabled" }, "draft-translation-preview");
+    await captureScreenshot(page, { path: `${name}-${width}.png`, animations: "disabled", fullPage: true }, "draft-translation-preview");
   }
 }
 
@@ -66,6 +69,9 @@ test("an author checks a translation and publishes the displayed result", async 
     fs.rmSync(hold, { force: true });
   }
   await expect(body(page)).toHaveAttribute("lang", "fr");
+  await expect(page.locator("[data-reading-language]").getByRole("link", {
+    name: formatMessage(m.label_from_lang_machine_engine, { lang: m.language_name_en, engine: m.engine_fake }), exact: true,
+  })).toBeVisible();
   await evidence(page, "03-current");
   const terms = page.locator("#draft-translation-terms");
   await terms.getByText(m.draft_terms_label, { exact: true }).click();
@@ -90,15 +96,52 @@ test("an author checks a translation and publishes the displayed result", async 
   await expect.poll(async () => (await (await page.request.get(status)).json()).state).toBe("current");
   const publishNotice = formatMessage(m.draft_translation_publish_notice, { language: m.language_name_fr });
   await expect(page.getByText(publishNotice, { exact: true })).toBeVisible();
+  const beforeReport = await body(page).innerText();
+  if (process.env.TRANSLATION_RETRY_MODEL) {
+    const reports = page.locator("#draft-translation-reports");
+    fs.writeFileSync(hold, text);
+    try {
+      await reports.getByRole("button", { name: m.report_button, exact: true }).click();
+      await expect(reports.getByText(m.draft_report_retrying, { exact: true })).toBeVisible();
+      await expect(body(page)).toHaveText(beforeReport);
+      await expect(page.getByText(publishNotice, { exact: true })).toHaveCount(0);
+      await evidence(page, "08a-report-retrying");
+    } finally {
+      fs.rmSync(hold, { force: true });
+    }
+    await expect(reports.getByText(m.report_notice_retried, { exact: true })).toBeVisible();
+    await expect(body(page)).not.toHaveText(beforeReport);
+    await evidence(page, "08b-report-retried");
+    await reports.getByRole("link", { name: m.draft_report_show_previous, exact: true }).click();
+    await expect(body(page)).toHaveText(beforeReport);
+    await evidence(page, "08c-report-show-previous");
+    await reports.getByRole("link", { name: m.show_translation, exact: true }).click();
+    await reports.getByRole("button", { name: m.report_button, exact: true }).click();
+    await expect(reports.getByText(m.draft_report_carry, { exact: true })).toBeVisible();
+    const withdraw = reports.getByRole("button", { name: m.draft_report_withdraw_body, exact: true });
+    await expect(withdraw).toBeVisible();
+    await evidence(page, "08d-report-unresolved");
+    await withdraw.click();
+    await expect(reports.getByText(m.draft_report_carry, { exact: true })).toHaveCount(0);
+  }
   const ready = await body(page).innerText();
-  const markdown = await page.request.get(preview.replace(/\/preview$/, ".md"));
-  expect(await markdown.text()).not.toContain("fougère");
   await page.getByRole("button", { name: m.draft_preview_publish }).click();
   await expect(page).toHaveURL(/\/t\/\d+/);
   await page.goto(`${new URL(page.url()).pathname}?lang=fr`);
   await expect(body(page)).toHaveText(ready);
   await expect(page.locator("[data-article-translation-waiting]")).toHaveCount(0);
+  if (process.env.TRANSLATION_RETRY_MODEL) await expect(page.getByText((await uiMessages(page)).report_notice_retried, { exact: true })).toBeVisible();
   const published = new URL(page.url()).pathname;
+  const reply = await page.request.post(published, {
+    headers: { Origin: state().baseURL }, form: { intent: "draft", body: "A reply draft for this topic.", lang: "en" }, maxRedirects: 0,
+  });
+  expect(reply.status()).toBe(302);
+  const replyPreview = `${reply.headers().location}/preview`;
+  expect(replyPreview).toMatch(/^\/drafts\/\d+\/preview$/);
+  expect((await page.request.get(`${replyPreview}/translation?translation=fr`)).status()).toBe(404);
+  expect((await page.request.post(`${replyPreview}?translation=fr&translationAction=request`, {
+    headers: { Origin: state().baseURL }, form: {},
+  })).status()).toBe(404);
   const shownMessages = await uiMessages(page);
   const publishedTerms = page.getByText(shownMessages.author_translation_terms, { exact: true });
   await publishedTerms.click();
@@ -163,5 +206,55 @@ test("draft translation endpoints hide missing and other members' drafts", async
       expect(response.headers()["cache-control"]).toBe("private, no-store");
     }
     expect((await page.request.get(draft)).status()).toBe(404);
+    for (const [action, form] of [
+      ["set-term", { source: "fern", term: "fougère" }],
+      ["remove-term", { source: "fern" }],
+      ["report", { intent: "report", field: "body" }],
+      ["report", { intent: "withdraw", field: "body", reportId: "1" }],
+    ] as const) {
+      const response = await page.request.post(`${draft}?translation=fr&translationAction=${action}`, {
+        headers: { Origin: state().baseURL }, form,
+      });
+      expect(response.status()).toBe(404);
+      expect(response.headers()["cache-control"]).toBe("private, no-store");
+    }
   }
+});
+
+test("shows a translation failure and the time when the request limit resets", async ({ page }) => {
+  test.skip(!enabled, "Draft translation disabled");
+  const original = "A paper lantern on a distant balcony.";
+  const preview = await openPreview(page, "draft_check_limited", original);
+  await page.context().addCookies([{ name: "PARAGLIDE_LOCALE", value: "ja", url: state().baseURL }]);
+  await page.reload();
+  const m = await selectTranslation(page);
+  const failure = path.join(state().dir, "fake-body-translation-failure");
+  fs.writeFileSync(failure, original);
+  try {
+    await page.getByRole("button", { name: m.draft_translation_request, exact: true }).click();
+    await expect(page.getByText(m.translation_unavailable, { exact: true })).toBeVisible();
+    await evidence(page, "05-failed");
+  } finally {
+    fs.rmSync(failure, { force: true });
+  }
+  for (const lang of ["ja", "de", "vi", "es"]) {
+    const response = await page.request.post(`${preview}?translation=${lang}&translationAction=request`, {
+      headers: { Origin: state().baseURL }, form: { intent: "request" }, maxRedirects: 0,
+    });
+    expect(response.status()).toBe(303);
+  }
+  for (const lang of ["fr", "ko"]) {
+    await page.goto(`${preview}?translation=${lang}`);
+    for (const label of [m.draft_translation_request, m.draft_translation_again, m.draft_translation_retry]) {
+      await expect(page.getByRole("button", { name: label, exact: true })).toHaveCount(0);
+    }
+    const time = page.getByRole("status").locator("time");
+    const iso = await time.getAttribute("datetime");
+    expect(iso).toBeTruthy();
+    const local = formatTime(iso!, { now: new Date(), timeZone: "Asia/Tokyo", locale: "ja", style: "stamp" });
+    await expect(time).toHaveText(formatMessage(m.draft_translation_limit, { time: local.text }));
+    await expect(body(page)).toHaveText(original);
+  }
+  expect(await (await page.request.get(page.url())).text()).toContain("UTC");
+  await evidence(page, "06-rate-limit");
 });

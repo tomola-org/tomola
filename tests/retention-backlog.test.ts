@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { aiQuestionReports, appeals, chatAccessLog, chatMessages, chatNushiRequests, chatNushiReservations, chatReportSnapshots, chatTranslationReports, entries, entryEditProposals, invitationNoteTranslations, invitations, jobs, llmUsage, media, moderationActions, notifications, nushiAnswers, nushiReports, nushiRequests, nushiReservations, pushDeliveries, pushSubscriptions, oauthClient, oauthRefreshToken, rateLimits, reports, session, signingChallenges, suspendedEmailHashes, user, verification, villageProposals, villageReportSnapshots, villages, oauthAccessToken, oauthClientAssertion } from "~/lib/db/schema";
+import { aiQuestionReports, appeals, chatAccessLog, chatMessages, chatNushiRequests, chatNushiReservations, chatReportSnapshots, chatTranslationReports, draftTranslationRetryUses, entries, entryEditProposals, invitationNoteTranslations, invitations, jobs, llmUsage, media, moderationActions, notifications, nushiAnswers, nushiReports, nushiRequests, nushiReservations, pushDeliveries, pushSubscriptions, oauthClient, oauthRefreshToken, rateLimits, reports, session, signingChallenges, suspendedEmailHashes, user, verification, villageProposals, villageReportSnapshots, villages, oauthAccessToken, oauthClientAssertion } from "~/lib/db/schema";
 import { runMaintenanceCleanup } from "~/lib/jobs/maintenance-jobs.server";
 import { addMember, createTestDb } from "./helpers/db";
 import { auditRetentionTransactions, expectBoundedTransactions } from "./helpers/retention";
@@ -67,6 +67,11 @@ it("drains every maintenance category's 350-row backlog within one invocation", 
   await db.insert(llmUsage).values(each(() => ({ engine: "fake", model: "m", purpose: "translate", createdAt: OLD })));
   await db.insert(signingChallenges).values(each(i => ({ challenge: `c${i}`, userId: "a", operation: "create-topic", payload: "private", payloadHash: "p", formHash: "f", createdAt: new Date(OLD.getTime() - 60_000), expiresAt: OLD })));
   await db.insert(jobs).values(each(() => ({ kind: "old", status: "done", updatedAt: OLD })));
+  const currentRetryUse = { reportId: SIZE + 1, reporterId: "a", createdAt: new Date("2030-03-30T12:00:00Z") };
+  await db.insert(draftTranslationRetryUses).values([
+    ...each(i => ({ reportId: i + 1, reporterId: "a", createdAt: OLD })),
+    currentRetryUse,
+  ]);
   await db.insert(invitations).values(each(i => ({ id: `i${i}`, tokenHash: `h${i}`, email: "invitee@example.com", createdBy: "a", expiresAt: OLD, note: "Private invitation note", noteLang: "ja" })));
   await db.insert(invitationNoteTranslations).values(each(i => ({ invitationId: `i${i}`, lang: "en", state: "ready" as const, text: "Private translated note" })));
   await db.insert(jobs).values(each(i => ({ kind: "translate_invitation_note", status: "queued", payload: { invitationId: `i${i}`, lang: "en", paidTranslationCalls: { saved: "Private checkpoint" } } })));
@@ -89,7 +94,7 @@ it("drains every maintenance category's 350-row backlog within one invocation", 
   await db.insert(media).values(each(i => ({ id: villageImageId(i), avatar: true, villageId: village.id, bytes: Buffer.from("image"), mime: "image/webp", width: 256, height: 256, byteSize: 5, uploadedBy: "a", uploadedAt: OLD })));
   for (const [i, report] of villageReports.entries()) await db.update(reports).set({ iconMediaId: villageImageId(i) }).where(eq(reports.id, report.id));
   await db.insert(moderationActions).values(each(i => ({ action: "clear_village_icon", targetVillageId: village.id, iconMediaIdBefore: villageImageId(i), actorId: "a", reason: "other", createdAt: OLD })));
-  const tables = [nushiReports, nushiReservations, chatNushiReservations, aiQuestionReports, suspendedEmailHashes, rateLimits, verification, session, chatAccessLog, notifications, pushDeliveries, pushSubscriptions, llmUsage, signingChallenges, jobs, villageReportSnapshots, chatReportSnapshots, chatTranslationReports, invitations, invitationNoteTranslations, oauthClient, oauthRefreshToken, moderationActions, reports, media, entryEditProposals, villageProposals, oauthAccessToken, oauthClientAssertion];
+  const tables = [nushiReports, nushiReservations, chatNushiReservations, aiQuestionReports, suspendedEmailHashes, rateLimits, verification, session, chatAccessLog, notifications, pushDeliveries, pushSubscriptions, llmUsage, signingChallenges, jobs, draftTranslationRetryUses, villageReportSnapshots, chatReportSnapshots, chatTranslationReports, invitations, invitationNoteTranslations, oauthClient, oauthRefreshToken, moderationActions, reports, media, entryEditProposals, villageProposals, oauthAccessToken, oauthClientAssertion];
   await auditRetentionTransactions(db, tables);
 
   const results = await runMaintenanceCleanup(db, NOW);
@@ -99,6 +104,7 @@ it("drains every maintenance category's 350-row backlog within one invocation", 
   }
   expect(Object.keys(results)).toHaveLength(tables.length + 8);
   expect(await db.select().from(nushiReports)).toEqual([]);
+  expect(await db.select().from(draftTranslationRetryUses)).toEqual([currentRetryUse]);
   expect((await db.select().from(oauthRefreshToken)).every(row => row.rotationReplayResponse === null)).toBe(true);
   // An invitation loses its recipient and then its note in separate batches.
   // Jobs include old finished rows, checkpoint redaction and queued-note removal.

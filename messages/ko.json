@@ -3101,6 +3101,7 @@
   "draft_review_failed": "초안을 확인하지 못했습니다. 다시 시도해 주세요.",
   "draft_review_reload": "페이지를 새로고침한 뒤 다시 시도해 주세요.",
   "draft_translation_check": "번역 확인",
+  "draft_translation_check_selected": "번역 확인: {language}",
   "draft_translation_request": "번역하기",
   "draft_translation_again": "다시 번역하기",
   "draft_translation_retry": "다시 시도",
@@ -3128,5 +3129,12 @@
   "draft_terms_limit": "지정할 수 있는 개수를 초과했습니다.",
   "draft_terms_invalid": "서식 없이 한 줄로 입력해 주세요.",
   "draft_terms_length": "원문의 단어나 번역어가 너무 깁니다.",
-  "author_translation_terms": "저자가 지정한 번역어"
+  "author_translation_terms": "저자가 지정한 번역어",
+  "draft_report_retrying": "다시 번역하고 있습니다.",
+  "draft_report_unchanged": "번역이 바뀌지 않았습니다.",
+  "draft_report_carry": "게시하면 번역 담당자에게 신고가 전달되며, 독자에게도 신고된 번역임이 표시됩니다.",
+  "draft_report_withdraw": "신고 취소",
+  "draft_report_withdraw_body": "본문에 대한 신고 취소",
+  "draft_report_withdraw_title": "제목에 대한 신고 취소",
+  "draft_report_show_previous": "신고하기 전의 번역 보기"
 }

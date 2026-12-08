@@ -2570,6 +2570,7 @@
   "draft_review_failed": "未能核對草稿。請重試。",
   "draft_review_reload": "請重新載入頁面後再試。",
   "draft_translation_check": "查看譯文",
+  "draft_translation_check_selected": "查看翻譯：{language}",
   "draft_translation_request": "翻譯",
   "draft_translation_again": "重新翻譯",
   "draft_translation_retry": "重試",
@@ -2597,5 +2598,12 @@
   "draft_terms_limit": "已超過上限。",
   "draft_terms_invalid": "請在一行內輸入純文字。",
   "draft_terms_length": "原文中的詞或譯法過長。",
-  "author_translation_terms": "作者指定的譯法"
+  "author_translation_terms": "作者指定的譯法",
+  "draft_report_retrying": "正在重新翻譯。",
+  "draft_report_unchanged": "譯文沒有變化。",
+  "draft_report_carry": "發佈後，翻譯審核人員會收到這則回報，讀者也會看到該譯文已有回報。",
+  "draft_report_withdraw": "撤回回報",
+  "draft_report_withdraw_body": "撤回對正文的回報",
+  "draft_report_withdraw_title": "撤回對標題的回報",
+  "draft_report_show_previous": "查看收到回報之前的譯文"
 }

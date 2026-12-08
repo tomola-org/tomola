@@ -3174,6 +3174,7 @@
   "draft_review_failed": "Draf tidak dapat ditinjau. Coba lagi.",
   "draft_review_reload": "Muat ulang halaman dan coba lagi.",
   "draft_translation_check": "Periksa terjemahan",
+  "draft_translation_check_selected": "Periksa terjemahan: {language}",
   "draft_translation_request": "Terjemahkan",
   "draft_translation_again": "Terjemahkan ulang",
   "draft_translation_retry": "Coba lagi",
@@ -3201,5 +3202,12 @@
   "draft_terms_limit": "Melebihi batas.",
   "draft_terms_invalid": "Masukkan istilah dalam satu baris teks biasa.",
   "draft_terms_length": "Istilah asli atau terjemahannya terlalu panjang.",
-  "author_translation_terms": "Terjemahan istilah yang ditetapkan penulis"
+  "author_translation_terms": "Terjemahan istilah yang ditetapkan penulis",
+  "draft_report_retrying": "Sedang menerjemahkan ulang.",
+  "draft_report_unchanged": "Terjemahannya tidak berubah.",
+  "draft_report_carry": "Saat Anda menerbitkan draf, moderator terjemahan akan menerima laporan ini dan pembaca akan melihat bahwa terjemahan telah dilaporkan.",
+  "draft_report_withdraw": "Tarik laporan",
+  "draft_report_withdraw_body": "Tarik laporan tentang isi",
+  "draft_report_withdraw_title": "Tarik laporan tentang judul",
+  "draft_report_show_previous": "Lihat terjemahan sebelum dilaporkan"
 }

@@ -30,6 +30,7 @@ import { hashMagicLinkToken } from "~/lib/auth/plugins";
 import { createMaintenanceHandlers, ensureCleanupScheduled } from "~/lib/jobs/maintenance-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
 import { quietLogger } from "./helpers/logger";
+import { draftTranslationPrivateMarkers, seedDraftTranslationPrivacy } from "./helpers/draft-translation-privacy";
 import { loader as loginPageLoader } from "~/routes/login";
 import { handleMcpRequest } from "~/lib/mcp/server.server";
 import * as markdown from "~/lib/markdown.server";
@@ -369,9 +370,11 @@ describe("MCP ownership and output security", () => {
     expect(created).toMatchObject({ lang: "en", language: { source: "detected", detected: "en" }, issues: [{ kind: "unknown_mention", location: { field: "body", line: 3 } }], issuesNotice: DRAFT_ISSUES_NOTICE });
     const updated = await call("tomola_draft_update", { id: created.id, expectedVersion: created.version, body: "これは日本語の本文です。考えを共有します。" });
     expect(updated).toMatchObject({ lang: "en", issues: [{ kind: "lang_mismatch" }] });
+    await seedDraftTranslationPrivacy(db, created.id, "本文");
     const read = await call("tomola_draft_get", { id: created.id });
     expect(read.issues).toEqual(updated.issues);
     const list = await call("tomola_draft_list", {});
+    for (const marker of draftTranslationPrivateMarkers) expect(JSON.stringify({ read, list })).not.toContain(marker);
     for (const row of list) {
       expect(row).not.toHaveProperty("issues");
       expect(row).not.toHaveProperty("language");

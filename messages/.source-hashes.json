@@ -2425,6 +2425,7 @@
   "draft_review_failed": "6d15fd5d70db5d76",
   "draft_review_reload": "fbc0d16c0e3abde5",
   "draft_translation_check": "11bc2e8028db05e4",
+  "draft_translation_check_selected": "f38451156c30fd05",
   "draft_translation_request": "2be17aa181d8226b",
   "draft_translation_again": "02b28cdd95315961",
   "draft_translation_retry": "042c862e4467d7d0",
@@ -2452,7 +2453,14 @@
   "draft_terms_limit": "e5e9365de0416f8e",
   "draft_terms_invalid": "a7e7438de3303459",
   "draft_terms_length": "54e0dbb93dbdb18b",
-  "author_translation_terms": "563fb5cf38e00275"
+  "author_translation_terms": "563fb5cf38e00275",
+  "draft_report_retrying": "4e687d562e413aaa",
+  "draft_report_unchanged": "6e20114c08495961",
+  "draft_report_carry": "0abd7f967e9a0146",
+  "draft_report_withdraw": "c759cde576d126af",
+  "draft_report_withdraw_body": "6d2515316d1bf2cf",
+  "draft_report_withdraw_title": "2c7b37bbfb29e57a",
+  "draft_report_show_previous": "cccaae7b07646a44"
  },
  "fr": {
   "install_guide_intro": "56c1efd040194a82",
@@ -4879,6 +4887,7 @@
   "draft_review_failed": "6d15fd5d70db5d76",
   "draft_review_reload": "fbc0d16c0e3abde5",
   "draft_translation_check": "11bc2e8028db05e4",
+  "draft_translation_check_selected": "f38451156c30fd05",
   "draft_translation_request": "2be17aa181d8226b",
   "draft_translation_again": "02b28cdd95315961",
   "draft_translation_retry": "042c862e4467d7d0",
@@ -4906,7 +4915,14 @@
   "draft_terms_limit": "e5e9365de0416f8e",
   "draft_terms_invalid": "a7e7438de3303459",
   "draft_terms_length": "54e0dbb93dbdb18b",
-  "author_translation_terms": "563fb5cf38e00275"
+  "author_translation_terms": "563fb5cf38e00275",
+  "draft_report_retrying": "4e687d562e413aaa",
+  "draft_report_unchanged": "6e20114c08495961",
+  "draft_report_carry": "0abd7f967e9a0146",
+  "draft_report_withdraw": "c759cde576d126af",
+  "draft_report_withdraw_body": "6d2515316d1bf2cf",
+  "draft_report_withdraw_title": "2c7b37bbfb29e57a",
+  "draft_report_show_previous": "cccaae7b07646a44"
  },
  "de": {
   "site_name": "9f815107c11fb1b4",
@@ -7763,6 +7779,7 @@
   "draft_review_failed": "6d15fd5d70db5d76",
   "draft_review_reload": "fbc0d16c0e3abde5",
   "draft_translation_check": "11bc2e8028db05e4",
+  "draft_translation_check_selected": "f38451156c30fd05",
   "draft_translation_request": "2be17aa181d8226b",
   "draft_translation_again": "02b28cdd95315961",
   "draft_translation_retry": "042c862e4467d7d0",
@@ -7790,7 +7807,14 @@
   "draft_terms_limit": "e5e9365de0416f8e",
   "draft_terms_invalid": "a7e7438de3303459",
   "draft_terms_length": "54e0dbb93dbdb18b",
-  "author_translation_terms": "563fb5cf38e00275"
+  "author_translation_terms": "563fb5cf38e00275",
+  "draft_report_retrying": "4e687d562e413aaa",
+  "draft_report_unchanged": "6e20114c08495961",
+  "draft_report_carry": "0abd7f967e9a0146",
+  "draft_report_withdraw": "c759cde576d126af",
+  "draft_report_withdraw_body": "6d2515316d1bf2cf",
+  "draft_report_withdraw_title": "2c7b37bbfb29e57a",
+  "draft_report_show_previous": "cccaae7b07646a44"
  },
  "zh-Hans": {
   "install_guide_intro": "56c1efd040194a82",
@@ -10217,6 +10241,7 @@
   "draft_review_failed": "6d15fd5d70db5d76",
   "draft_review_reload": "fbc0d16c0e3abde5",
   "draft_translation_check": "11bc2e8028db05e4",
+  "draft_translation_check_selected": "f38451156c30fd05",
   "draft_translation_request": "2be17aa181d8226b",
   "draft_translation_again": "02b28cdd95315961",
   "draft_translation_retry": "042c862e4467d7d0",
@@ -10244,7 +10269,14 @@
   "draft_terms_limit": "e5e9365de0416f8e",
   "draft_terms_invalid": "a7e7438de3303459",
   "draft_terms_length": "54e0dbb93dbdb18b",
-  "author_translation_terms": "563fb5cf38e00275"
+  "author_translation_terms": "563fb5cf38e00275",
+  "draft_report_retrying": "4e687d562e413aaa",
+  "draft_report_unchanged": "6e20114c08495961",
+  "draft_report_carry": "0abd7f967e9a0146",
+  "draft_report_withdraw": "c759cde576d126af",
+  "draft_report_withdraw_body": "6d2515316d1bf2cf",
+  "draft_report_withdraw_title": "2c7b37bbfb29e57a",
+  "draft_report_show_previous": "cccaae7b07646a44"
  },
  "ko": {
   "install_guide_intro": "56c1efd040194a82",
@@ -12671,6 +12703,7 @@
   "draft_review_failed": "6d15fd5d70db5d76",
   "draft_review_reload": "fbc0d16c0e3abde5",
   "draft_translation_check": "11bc2e8028db05e4",
+  "draft_translation_check_selected": "f38451156c30fd05",
   "draft_translation_request": "2be17aa181d8226b",
   "draft_translation_again": "02b28cdd95315961",
   "draft_translation_retry": "042c862e4467d7d0",
@@ -12698,7 +12731,14 @@
   "draft_terms_limit": "e5e9365de0416f8e",
   "draft_terms_invalid": "a7e7438de3303459",
   "draft_terms_length": "54e0dbb93dbdb18b",
-  "author_translation_terms": "563fb5cf38e00275"
+  "author_translation_terms": "563fb5cf38e00275",
+  "draft_report_retrying": "4e687d562e413aaa",
+  "draft_report_unchanged": "6e20114c08495961",
+  "draft_report_carry": "0abd7f967e9a0146",
+  "draft_report_withdraw": "c759cde576d126af",
+  "draft_report_withdraw_body": "6d2515316d1bf2cf",
+  "draft_report_withdraw_title": "2c7b37bbfb29e57a",
+  "draft_report_show_previous": "cccaae7b07646a44"
  },
  "th": {
   "install_guide_intro": "56c1efd040194a82",
@@ -15125,6 +15165,7 @@
   "draft_review_failed": "6d15fd5d70db5d76",
   "draft_review_reload": "fbc0d16c0e3abde5",
   "draft_translation_check": "11bc2e8028db05e4",
+  "draft_translation_check_selected": "f38451156c30fd05",
   "draft_translation_request": "2be17aa181d8226b",
   "draft_translation_again": "02b28cdd95315961",
   "draft_translation_retry": "042c862e4467d7d0",
@@ -15152,7 +15193,14 @@
   "draft_terms_limit": "e5e9365de0416f8e",
   "draft_terms_invalid": "a7e7438de3303459",
   "draft_terms_length": "54e0dbb93dbdb18b",
-  "author_translation_terms": "563fb5cf38e00275"
+  "author_translation_terms": "563fb5cf38e00275",
+  "draft_report_retrying": "4e687d562e413aaa",
+  "draft_report_unchanged": "6e20114c08495961",
+  "draft_report_carry": "0abd7f967e9a0146",
+  "draft_report_withdraw": "c759cde576d126af",
+  "draft_report_withdraw_body": "6d2515316d1bf2cf",
+  "draft_report_withdraw_title": "2c7b37bbfb29e57a",
+  "draft_report_show_previous": "cccaae7b07646a44"
  },
  "vi": {
   "install_guide_intro": "56c1efd040194a82",
@@ -17579,6 +17627,7 @@
   "draft_review_failed": "6d15fd5d70db5d76",
   "draft_review_reload": "fbc0d16c0e3abde5",
   "draft_translation_check": "11bc2e8028db05e4",
+  "draft_translation_check_selected": "f38451156c30fd05",
   "draft_translation_request": "2be17aa181d8226b",
   "draft_translation_again": "02b28cdd95315961",
   "draft_translation_retry": "042c862e4467d7d0",
@@ -17606,7 +17655,14 @@
   "draft_terms_limit": "e5e9365de0416f8e",
   "draft_terms_invalid": "a7e7438de3303459",
   "draft_terms_length": "54e0dbb93dbdb18b",
-  "author_translation_terms": "563fb5cf38e00275"
+  "author_translation_terms": "563fb5cf38e00275",
+  "draft_report_retrying": "4e687d562e413aaa",
+  "draft_report_unchanged": "6e20114c08495961",
+  "draft_report_carry": "0abd7f967e9a0146",
+  "draft_report_withdraw": "c759cde576d126af",
+  "draft_report_withdraw_body": "6d2515316d1bf2cf",
+  "draft_report_withdraw_title": "2c7b37bbfb29e57a",
+  "draft_report_show_previous": "cccaae7b07646a44"
  },
  "id": {
   "install_guide_intro": "56c1efd040194a82",
@@ -20033,6 +20089,7 @@
   "draft_review_failed": "6d15fd5d70db5d76",
   "draft_review_reload": "fbc0d16c0e3abde5",
   "draft_translation_check": "11bc2e8028db05e4",
+  "draft_translation_check_selected": "f38451156c30fd05",
   "draft_translation_request": "2be17aa181d8226b",
   "draft_translation_again": "02b28cdd95315961",
   "draft_translation_retry": "042c862e4467d7d0",
@@ -20060,7 +20117,14 @@
   "draft_terms_limit": "e5e9365de0416f8e",
   "draft_terms_invalid": "a7e7438de3303459",
   "draft_terms_length": "54e0dbb93dbdb18b",
-  "author_translation_terms": "563fb5cf38e00275"
+  "author_translation_terms": "563fb5cf38e00275",
+  "draft_report_retrying": "4e687d562e413aaa",
+  "draft_report_unchanged": "6e20114c08495961",
+  "draft_report_carry": "0abd7f967e9a0146",
+  "draft_report_withdraw": "c759cde576d126af",
+  "draft_report_withdraw_body": "6d2515316d1bf2cf",
+  "draft_report_withdraw_title": "2c7b37bbfb29e57a",
+  "draft_report_show_previous": "cccaae7b07646a44"
  },
  "es": {
   "install_guide_intro": "56c1efd040194a82",
@@ -22487,6 +22551,7 @@
   "draft_review_failed": "6d15fd5d70db5d76",
   "draft_review_reload": "fbc0d16c0e3abde5",
   "draft_translation_check": "11bc2e8028db05e4",
+  "draft_translation_check_selected": "f38451156c30fd05",
   "draft_translation_request": "2be17aa181d8226b",
   "draft_translation_again": "02b28cdd95315961",
   "draft_translation_retry": "042c862e4467d7d0",
@@ -22514,6 +22579,13 @@
   "draft_terms_limit": "e5e9365de0416f8e",
   "draft_terms_invalid": "a7e7438de3303459",
   "draft_terms_length": "54e0dbb93dbdb18b",
-  "author_translation_terms": "563fb5cf38e00275"
+  "author_translation_terms": "563fb5cf38e00275",
+  "draft_report_retrying": "4e687d562e413aaa",
+  "draft_report_unchanged": "6e20114c08495961",
+  "draft_report_carry": "0abd7f967e9a0146",
+  "draft_report_withdraw": "c759cde576d126af",
+  "draft_report_withdraw_body": "6d2515316d1bf2cf",
+  "draft_report_withdraw_title": "2c7b37bbfb29e57a",
+  "draft_report_show_previous": "cccaae7b07646a44"
  }
 }

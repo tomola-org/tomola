@@ -1,3 +1,5 @@
+import { createDraftTranslationReportHandlers } from "./draft-translation-report-jobs.server";
+import { isUsableReportRetry, reportedTranslationUnchanged, translateReportedField } from "~/lib/post-translation-retry.server";
 import { draftTranslationPreviewEnabled } from "~/lib/draft-translation-config.server";
 import { DRAFT_TRANSLATION_BUDGET_ERROR, draftTranslationFingerprint, draftTranslationSource, draftTranslationTarget, estimateDraftTranslation, saveDraftTranslation, topicDraftForTranslation, type DraftTranslationRow } from "~/lib/draft-translations.server";
 import { releaseReservation, reserveUsage } from "~/lib/llm/usage.server";
@@ -618,7 +620,7 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
         const glossary = await glossaryFor(db, entry.lang, lang, field === "body" ? response?.body ?? text : text);
         const terms = await postTranslationTermsFor(db, entry, lang);
         const request = {
-          text: field === "body" ? response?.body ?? text : text,
+          text,
           field,
           from: entry.lang,
           to: lang,
@@ -626,8 +628,7 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
           ...(field === "title" ? await contextForTitle(db, entry, lang, text, terms) : terms),
           ...(field === "body" && sourceMentions.mentions.length > 0 ? { mentions: sourceMentions.mentions } : {}),
         };
-        const out = await translate(db, "retry", request, llm(ctx));
-        if (field === "body" && response) out.text = joinResponsePostLine(response.line, response.body ? out.text : "");
+        const out = await translateReportedField(db, request, field === "body" ? response : null, llm(ctx));
         results.push({ field, out, glossaryVersion: glossary.version });
       }
     } catch (error) {
@@ -648,7 +649,7 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
     // If retry output has link_mismatch/untranslated exclusion flags, retain the current translation and route to moderator.
     // The near-copy flags (untranslated_script, untranslated_similar) do not hide a translation in the first pass, but a re-translation after a report exists to fix a bad one: a result
     // that still looks like a copy does not replace the current translation either.
-    if (results.length === 0 || results.some((r) => r.out.flags.some((f) => HIDDEN_PRIMARY_FLAGS.includes(f) || NEAR_COPY_FLAGS.includes(f)))) {
+    if (results.length === 0 || results.some(r => !isUsableReportRetry(r.out.flags))) {
       await toModerator();
       return;
     }
@@ -669,10 +670,7 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
       const previous = pickTranslation(nowRows, sourceHash, entry.mentionRevision);
       if (previous?.kind !== "primary") return "human" as const;
       const compared = await localizeResponseBodies(tx as Db, [previous, ...results.map(({ out }) => ({ ...previous, text: out.text }))]);
-      const normalized = (text: string) => text.normalize("NFC").trim().replace(/\s+/g, " ");
-      const excerpt = normalized(report.excerpt);
-      if (compared.slice(1).some(out => normalized(compared[0].text) === normalized(out.text) ||
-        (excerpt !== "" && normalized(compared[0].text).includes(excerpt) && normalized(out.text).includes(excerpt)))) return "unchanged" as const;
+      if (compared.slice(1).some(out => reportedTranslationUnchanged(compared[0].text, out.text, report.excerpt))) return "unchanged" as const;
       for (const { field: f, out, glossaryVersion } of results) {
         const rendered = f === "body" ? (await tryRenderTranslationHtml(entry.kind as "topic" | "reply", entry.id, lang, out.text, sourceMentions.targets, true)) : undefined;
         if (rendered === null) return "budget" as const;
@@ -723,7 +721,7 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
     }
   };
 
-  return defineJobHandlers({ translate_draft: translateDraft, [REFRESH_BODY_JOB]: refreshEditedBody, [TITLE_TRANSLATE_JOB]: translateTitle, translate_entry: async (job, ctx) => {
+  return { ...createDraftTranslationReportHandlers(deps.llm), ...defineJobHandlers({ translate_draft: translateDraft, [REFRESH_BODY_JOB]: refreshEditedBody, [TITLE_TRANSLATE_JOB]: translateTitle, translate_entry: async (job, ctx) => {
     const p = job.payload;
     const entry = await loadEntry(ctx.db, p);
     if (!entry) return;
@@ -733,5 +731,5 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
       throw error;
     }
     await recordUntranslatable(job, ctx, false, entry.mentionRevision);
-  }, [DIVERGENCE_JOB]: measureDivergence, [RETRANSLATE_REPORT_JOB]: retranslateAfterReport });
+  }, [DIVERGENCE_JOB]: measureDivergence, [RETRANSLATE_REPORT_JOB]: retranslateAfterReport }) };
 }

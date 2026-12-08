@@ -3178,6 +3178,7 @@
   "draft_review_failed": "ตรวจสอบฉบับร่างไม่สำเร็จ โปรดลองอีกครั้ง",
   "draft_review_reload": "โปรดโหลดหน้านี้ใหม่แล้วลองอีกครั้ง",
   "draft_translation_check": "ตรวจดูคำแปล",
+  "draft_translation_check_selected": "ตรวจคำแปล: {language}",
   "draft_translation_request": "แปล",
   "draft_translation_again": "แปลใหม่",
   "draft_translation_retry": "ลองอีกครั้ง",
@@ -3205,5 +3206,12 @@
   "draft_terms_limit": "เกินจำนวนที่กำหนด",
   "draft_terms_invalid": "ป้อนคำในบรรทัดเดียวโดยใช้ข้อความธรรมดา",
   "draft_terms_length": "คำในต้นฉบับหรือคำแปลยาวเกินไป",
-  "author_translation_terms": "คำแปลที่ผู้เขียนกำหนด"
+  "author_translation_terms": "คำแปลที่ผู้เขียนกำหนด",
+  "draft_report_retrying": "กำลังแปลใหม่",
+  "draft_report_unchanged": "คำแปลไม่เปลี่ยนแปลง",
+  "draft_report_carry": "เมื่อเผยแพร่ ผู้ดูแลการแปลจะได้รับรายงานนี้ และผู้อ่านจะเห็นว่ามีการรายงานคำแปล",
+  "draft_report_withdraw": "ถอนรายงาน",
+  "draft_report_withdraw_body": "ถอนรายงานเกี่ยวกับเนื้อหา",
+  "draft_report_withdraw_title": "ถอนรายงานเกี่ยวกับชื่อเรื่อง",
+  "draft_report_show_previous": "ดูคำแปลก่อนรายงาน"
 }

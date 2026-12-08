@@ -8,7 +8,7 @@ import { m } from "~/paraglide/messages.js";
 
 // Native language links also work without scripts. Article headers use a plain text
 // entrance; a loaded translation can be selected without navigating away from the text.
-export function ReadingLangMenu({ choice, text, title, originalLang, entryId, translating, align = "end", className, plain = false, onSelectLanguage, label, searchForLanguage }: {
+export function ReadingLangMenu({ choice, text, title, originalLang, entryId, translating, align = "end", className, plain = false, onSelectLanguage, label, searchForLanguage, markCurrent = true }: {
   choice: ReadingLanguageChoice;
   // The visible name of what is read now, and the main part of the accessible name. Default: the name of the reading language.
   text?: string;
@@ -26,6 +26,7 @@ export function ReadingLangMenu({ choice, text, title, originalLang, entryId, tr
   onSelectLanguage?: (lang: Lang) => boolean;
   label?: string;
   searchForLanguage?: (lang: Lang) => string;
+  markCurrent?: boolean;
 }) {
   const location = useLocation();
   const control = useRef<HTMLDetailsElement>(null);
@@ -56,6 +57,7 @@ export function ReadingLangMenu({ choice, text, title, originalLang, entryId, tr
       <ul>
         {choice.enabled.map(lang => {
           const waiting = translating?.has(lang) ?? false;
+          const current = markCurrent && choice.current === lang;
           const selected = searchForLanguage ? searchForLanguage(lang) : entryId === undefined
             ? readingLangSearch(location.search, lang, choice.usual, choice.ui ?? null)
             : entryReadingLangSearch(location.search, lang, choice, originalLang, entryId);
@@ -66,8 +68,8 @@ export function ReadingLangMenu({ choice, text, title, originalLang, entryId, tr
                 event.preventDefault();
                 if (control.current) control.current.open = false;
               }}
-              aria-current={choice.current === lang ? "page" : undefined} data-translation-pending={waiting || undefined}
-              className={`ui-help block rounded px-2 py-1.5 hover:bg-muted focus-visible:bg-muted ${waiting ? "text-muted-foreground" : "text-foreground"}${choice.current === lang ? " font-medium" : ""}`}>
+              aria-current={current ? "page" : undefined} data-translation-pending={waiting || undefined}
+              className={`ui-help block rounded px-2 py-1.5 hover:bg-muted focus-visible:bg-muted ${waiting ? "text-muted-foreground" : "text-foreground"}${current ? " font-medium" : ""}`}>
               {lang === originalLang ? m.reading_lang_original({ name: LANG_LABELS[lang] }) : LANG_LABELS[lang]}
               {waiting && <span className="sr-only"> <PendingText short /></span>}
             </Link>

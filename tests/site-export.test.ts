@@ -11,6 +11,7 @@ import * as markdownRenderer from "~/lib/markdown.core.server";
 import { frozenMentionKey } from "~/lib/mentions-md.server";
 import { headlineFromBody } from "~/lib/headline.server";
 import { exportSite } from "~/lib/site-export.server";
+import { buildMemberExport, buildObservationExport } from "~/lib/exports.server";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
@@ -18,6 +19,7 @@ import { unified } from "unified";
 import { exportHref, offlineHtml, offlineMarkdown, referencedMedia, type ExportLinks } from "~/lib/site-export-format.server";
 import { m } from "~/paraglide/messages.js";
 import { addMember, closeTestDb, createTestDb } from "./helpers/db";
+import { draftTranslationPrivateMarkers, seedDraftTranslationPrivacy } from "./helpers/draft-translation-privacy";
 
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
 
@@ -84,7 +86,8 @@ beforeAll(async () => {
   await tr("hidden", "primary", "private-hidden-translation");
   await tr("hidden", "primary", "private-hidden-title-translation", { field: "title" });
   await tr("deleted", "primary", "private-deleted-title-translation", { field: "title" });
-  await db.insert(drafts).values({ authorId: "private-account-marker", kind: "topic", lang: "en", body: "private-draft-marker" });
+  const [draft] = await db.insert(drafts).values({ authorId: "private-account-marker", kind: "topic", lang: "en", body: "private-draft-marker" }).returning({ id: drafts.id });
+  await seedDraftTranslationPrivacy(db, draft.id, "private-draft-marker");
   await db.insert(notifications).values({ userId: "private-account-marker", actorId: "hidden-account", kind: "reply_to_topic", entryId: ids.source });
   await addMember(db, "private-stance-marker", "stance_reader");
   await db.insert(stances).values({ questionId: ids.source, userId: "private-stance-marker", position: "agree", area: "ja", version: 987654321 });
@@ -190,7 +193,7 @@ describe("public static site export", () => {
   it("excludes every private marker and disallowed translation from the entire export", async () => {
     for (const file of await allFiles(out)) {
       const contents = (await fs.readFile(file)).toString();
-      for (const marker of [...privateMarkers, "987654321", "excluded-", "unused-primary-marker", "unused-stale-human-marker"]) expect(contents, path.relative(out, file)).not.toContain(marker);
+      for (const marker of [...privateMarkers, ...draftTranslationPrivateMarkers, "987654321", "excluded-", "unused-primary-marker", "unused-stale-human-marker"]) expect(contents, path.relative(out, file)).not.toContain(marker);
     }
     for (const lang of result.languages) {
       for (const id of [ids.hidden, ids.deleted, ids.underHidden, ids.underDeleted]) {
@@ -200,6 +203,16 @@ describe("public static site export", () => {
     }
     for (const id of [ids.hidden, ids.deleted, ids.underHidden, ids.underDeleted, ids.hiddenReply, ids.deletedReply]) expect(result.posts.map(post => post.id)).not.toContain(id);
     expect(result.posts.map(post => post.id)).toEqual(expect.arrayContaining([ids.source, ids.reply]));
+  });
+
+  it("excludes preview terms, translations and reports from member and observation exports", async () => {
+    const member = await buildMemberExport(db, "private-account-marker");
+    const observation = await buildObservationExport(db, { model: null });
+    expect(member.drafts).toEqual([expect.objectContaining({ body: "private-draft-marker" })]);
+    for (const marker of draftTranslationPrivateMarkers) {
+      expect(JSON.stringify(member)).not.toContain(marker);
+      expect(JSON.stringify(observation)).not.toContain(marker);
+    }
   });
 
   it("keeps redacted reply positions and parent links in chronological order", async () => {

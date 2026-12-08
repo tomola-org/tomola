@@ -1,5 +1,5 @@
 {
-  "id": "e99573f2-a384-4ddd-81b2-c4eb01fb4d19",
+  "id": "6348dd34-b4a5-4610-9671-3e6e8d35296f",
   "prevId": "d5f8f6cb-3e73-49fe-9c1e-d1c674863302",
   "version": "7",
   "dialect": "postgresql",
@@ -2635,6 +2635,254 @@
           "value": "(\"draft_receipts\".\"state\" = 'pending' and \"draft_receipts\".\"finished_at\" is null and \"draft_receipts\".\"entry_id\" is null and \"draft_receipts\".\"thread_id\" is null)\n      or (\"draft_receipts\".\"state\" = 'published' and \"draft_receipts\".\"finished_at\" is not null and \"draft_receipts\".\"entry_id\" is not null and \"draft_receipts\".\"thread_id\" is not null)\n      or (\"draft_receipts\".\"state\" = 'discarded' and \"draft_receipts\".\"finished_at\" is not null and \"draft_receipts\".\"entry_id\" is null and \"draft_receipts\".\"thread_id\" is null)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.draft_translation_reports": {
+      "name": "draft_translation_reports",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "draft_translation_reports_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "draft_id": {
+          "name": "draft_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lang": {
+          "name": "lang",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "field": {
+          "name": "field",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_hash": {
+          "name": "source_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "terms_hash": {
+          "name": "terms_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "generation": {
+          "name": "generation",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "failed": {
+          "name": "failed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "excerpt": {
+          "name": "excerpt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "retry_job_id": {
+          "name": "retry_job_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retry_used_at": {
+          "name": "retry_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous": {
+          "name": "previous",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "draft_translation_reports_fingerprint_idx": {
+          "name": "draft_translation_reports_fingerprint_idx",
+          "columns": [
+            {
+              "expression": "draft_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lang",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "field",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "terms_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "draft_translation_reports_draft_id_drafts_id_fk": {
+          "name": "draft_translation_reports_draft_id_drafts_id_fk",
+          "tableFrom": "draft_translation_reports",
+          "tableTo": "drafts",
+          "columnsFrom": [
+            "draft_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "draft_translation_reports_lang_check": {
+          "name": "draft_translation_reports_lang_check",
+          "value": "\"draft_translation_reports\".\"lang\" in ('ja', 'en', 'fr', 'de', 'zh-Hant', 'zh-Hans', 'ko', 'th', 'vi', 'id', 'es')"
+        },
+        "draft_translation_reports_field_check": {
+          "name": "draft_translation_reports_field_check",
+          "value": "\"draft_translation_reports\".\"field\" in ('title', 'body')"
+        },
+        "draft_translation_reports_state_check": {
+          "name": "draft_translation_reports_state_check",
+          "value": "\"draft_translation_reports\".\"state\" in ('pending', 'open', 'resolved', 'withdrawn')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.draft_translation_retry_uses": {
+      "name": "draft_translation_retry_uses",
+      "schema": "",
+      "columns": {
+        "report_id": {
+          "name": "report_id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "reporter_id": {
+          "name": "reporter_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "draft_translation_retry_uses_created_idx": {
+          "name": "draft_translation_retry_uses_created_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "draft_translation_retry_uses_reporter_id_user_id_fk": {
+          "name": "draft_translation_retry_uses_reporter_id_user_id_fk",
+          "tableFrom": "draft_translation_retry_uses",
+          "tableTo": "user",
+          "columnsFrom": [
+            "reporter_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.draft_translations": {
