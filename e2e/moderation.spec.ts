@@ -18,6 +18,7 @@ let sam: Page;
 let reiko: Page;
 let spamPath: string;
 let friendlyPath: string;
+let loggedSpamHidesBefore: number;
 
 test.beforeAll(async ({ browser }) => {
   olgaContext = await browser.newContext({ extraHTTPHeaders: clientHeaders("10.4.0.1") });
@@ -49,6 +50,28 @@ async function postTopic(page: Page, title: string, body: string): Promise<strin
   await page.getByRole("button", { name: enMessages.submit_post, exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
   return new URL(page.url()).pathname;
+}
+
+async function countLoggedSpamHides(page: Page, checkPrivacy = false): Promise<number> {
+  await page.goto("/moderation");
+  const main = page.locator("main");
+  const cell = (column: number, name: string) => page.getByRole("cell", { name, exact: true }).and(page.locator(`td:nth-child(${column})`));
+  const rows = main.locator("tbody tr")
+    .filter({ has: cell(2, enMessages.log_action_hide) })
+    .filter({ has: cell(3, enMessages.reason_spam) })
+    .filter({ has: cell(4, "日本語") });
+  const next = main.locator('nav a[rel="next"]');
+  let count = 0;
+  for (;;) {
+    count += await rows.count();
+    if (checkPrivacy) {
+      const body = await main.innerText();
+      for (const secret of ["olga", "sam", "reiko", "advertisement", "SPAM", "安い"]) expect(body, secret).not.toContain(secret);
+      await expect(main.locator('a:not([href="/nushi/reports"], nav a[rel="prev"], nav a[rel="next"])')).toHaveCount(0);
+    }
+    if ((await next.count()) === 0) return count;
+    await page.goto((await next.getAttribute("href"))!);
+  }
 }
 
 test("the operator signs up and invites a member who posts spam and a member who reads", async () => {
@@ -89,6 +112,8 @@ test("a member reports the post, and a moderator hides it from the queue", async
   await sam.goto(spamPath);
   await expect(sam.getByText(enMessages.flag_summary)).toHaveCount(0);
 
+  loggedSpamHidesBefore = await countLoggedSpamHides(reiko);
+
   // The operator queue shows the report reason and explanation, but not the reporter.
   await olga.goto("/mod");
   const card = olga.locator("section", { hasText: SPAM_TITLE });
@@ -120,14 +145,8 @@ test("the hidden post is a placeholder for members and shown with a mark to its 
 });
 
 test("the public moderation log shows what was done, without who acted, who reported, the note or the post", async () => {
-  await reiko.goto("/moderation");
-  const row = reiko.locator("tbody tr").first();
-  await expect(row.getByRole("cell").nth(1)).toHaveText(enMessages.log_action_hide);
-  await expect(row.getByRole("cell").nth(2)).toHaveText(enMessages.reason_spam);
-  await expect(row.getByRole("cell").nth(3)).toHaveText("日本語");
-  const body = await reiko.locator("main").innerText();
-  for (const secret of ["olga", "sam", "reiko", "advertisement", "SPAM", "安い"]) expect(body, secret).not.toContain(secret);
-  await expect(reiko.locator('main a:not([href="/nushi/reports"])')).toHaveCount(0);
+  // Anonymous rows can share the same labels; this hide must add one matching row.
+  expect(await countLoggedSpamHides(reiko, true)).toBe(loggedSpamHidesBefore + 1);
 });
 
 test("the author is notified of the decision with the explanation and appeals; the operator who decided does not review it", async () => {
