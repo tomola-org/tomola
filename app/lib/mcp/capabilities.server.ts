@@ -22,6 +22,10 @@ export async function memberCapabilities(db: Db, principal: McpPrincipal) {
     if (options.write && !writer.ok) return { status: "writing_unavailable" };
     return { status: "available" };
   };
+  const draftReview = siteUrl("/drafts");
+  const mediaUrl = siteUrl("/api/media");
+  const uploadMedia = availability(["media"], { write: true });
+  const directDraftToken = principal.credential.kind === "token" && principal.credential.tokenKind === "draft";
   return {
     scopes: MCP_SCOPES.filter(scope => principal.scopes.has(scope)),
     writer: writer.ok ? { allowed: true } : { allowed: false, reason: writer.reason },
@@ -31,7 +35,14 @@ export async function memberCapabilities(db: Db, principal: McpPrincipal) {
       readVillages: availability(["read"], { enabled: villages }),
       readDrafts: availability(["draft"]),
       saveDrafts: availability(["draft"], { write: true }),
-      uploadMedia: availability(["media"], { write: true }),
+      uploadMedia: uploadMedia.status === "available" ? {
+        ...uploadMedia,
+        methods: [
+          { type: "ticket", tool: "tomola_media_upload_prepare", requires: ["read_image_bytes", "send_http_post"] },
+          { type: "browser", url: draftReview, draftCreationScope: "draft" },
+          ...(directDraftToken ? [{ type: "rest", url: mediaUrl, authorization: "current_draft_token" }] : []),
+        ],
+      } : uploadMedia,
       prepareEntryEdit: availability(["read", "draft"], { write: true }),
       readEntryEdits: availability(["draft"]),
       readEntryEditContent: availability(["read", "draft"]),
@@ -53,9 +64,9 @@ export async function memberCapabilities(db: Db, principal: McpPrincipal) {
       connectionGuide: siteUrl(CONNECT_MD_PATH),
       connections: siteUrl(CONNECTIONS_SETTINGS_PATH),
       tokens: siteUrl("/settings/tokens"),
-      draftReview: siteUrl("/drafts"),
+      draftReview,
       villages: villages ? siteUrl("/villages") : undefined,
-      uploadMedia: siteUrl("/api/media"),
+      uploadMedia: mediaUrl,
     },
   };
 }

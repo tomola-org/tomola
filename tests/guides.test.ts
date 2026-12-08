@@ -7,12 +7,20 @@ import { loader } from "~/routes/llms-txt";
 import { MEMBER_EXPORT_VERSION } from "~/lib/exports.server";
 import { AI_USE_GUIDANCE, AI_USE_GUIDANCE_TITLE } from "~/lib/api/ai-use-guidance.server";
 import { connectMarkdown, connectPlan } from "~/lib/api/connect.server";
+import { writingMarkdown } from "~/lib/api/writing.server";
 import { expectedPrinciplesStatus } from "./helpers/principles-source";
 
 const BASE = "http://localhost:5173";
 const get = async (path: string, method = "GET") => (await loader({ request: new Request(`${BASE}${path}`, { method }), params: {}, context: {} } as never)) as Awaited<Promise<Response>>;
 
 describe("public guides", () => {
+  it("shares the upload ticket and browser recovery instructions", async () => {
+    const { mcpConnectionGuide } = await import("~/lib/mcp/guide.server");
+    const guides = [connectMarkdown(connectPlan(BASE)), mcpConnectionGuide(), writingMarkdown(BASE), await (await get("/llms.txt")).text()];
+    for (const guide of guides) {
+      for (const term of ["tomola_media_upload_prepare", "expiresAt", "/settings/media", "tomola_draft_get", "expectedVersion"]) expect(guide).toContain(term);
+    }
+  });
   it("documents bounded draft issues and language decisions from shared sources", async () => {
     const { mcpConnectionGuide } = await import("~/lib/mcp/guide.server");
     for (const text of [await (await get("/help/ai.md")).text(), await (await get("/llms.txt")).text(), mcpConnectionGuide()]) expect(text).toContain(DRAFT_RESPONSE_GUIDE);

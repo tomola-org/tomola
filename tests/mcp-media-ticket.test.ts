@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { handleDraftCreate } from "~/lib/api/drafts-api.server";
 import { handleMediaUpload } from "~/lib/api/media-api.server";
-import { consumeMediaUploadTicket } from "~/lib/api/media-tickets.server";
+import * as mediaTickets from "~/lib/api/media-tickets.server";
 import { getAuth } from "~/lib/auth/auth.server";
 import { apiTokens, media, mediaUploadTickets, mcpRevokedToken, oauthClient, oauthConsent, profiles, rateLimits } from "~/lib/db/schema";
 import { createTopic } from "~/lib/entries.server";
@@ -22,6 +22,10 @@ import { BASE, setupRouteHarness, type RouteHarness } from "./helpers/route-harn
 
 const owner = "upload_ticket_owner", viewer = "upload_ticket_viewer";
 const toolName = "tomola_media_upload_prepare";
+const invalidTicket = {
+  error: "invalid_upload_ticket",
+  message: "Get a new ticket with tomola_media_upload_prepare. If requesting a new ticket fails, reconnect.",
+};
 let h: RouteHarness, source: Uint8Array<ArrayBuffer>, pat: string, patId: number;
 const userId = () => h.ids[owner];
 const counter = async (name: string) => {
@@ -104,7 +108,7 @@ const digestOf = (authorization: string) => tokenDigest(authorization.slice("Bea
 async function rowOf(authorization: string) {
   return (await h.db.select().from(mediaUploadTickets).where(eq(mediaUploadTickets.tokenHash, digestOf(authorization))))[0];
 }
-function uploadRequest(authorization: string, body: BodyInit = source, headers: Record<string, string> = {}) {
+function uploadRequest(authorization: string, body: BodyInit | null = source, headers: Record<string, string> = {}) {
   return new Request(`${BASE}/api/media`, { method: "POST", headers: {
     authorization, ...(body instanceof FormData ? {} : { "content-type": "application/octet-stream" }), ...headers,
   }, body });
@@ -183,10 +187,25 @@ it("shares the anonymous IP limit for unknown, expired and already used tickets"
   await charge(key, ANON_IP_LIMIT.limit - 3, ANON_IP_LIMIT.limit);
   for (const [authorization, status] of [[used, 401], [expired, 401], ["Bearer tmu_unknown", 401], [used, 429]] as const) {
     const response = await refusedUpload(authorization, status, { "x-forwarded-for": ip });
-    expect((await response.json()).error).toBe(status === 401 ? "unauthorized" : "rate");
+    expect(await response.json()).toMatchObject(status === 401 ? invalidTicket : { error: "rate" });
+    if (status === 401) expect(response.headers.get("www-authenticate")).toBe("Bearer");
   }
   expect(await counter(key)).toBe(ANON_IP_LIMIT.limit + 1);
   expect(await imageCounters()).toEqual([1, 1]);
+});
+
+it("keeps unauthorized responses for direct credentials and anonymous uploads", async () => {
+  const { token, expiry } = await oauth();
+  await revokeApiToken(h.db, userId(), patId);
+  await h.db.insert(mcpRevokedToken).values({ id: tokenDigest(token), expiresAt: expiry });
+  for (const authorization of ["", `Bearer ${pat}`, `Bearer ${token}`]) {
+    const response = await refusedUpload(authorization, 401);
+    expect(await response.json()).toEqual({
+      error: "unauthorized",
+      message: "Send a valid Bearer token. Cookies and URL tokens are not accepted.",
+    });
+    expect(response.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`);
+  }
 });
 
 it("accepts upload tickets only on POST /api/media", async () => {
@@ -240,6 +259,25 @@ it("keeps the tool on the member endpoint and rejects every input field", async 
   expect(await prepares()).toBe(0);
 });
 
+it("advertises available upload methods for OAuth and draft tokens", async () => {
+  const { token } = await oauth();
+  const draftReview = `${BASE}/drafts`, mediaUrl = `${BASE}/api/media`;
+  const methods = [
+    { type: "ticket", tool: toolName, requires: ["read_image_bytes", "send_http_post"] },
+    { type: "browser", url: draftReview, draftCreationScope: "draft" },
+  ];
+  const capabilities = (credential: string) => mcp(credential, "tomola_capabilities").then(toolJson);
+  for (const [credential, expected] of [[token, methods], [pat, [...methods, { type: "rest", url: mediaUrl, authorization: "current_draft_token" }]]] as const) {
+    const result = await capabilities(credential);
+    expect(result.links).toMatchObject({ draftReview, uploadMedia: mediaUrl });
+    expect(result.actions.uploadMedia).toEqual({ status: "available", methods: expected });
+  }
+  const limited = await oauth({ scope: "read draft" });
+  expect((await capabilities(limited.token)).actions.uploadMedia).toEqual({ status: "missing_scope", missingScopes: ["media"] });
+  await h.db.update(profiles).set({ suspendedUntil: new Date(Date.now() + 60_000) }).where(eq(profiles.userId, userId()));
+  expect((await capabilities(token)).actions.uploadMedia).toEqual({ status: "writing_unavailable" });
+});
+
 it("keeps a ticket unused when headers, upload allowance or receive admission reject it", async () => {
   const authorization = await ticket();
   await refusedUpload(authorization, 413, { "content-length": String(MEDIA_LIMITS.inputBytes + 1) });
@@ -274,6 +312,39 @@ it("charges a damaged image once and keeps its ticket used", async () => {
   expect(await h.db.select().from(media)).toEqual([]);
 });
 
+it("rejects known empty bodies before consuming the ticket or charging the allowance", async () => {
+  const authorization = await ticket();
+  const requests = [uploadRequest(authorization, null), uploadRequest(authorization, source, { "content-length": "0" })];
+  for (const request of requests) {
+    const response = await handleMediaUpload(request, { db: h.db });
+    expect(response.status).toBe(400);
+    expect(request.bodyUsed).toBe(false);
+    expect((await rowOf(authorization)).consumedAt).toBeNull();
+    expect(await imageCounters()).toEqual([0, 0]);
+  }
+  expect((await send(authorization)).status).toBe(201);
+  expect((await rowOf(authorization)).consumedAt).toBeInstanceOf(Date);
+  expect(await imageCounters()).toEqual([1, 1]);
+});
+
+it("consumes the ticket before reading an empty stream of unknown length", async () => {
+  const authorization = await ticket();
+  let consumedAtRead: Date | null = null;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      consumedAtRead = (await rowOf(authorization)).consumedAt;
+      controller.close();
+    },
+  }, { highWaterMark: 0 });
+  const request = new Request(`${BASE}/api/media`, {
+    method: "POST", headers: { authorization, "content-type": "application/octet-stream" }, body, duplex: "half",
+  } as RequestInit);
+  expect(request.headers.has("content-length")).toBe(false);
+  expect((await handleMediaUpload(request, { db: h.db })).status).toBe(400);
+  expect(consumedAtRead).toBeInstanceOf(Date);
+  expect(await imageCounters()).toEqual([1, 1]);
+});
+
 it("keeps a ticket used after a decoding admission refusal without charging image rates", async () => {
   const authorization = await ticket();
   vi.spyOn(processing, "processUploadedMedia").mockRejectedValueOnce(new MediaError("generic", 503));
@@ -293,6 +364,23 @@ it("redacts the ticket from upload logs and error responses", async () => {
   expect(log).toHaveBeenCalledOnce();
   expect(JSON.stringify(log.mock.calls)).toContain("[credential removed]");
   expect(JSON.stringify(log.mock.calls)).not.toContain("tmu_");
+});
+
+it("logs a safe summary of unexpected ticket issuance failures", async () => {
+  const authorization = await ticket();
+  const { token } = await oauth();
+  vi.spyOn(mediaTickets, "issueMediaUploadTicket").mockRejectedValueOnce(new Error(`Fixture insert failed: ${authorization} ${pat} ${token}`));
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const result = await toolResult(await prepare(token));
+  expect(result.isError).toBe(true);
+  expect(result.content[0].text).toContain("temporarily unavailable");
+  expect(log).toHaveBeenCalledOnce();
+  const details = JSON.stringify(log.mock.calls);
+  expect(details).toContain("Fixture insert failed");
+  for (const credential of [authorization.slice(7), pat, token]) {
+    expect(details).not.toContain(credential);
+    expect(JSON.stringify(result)).not.toContain(credential);
+  }
 });
 
 it("limits unused tickets separately from issuance attempts, including failed calls", async () => {
@@ -382,7 +470,7 @@ it("checks member suspension and rechecks issuer revocation inside the receive s
 it.skipIf(!PG_MODE)("uses one SQL update to consume a ticket once across concurrent PostgreSQL requests", { tags: ["postgres"] }, async () => {
   const authorization = await ticket();
   const tokenHash = digestOf(authorization);
-  const results = await Promise.all(Array.from({ length: 4 }, () => consumeMediaUploadTicket(h.db, tokenHash)));
+  const results = await Promise.all(Array.from({ length: 4 }, () => mediaTickets.consumeMediaUploadTicket(h.db, tokenHash)));
   expect(results.filter(Boolean)).toHaveLength(1);
   expect((await rowOf(authorization)).consumedAt).toBeInstanceOf(Date);
 });
@@ -400,6 +488,7 @@ it.skipIf(!PG_MODE)("admits both simultaneous receive requests but reads, saves 
   const requests = [uploadRequest(authorization), uploadRequest(authorization)];
   const responses = await Promise.all(requests.map(request => handleMediaUpload(request, { db: h.db })));
   expect(responses.map(response => response.status).sort()).toEqual([201, 401]);
+  expect(await responses.find(response => response.status === 401)?.json()).toEqual(invalidTicket);
   expect(requests.filter(request => request.bodyUsed)).toHaveLength(1);
   expect(await h.db.select().from(media)).toHaveLength(1);
   expect(await imageCounters()).toEqual([1, 1]);

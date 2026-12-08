@@ -68,9 +68,13 @@ Your AI connections can read and discard each other’s proposals with the requi
 
 ### Images for drafts
 
-From an MCP client that can send HTTP requests, call `tomola_media_upload_prepare` with no arguments. POST one local image to the returned `uploadUrl` using the returned `authorization` as the `Authorization` header. Keep the ticket out of URLs, drafts and posts. It works once and expires within five minutes. It reserves neither upload allowance nor storage, so the upload can still fail. Use the response's image URL in `tomola_draft_create` and give the member `approvalUrl` for browser review and publication.
+For `uploadMedia`, the capabilities status `available` describes server permissions and writing eligibility. The response lists the available methods and their client requirements. An MCP client that can read image bytes and send an HTTP POST should call `tomola_media_upload_prepare` with no arguments just before sending the image. POST to the returned `uploadUrl` using `authorization` as the `Authorization` header. Keep the ticket out of URLs, drafts and posts. It works once and expires at `expiresAt`, which can be less than five minutes away. It reserves neither upload allowance nor storage. Use the returned image URL in `tomola_draft_create` and give the member `approvalUrl` for browser review.
 
-Request `read draft media` when your connection needs image upload. A client registered without `media` receives `invalid_scope` when it requests `media` and must register again to gain it. Direct REST clients can still send a draft PAT with “Upload images” enabled or an OAuth access token with `media`. If the AI cannot send files, attach the image in the browser.
+For `invalid_upload_ticket`, request a new ticket and reconnect if preparation fails. If the upload times out or disconnects, ask the member to check `/settings/media` before trying again. The server may have already saved the image and consumed the ticket.
+
+Request `read draft media` when your connection needs image upload. A client registered without `media` receives `invalid_scope` when it requests `media` and must register again to gain it. Capabilities advertises direct REST upload only for a draft PAT with “Upload images” enabled. The API also accepts credentials from REST integrations that already hold OAuth's `media` scope.
+
+An AI that cannot send the image can use draft permission to save a topic draft without images. It gives the member the approval link, image files, alt text and placement in its reply. The member attaches the images in the browser. Before continuing the edit, the AI reads the current draft with `tomola_draft_get` and passes its version as `expectedVersion`. This works for drafts made by the member's AI connections.
 
 ### Village destinations
 

@@ -1595,12 +1595,13 @@ describe("connecting an AI tool", () => {
     expect(anonymous.headers.get("www-authenticate")).not.toContain('scope=');
   });
 
-  it("lets an existing client without media registration reach consent again using the MCP challenge scopes", async () => {
+  it.each(["read draft", "read draft offline_access"])("reauthorizes a client registered for %s using the MCP challenge scopes", async registeredScopes => {
     await relogin();
     const clientId = await register({ scope: "read draft offline_access" });
     // Current dynamic registration saves the server's whole scope set. Recreate
     // the stored scope set of a client registered before image uploads existed.
-    await db.update(oauthClient).set({ scopes: ["read", "draft"] }).where(eq(oauthClient.clientId, clientId));
+    await db.update(oauthClient).set({ scopes: registeredScopes.split(" ") }).where(eq(oauthClient.clientId, clientId));
+    await authorize(clientId, {}, registeredScopes, registeredScopes);
     const challenge = await modern("server/discover", "not-a-token");
     expect(challenge.status).toBe(401);
     const scope = /\bscope="([^"]+)"/.exec(challenge.headers.get("www-authenticate")!)![1];
@@ -1608,9 +1609,10 @@ describe("connecting an AI tool", () => {
     expect(response.status).toBe(302);
     const consentUrl = new URL(response.headers.get("location")!, base);
     expect(consentUrl.pathname).toBe("/mcp/consent");
-    expect(await consentLoader({ request: new Request(consentUrl, { headers: { cookie } }) } as never)).toMatchObject({ clientId, scopes: ["read", "draft"] });
-    const renewed = await authorize(clientId, {}, scope, scope);
-    expect(renewed.scope).toBe("read draft");
+    const consentScopes = registeredScopes.split(" ");
+    expect(await consentPage(consentUrl)).toMatchObject({ clientId, scopes: consentScopes });
+    const renewed = await exchangeCode(clientId, await approveConsent(consentUrl, consentScopes));
+    expect(renewed.scope).toBe(registeredScopes);
     expect((await memberCall(renewed.access_token, "tomola_draft_list")).status).toBe(200);
     const unsupported = await startAuthorize(clientId, { scope: `${scope} media`, prompt: "consent" });
     expect(unsupported.status).toBe(400);

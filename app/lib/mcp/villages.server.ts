@@ -57,7 +57,7 @@ export function registerVillageProposalTools(server: McpServer, db: Db, principa
     ? mcpText(JSON.stringify({ ...result.proposal, approvalUrl: siteUrl(villageProposalPath(result.proposal.id)) }), "village_proposal")
     : failure(result.error);
   server.registerTool("tomola_village_change_prepare", {
-    description: "Prepare a change to a shared village you manage. Supply the proposed name, description or icon operation. Icon changes also require media permission. Upload a still image with POST /api/media for a replacement. Give the member approvalUrl to review and apply in the browser." + MCP_CONTENT_WARNING,
+    description: "Prepare a change to a shared village you manage. Supply the proposed name, description or icon operation. Icon changes also require media permission. For a replacement, use tomola_media_upload_prepare to get a ticket, then upload a still image with POST /api/media. Give the member approvalUrl to review and apply in the browser." + MCP_CONTENT_WARNING,
     inputSchema: prepareInput,
     scopeChallenge: context => {
       const parsed = prepareInput.safeParse(context.request.params?.arguments);

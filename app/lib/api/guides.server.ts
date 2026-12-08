@@ -318,9 +318,9 @@ The first block of a thread file is an overview (\`type: index\`): \`replies_rea
 
 For supported Markdown, image preparation, limits and importing a blog post, read ${o}${WRITING_MD_PATH}.
 
-${mediaUploadGuide(o)}
-
 Posts under your name are only those you have confirmed: the API creates a draft, and you read it and publish it in the browser.
+
+${mediaUploadGuide(o)}
 
 ### ${AI_USE_GUIDANCE_TITLE}
 

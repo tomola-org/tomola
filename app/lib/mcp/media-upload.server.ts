@@ -2,8 +2,8 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { exhaustedMediaUploadLimit, mediaUploadRules } from "~/lib/api/media-limits.server";
 import { issueMediaUploadTicket } from "~/lib/api/media-tickets.server";
-import { MCP_RESOURCE_SCOPES } from "~/lib/connect-paths";
 import type { Db } from "~/lib/db/client.server";
+import { redactCredentialTokens, safeErrorText } from "~/lib/error-text.server";
 import { siteUrl } from "~/lib/md/urls.server";
 import { MEDIA_LIMITS, MediaError } from "~/lib/media";
 import { checkMediaStorage } from "~/lib/media-store.server";
@@ -18,11 +18,11 @@ const failure = (message: string) => ({ ...mcpText(message, "error"), isError: t
 export function registerMediaUploadTool(server: McpServer, db: Db, principal: McpPrincipal) {
   const { userId, credential } = principal;
   server.registerTool("tomola_media_upload_prepare", {
-    description: "Issue a short-lived, single-use ticket to upload one local image. Send authorization only as the Authorization header to uploadUrl. Keep it out of URLs, drafts and posts. Uploads use account storage and upload allowances without publishing anything. A ticket does not reserve capacity." + MCP_CONTENT_WARNING,
+    description: "Issue a short-lived, single-use ticket to upload one local image. Use this tool if you can read the image bytes and send an HTTP POST yourself. Otherwise ask the member to add the image on the draft screen. Send authorization only as the Authorization header to uploadUrl. Keep it out of URLs, drafts and posts. Uploads use account storage and upload allowances without publishing anything. A ticket does not reserve capacity." + MCP_CONTENT_WARNING,
     inputSchema: z.object({}).strict(),
     scopeChallenge: ({ authInfo }) => {
       if (!authInfo || authInfo.scopes.includes("media")) return;
-      return { scopes: MCP_RESOURCE_SCOPES, ...(credential.kind === "token" ? { errorDescription: tokenPermission } : {}) };
+      return { scopes: ["read", "draft", "media"], ...(credential.kind === "token" ? { errorDescription: tokenPermission } : {}) };
     },
     annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, async () => {
@@ -48,7 +48,7 @@ export function registerMediaUploadTool(server: McpServer, db: Db, principal: Mc
       }), "media_upload_ticket");
     } catch (error) {
       if (error instanceof MediaError && error.status === 409) return failure(`Image storage limit reached (${error.code}).`);
-      console.error("[mcp] tomola_media_upload_prepare: unexpected error");
+      console.error("[mcp] tomola_media_upload_prepare: unexpected error:", redactCredentialTokens(safeErrorText(error)));
       return failure("Image upload ticket issuance is temporarily unavailable. Try again later.");
     }
   });

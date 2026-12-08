@@ -1,6 +1,10 @@
 import { inspect } from "node:util";
 import { DrizzleQueryError } from "drizzle-orm";
 
+export function redactCredentialTokens(text: string): string {
+  return text.replace(/(?:tmu_|tml_)[A-Za-z0-9_-]*|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[credential removed]");
+}
+
 // Query errors embed bound values in their message and stack. Search wrappers
 // before formatting anything, including messages that copied a nested error.
 export function safeErrorText(error: unknown, opts: { stack?: boolean; name?: boolean } = {}): string {

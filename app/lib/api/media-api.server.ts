@@ -1,6 +1,6 @@
 import { getAuth } from "~/lib/auth/auth.server";
 import { getDb, type Db } from "~/lib/db/client.server";
-import { safeErrorText } from "~/lib/error-text.server";
+import { redactCredentialTokens, safeErrorText } from "~/lib/error-text.server";
 import { siteOrigin } from "~/lib/http/csrf.server";
 import { bearerToken, withMcpAuth } from "~/lib/mcp/auth.server";
 import { MediaError, parseMediaPath } from "~/lib/media";
@@ -15,7 +15,8 @@ import { consumeMediaUploadTicket, findMediaUploadTicket, MEDIA_TICKET_PREFIX, v
 
 const fail = (request: Request, status: number, code: string, message: string, headers: Record<string, string> = {}) => errorResponse(request, "json", status, code, message, headers);
 const writingUnavailable = (request: Request) => fail(request, 403, "forbidden", "Writing is unavailable for this account. Review your account in the browser.");
-const invalidTicket = () => new Response(null, { status: 401 });
+const invalidTicket = (request: Request) => fail(request, 401, "invalid_upload_ticket",
+  "Get a new ticket with tomola_media_upload_prepare. If requesting a new ticket fails, reconnect.", { "WWW-Authenticate": "Bearer" });
 
 async function receiveAndSaveMedia(db: Db, request: Request, userId: string, beforeReceive?: () => Promise<Response | undefined>) {
   const rules = mediaUploadRules(userId);
@@ -64,10 +65,10 @@ async function receiveAndSaveMedia(db: Db, request: Request, userId: string, bef
 
 async function uploadWithTicket(db: Db, request: Request, raw: string) {
   const ticket = await findMediaUploadTicket(db, raw);
-  if (!ticket) return invalidTicket();
+  if (!ticket) return invalidTicket(request);
   const checkIssuer = async () => {
     const result = await verifyTicketIssuer(db, ticket);
-    if (result === "unauthorized") return invalidTicket();
+    if (result === "unauthorized") return invalidTicket(request);
     if (result === "forbidden") return writingUnavailable(request);
   };
   const refusal = await checkIssuer();
@@ -75,7 +76,10 @@ async function uploadWithTicket(db: Db, request: Request, raw: string) {
   return receiveAndSaveMedia(db, request, ticket.userId, async () => {
     const refusal = await checkIssuer();
     if (refusal) return refusal;
-    if (!await consumeMediaUploadTicket(db, ticket.tokenHash)) return invalidTicket();
+    if (!request.body || /^0+$/.test(request.headers.get("content-length") ?? "")) {
+      return fail(request, 400, "generic", "Send an image in the request body.");
+    }
+    if (!await consumeMediaUploadTicket(db, ticket.tokenHash)) return invalidTicket(request);
   });
 }
 
@@ -84,7 +88,8 @@ export async function handleMediaUpload(request: Request, opts: { db?: Db } = {}
   const raw = bearerToken(request);
   try {
     const db = opts.db ?? await getDb();
-    const response = raw?.startsWith(MEDIA_TICKET_PREFIX) ? await uploadWithTicket(db, request, raw)
+    const ticket = raw?.startsWith(MEDIA_TICKET_PREFIX) ? raw : undefined;
+    const response = ticket ? await uploadWithTicket(db, request, ticket)
       : await withMcpAuth(request, { db, auth: await getAuth(), baseURL: siteOrigin() }, async principal => {
         if (!principal.scopes.has("media")) return fail(request, 403, "forbidden", "The upload images permission is required.");
         if (!(await getWriter(db, principal.userId)).ok) return writingUnavailable(request);
@@ -93,16 +98,15 @@ export async function handleMediaUpload(request: Request, opts: { db?: Db } = {}
     if (response.status === 401) {
       const rate = await hitIpLimit(db, request, "anon");
       if (rate && !rate.allowed) return fail(request, 429, "rate", "Too many requests without valid credentials. Try again after the rate window resets.", rateLimitHeaders(rate));
+      if (ticket) return response;
       return fail(request, 401, "unauthorized", "Send a valid Bearer token. Cookies and URL tokens are not accepted.", { "WWW-Authenticate": response.headers.get("www-authenticate") ?? "Bearer" });
     }
     return response;
   } catch (error) {
     if (!(error instanceof MediaError)) {
-      const authorization = request.headers.get("authorization");
-      let detail = safeErrorText(error);
-      if (authorization) detail = detail.replaceAll(authorization, "[credential removed]");
-      if (raw) detail = detail.replaceAll(raw, "[credential removed]");
-      console.error("[media-api] unexpected error for POST /api/media:", detail.replace(/tmu_[A-Za-z0-9_-]*/g, "[credential removed]"));
+      const detail = safeErrorText(error);
+      const redacted = raw && raw.length >= 16 ? detail.replaceAll(raw, "[credential removed]") : detail;
+      console.error("[media-api] unexpected error for POST /api/media:", redactCredentialTokens(redacted));
     }
     const failure = error instanceof MediaError ? error : new MediaError("generic", 500);
     const busy = failure.status === 503;
