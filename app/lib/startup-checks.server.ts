@@ -27,6 +27,7 @@ import { homeTrialEnabled } from "~/lib/home-trial.server";
 import { testSiteEnabled } from "~/lib/site-stage.server";
 import { assertAiQuestionConfig, postAskAiEnabled } from "./ai-question-config.server";
 import { questionModel } from "./ai-question-answer.server";
+import { validateDraftTranslationPreview } from "./draft-translation-config.server";
 import { assertVillageSlugSuggestConfig } from "./village-slug-suggest-config.server";
 import { resolveAiUseConfigurations } from "./ai-use-registry.server";
 import { LlmError } from "./llm/errors.server";
@@ -183,6 +184,7 @@ export function assertStartupConfig(
   assertAiQuestionConfig(env);
   assertNushiConfig(env);
   assertVillageSlugSuggestConfig(env);
+  validateDraftTranslationPreview(env);
   if (postAskAiEnabled(env)) questionModel(env);
   operatorOnlyInvitations(env);
   villagesEnabled(env);

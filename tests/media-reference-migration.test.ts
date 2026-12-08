@@ -51,29 +51,30 @@ it("classifies existing references and accepts writes from older clients", { tim
       { authorId: "migration-writer", mediaId: retained, owned: false },
       { authorId: DELETED_MEMBER_ID, mediaId: retained, owned: true },
     ];
-    const posts = await db.insert(entries).values(fixtures.map(({ authorId, mediaId }) => ({
-      kind: "topic", lang: "en", authorId, body: `![diagram](/media/${mediaId}-1x1.webp)`,
-    }))).returning({ id: entries.id });
-    for (const [index, { id }] of posts.entries()) {
-      await client.query("insert into entry_media (entry_id, media_id) values ($1, $2)", [id, fixtures[index].mediaId]);
+    const posts = [];
+    for (const { authorId, mediaId, owned } of fixtures) {
+      const { rows: [post] } = await client.query<{ id: string }>(`INSERT INTO entries (kind, lang, author_id, body)
+        VALUES ('topic', 'en', $1, $2) RETURNING id`, [authorId, `![diagram](/media/${mediaId}-1x1.webp)`]);
+      const id = Number(post.id);
+      await client.query("insert into entry_media (entry_id, media_id) values ($1, $2)", [id, mediaId]);
+      posts.push({ entryId: id, mediaId, isOwnerReference: owned });
     }
     const countShared = () => client.query(`select count(*)::int as count from entry_media ref
       join entries e on e.id = ref.entry_id join media m on m.id = ref.media_id
       where e.author_id = $1 and m.uploaded_by = $1`, [DELETED_MEMBER_ID]);
     expect((await countShared()).rows).toEqual([{ count: 1 }]);
-    const originalEntries = await db.select().from(entries).orderBy(entries.id);
+    const entryRows = async () => (await client.query(`SELECT to_jsonb(e) - 'translation_terms' AS entry FROM entries e ORDER BY id`)).rows;
+    const originalEntries = await entryRows();
     const originalMedia = await db.select().from(media).orderBy(media.id);
     await migrate(db, { migrationsFolder: migrationsFolder() });
-    expect(await db.select().from(entryMedia).orderBy(entryMedia.entryId)).toEqual(posts.map(({ id }, index) => ({
-      entryId: id, mediaId: fixtures[index].mediaId, isOwnerReference: fixtures[index].owned,
-    })));
+    expect(await db.select().from(entryMedia).orderBy(entryMedia.entryId)).toEqual(posts);
     expect((await countShared()).rows).toEqual([{ count: 1 }]);
-    expect(await db.select().from(entries).orderBy(entries.id)).toEqual(originalEntries);
+    expect(await entryRows()).toEqual(originalEntries);
     expect(await db.select().from(media).orderBy(media.id)).toEqual(originalMedia);
-    await client.query("delete from entry_media where entry_id = $1", [posts[0].id]);
-    await client.query("insert into entry_media (entry_id, media_id) values ($1, $2)", [posts[0].id, original]);
+    await client.query("delete from entry_media where entry_id = $1", [posts[0].entryId]);
+    await client.query("insert into entry_media (entry_id, media_id) values ($1, $2)", [posts[0].entryId, original]);
     expect((await db.select().from(entryMedia).orderBy(entryMedia.entryId))[0]).toEqual({
-      entryId: posts[0].id, mediaId: original, isOwnerReference: null,
+      entryId: posts[0].entryId, mediaId: original, isOwnerReference: null,
     });
   } finally {
     await client.close();

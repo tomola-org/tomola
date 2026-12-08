@@ -90,13 +90,14 @@ export async function previousBodyTranslationLangs(db: Db, entryId: number): Pro
 export async function enqueueTranslations(
   db: Db,
   entry: { id: number; lang: string; sourceHash: string },
-  opts: { previousBodyLangs?: readonly string[]; now?: Date } = {},
+  opts: { previousBodyLangs?: readonly string[]; now?: Date; skipLangs?: readonly Lang[] } = {},
 ): Promise<number> {
   await (await import("./jobs/source-language-jobs.server")).enqueueSourceLanguageCheck(db, entry);
   const [source] = await db.select({ kind: entries.kind, title: entries.title }).from(entries).where(eq(entries.id, entry.id));
   const bodyLangs = await eagerBodyLangs(db, entry.id);
   let created = 0;
   for (const lang of enabledTargetLangs(entry.lang)) {
+    if (opts.skipLangs?.includes(lang)) continue;
     const payload: TranslateJobPayload = { entryId: entry.id, lang, sourceHash: entry.sourceHash };
     if (source?.kind === "topic" && source.title?.trim() && await enqueueTitleTranslation(db, payload, entry.lang)) created++;
     if (!bodyLangs.includes(lang)) {

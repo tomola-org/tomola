@@ -3172,5 +3172,19 @@
   "draft_confirmation_reply_javascript": "Hãy bật JavaScript để đăng câu trả lời này.",
   "draft_confirmation_reload": "Tải lại bản xem trước",
   "draft_review_failed": "Không thể kiểm tra bản nháp. Hãy thử lại.",
-  "draft_review_reload": "Hãy tải lại trang rồi thử lại."
+  "draft_review_reload": "Hãy tải lại trang rồi thử lại.",
+  "draft_translation_check": "Xem bản dịch",
+  "draft_translation_request": "Dịch",
+  "draft_translation_again": "Dịch lại",
+  "draft_translation_retry": "Thử lại",
+  "draft_translation_refresh": "Cập nhật trạng thái",
+  "draft_translation_show_earlier": "Xem bản dịch của phiên bản trước",
+  "draft_translation_publish_notice": "Nếu bạn đăng ngay, người đọc bằng tiếng {language} sẽ thấy bản dịch này.",
+  "draft_translation_old": "Bản nháp đã thay đổi. Bản dịch tiếng {language} là của phiên bản trước.",
+  "draft_translation_missing": "Chưa có bản dịch tiếng {language}.",
+  "draft_translation_budget": "Hiện chưa thể xem trước bản dịch.",
+  "draft_translation_limit": "Bạn có thể yêu cầu dịch lại vào {time}.",
+  "draft_translation_sent": "Tiêu đề và nội dung bản nháp sẽ được gửi cho AI để dịch.",
+  "ai_use_draft_translation": "Xem trước bản dịch của bản nháp",
+  "ai_use_sent_draft_translation": "Tiêu đề và nội dung bản nháp được yêu cầu dịch, ngữ cảnh cần thiết để dịch và bảng thuật ngữ."
 }

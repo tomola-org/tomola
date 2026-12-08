@@ -45,6 +45,7 @@ export function TranslatedEntry({
   showHeading = true,
   reading,
   toolsBefore,
+  standaloneVersionLinks,
   toolsAfter,
   readingActions,
   readingLanguage,
@@ -79,6 +80,7 @@ export function TranslatedEntry({
   readingLanguage?: { choice: ReadingLanguageChoice; translating?: ReadonlySet<Lang> };
   longTranslation?: boolean;
   toolsBefore?: ReactNode;
+  standaloneVersionLinks?: boolean;
   toolsAfter?: ReactNode;
   readingActions?: (lang: SourceLang, details: { available: boolean; allOpen: boolean; toggle: () => void }) => { actions: ReactNode; actionMenu: ReactNode };
   quotable?: boolean;
@@ -116,7 +118,7 @@ export function TranslatedEntry({
   const anchor = `${kind === "topic" ? "p" : "c"}-${id}`;
   // Switches to versions that are not currently shown, limited to versions available to this viewer.
   const options: Array<{ target: Shown; label: string; title?: string }> = [];
-  if (tr && current !== "translation" && (!reading || current !== "original")) options.push({ target: "translation", label: m.show_translation() });
+  if (tr && current !== "translation" && (!reading || standaloneVersionLinks || current !== "original")) options.push({ target: "translation", label: m.show_translation() });
   if (current !== "original") options.push({ target: "original", label: m.show_original() });
   if (older && current !== "older" && (!reading || current !== "original")) {
     options.push({ target: "older", label: reading ? m.reading_show_older() : m.show_older_human(), title: reading ? m.show_older_human() : undefined });
@@ -221,7 +223,7 @@ export function TranslatedEntry({
       setShown("translation");
       return true;
     }} />;
-  const readingControls = reading && (current !== "original" || (display.pending && !display.needsCurrent) || display.unavailable) ? (
+  const readingControls = reading && (current !== "original" || standaloneVersionLinks && !!tr || (display.pending && !display.needsCurrent) || display.unavailable) ? (
     <div className="contents">
       {showing && <TranslationLabel notesOnly kind={showing.kind} engine={showing.engine} fallback={showing.fallback} stale={showing.stale} structureMismatch={showing.structureMismatch} />}
       {showingOlder && <span className="ui-meta text-notice-muted">{m.label_older()}</span>}

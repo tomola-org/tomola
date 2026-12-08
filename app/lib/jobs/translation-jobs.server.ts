@@ -1,3 +1,8 @@
+import { draftTranslationPreviewEnabled } from "~/lib/draft-translation-config.server";
+import { DRAFT_TRANSLATION_BUDGET_ERROR, draftTranslationFingerprint, draftTranslationSource, draftTranslationTarget, estimateDraftTranslation, saveDraftTranslation, topicDraftForTranslation, type DraftTranslationRow } from "~/lib/draft-translations.server";
+import { releaseReservation, reserveUsage } from "~/lib/llm/usage.server";
+import { parseResponsePost } from "~/lib/response-post.server";
+import { withPaidTranslationCalls } from "./paid-translation.server";
 import { recordUntranslatable } from "./source-language-jobs.server";
 import { completeTranslationReports } from "../translation-report-results.server";
 import { lockReviewableEntry, rootTopic, rootTopicOn, reviewableWithTopic } from "../visibility.server";
@@ -6,14 +11,13 @@ import { safeErrorText } from "~/lib/error-text.server";
 import { markdownTask, MarkdownBusyError } from "../markdown-budget.server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "~/lib/db/client.server";
-import { divergences, entries, jobs, translationReports, translations } from "~/lib/db/schema";
+import { divergences, drafts, entries, jobs, translationReports, translations } from "~/lib/db/schema";
 import { isUsablePrimary, pickTranslation, SHOWN_KINDS } from "~/lib/display";
 import { tryRenderTranslationHtml } from "~/lib/entries.server";
 import { FLAG_JUDGED, FLAG_MARKDOWN_BUDGET, FLAG_PROVISIONAL_TITLE, FLAG_RETRIED_AFTER_REPORT, HIDDEN_PRIMARY_FLAGS, NEAR_COPY_FLAGS } from "~/lib/llm/flags";
 import { JUDGE_PROMPT_VERSION } from "~/lib/llm/prompt.server";
 import { LlmError } from "~/lib/llm/errors.server";
 import { BudgetPausedError, hasSavedTranslation, isSecondaryAvailable, jobLlmOptions, judgeDivergence, shouldMeasureDivergence, translate, type LlmOptions, type TranslationOutcome } from "~/lib/llm/index.server";
-import type { GlossaryHint } from "~/lib/llm/types";
 import { isEnabledLang } from "~/lib/enabled-langs.server";
 import type { Lang, SourceLang } from "~/lib/languages";
 import { RENDER_VERSION } from "~/lib/markdown.server";
@@ -24,18 +28,16 @@ import {
   TITLE_TRANSLATE_JOB,
   DIVERGENCE_JOB,
   divergenceDedupeKey,
-  getGlossaryVersion,
-  loadGlossary,
   loadSentences,
-  matchMemberGlossary,
   RETRANSLATE_REPORT_JOB,
   REFRESH_BODY_JOB,
   enqueueCurrentBodyTranslation,
   type TranslateJobPayload,
 } from "~/lib/translations.server";
 import { recordRevision } from "~/lib/translation-revisions.server";
-import { titleBodyContext, TITLE_BODY_MAX_CHARS } from "~/lib/translation-terms";
-import { postTerminologyBodies, postTranslationTermsFor } from "~/lib/translation-terms.server";
+import { TITLE_BODY_MAX_CHARS } from "~/lib/translation-terms";
+import { postTranslationTermsFor } from "~/lib/translation-terms.server";
+import { contextualTitleRequest, glossaryFor, postTranslationField, postTranslationMaterial } from "~/lib/post-translation-request.server";
 import { firstSeenAtForSource } from "~/lib/translation-first-seen.server";
 import { availabilityKey, loadTranslationAvailability } from "~/lib/translation-availability.server";
 import { joinResponsePostLine, localizeResponseBodies, prepareResponsePostTranslation } from "~/lib/response-line.server";
@@ -59,15 +61,7 @@ async function contextForTitle(db: Db, entry: EntryForJob, lang: Lang, title: st
   const rows = await db.select().from(translations).where(and(eq(translations.entryId, entry.id), eq(translations.field, "body"), eq(translations.lang, lang), inArray(translations.kind, [...SHOWN_KINDS])));
   const chosen = pickTranslation(rows, entry.sourceHash, entry.mentionRevision);
   const body = chosen && !chosen.flags.includes("stale") && isUsablePrimary(chosen, entry.sourceHash, entry.mentionRevision) ? chosen : undefined;
-  const context = postTerminologyBodies(entry, body);
-  return {
-    ...terms,
-    titleBodyContext: titleBodyContext(context.body, context.translation, title),
-    protectedContext: {
-      ...terms.protectedContext,
-      titleBodyContext: await markdownTask("protectedTitleBodyContext", [context.body, context.translation, title]),
-    },
-  };
+  return contextualTitleRequest(entry, title, terms, body);
 }
 
 type EntryForJob = {
@@ -210,12 +204,6 @@ export type TranslationJobDeps = {
   llm?: LlmOptions;
 };
 
-// Glossary for this language pair and entries whose terms occur in the source text.
-async function glossaryFor(db: Db, from: SourceLang, to: Lang, text: string): Promise<{ hints: GlossaryHint[]; version: string | null }> {
-  const rows = from === "other" ? [] : await loadGlossary(db, from, to);
-  return { hints: matchMemberGlossary(rows, text, from, to), version: rows.length > 0 ? await getGlossaryVersion(db) : null };
-}
-
 const isRefusal = (error: unknown) => error instanceof LlmError && error.code === "refusal";
 
 // Automatically close retry reports when source edits made the reported translation obsolete.
@@ -256,17 +244,17 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
 
   // Translate with primary; substitute secondary on refusal or repeated failure only when available. skipPrimary means this execution found primary failing; do not try it for later fields.
   const translateWithFallback = async (
-    job: TypedJobRow<typeof TRANSLATE_JOB | typeof TITLE_TRANSLATE_JOB>,
+    job: TypedJobRow<typeof TRANSLATE_JOB | typeof TITLE_TRANSLATE_JOB | "translate_draft">,
     ctx: JobContext,
     req: Parameters<typeof translate>[2],
     state: { skipPrimary: boolean },
     response: Awaited<ReturnType<typeof prepareResponsePostTranslation>> = null,
+    options = llm(ctx),
   ): Promise<{ out: TranslationOutcome; fallback: boolean }> => {
     if (response) req = { ...req, text: response.body };
     const restored = (out: TranslationOutcome, fallback: boolean) => ({
       out: response ? { ...out, text: joinResponsePostLine(response.line, response.body ? out.text : "") } : out, fallback,
     });
-    const options = llm(ctx);
     // Resume inspection of a paid fallback before attempting primary again.
     if (await hasSavedTranslation("secondary", req, options)) {
       try { return restored(await translate(ctx.db, "secondary", req, options), true); }
@@ -286,7 +274,7 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
         if (!isRefusal(error)) state.skipPrimary = true;
         job.payload = { ...job.payload, primaryRefused: isRefusal(error) };
         await ctx.db.update(jobs).set({ payload: sql`${jobs.payload} || ${JSON.stringify({ primaryRefused: isRefusal(error) })}::jsonb` }).where(eq(jobs.id, job.id));
-        console.warn(`[translate] primary failed for job ${job.id} (${safeErrorText(error)}); translating with the secondary engine`);
+        if (job.kind !== "translate_draft") console.warn(`[translate] primary failed for job ${job.id} (${safeErrorText(error)}); translating with the secondary engine`);
       }
     }
     // Rethrow fallback failures unchanged. Refusal immediately becomes failed; other failures trigger job retries.
@@ -294,6 +282,55 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
     catch (error) {
       if (isRefusal(error)) Object.assign(error as object, { sourceContentFailure: job.payload.primaryRefused === true });
       throw error;
+    }
+  };
+
+  const translateDraft: TypedJobHandler<"translate_draft"> = async (job, ctx) => {
+    const options = llm(ctx);
+    if (!draftTranslationPreviewEnabled(options.env)) return;
+    const { db } = ctx;
+    const p = job.payload;
+    const [draft] = await db.select().from(drafts).where(topicDraftForTranslation(p.draftId));
+    if (!draft || !draftTranslationTarget(draft, p.lang, options.env)) return;
+    const fingerprint = draftTranslationFingerprint(draft, p.lang);
+    if (fingerprint.sourceHash !== p.sourceHash || fingerprint.termsHash !== p.termsHash) return;
+    const entry = draftTranslationSource(draft);
+    const responseTo = parseResponsePost(draft.body)?.topicId ?? null;
+    let groupReservation: number | undefined;
+    try {
+      const { material, engine, estimateMicro } = await estimateDraftTranslation(db, draft, p.lang, options);
+      groupReservation = await reserveUsage(db, {
+        engine: engine.id, model: engine.model, purpose: "translate", role: "primary", estimateMicro,
+        now: options.clock?.() ?? ctx.now, env: options.env, normalBudgetOnly: true,
+      });
+      const previewOptions = { ...options, signal: ctx.signal, groupReservation, normalBudgetOnly: true };
+      const state = { skipPrimary: false };
+      const saved: DraftTranslationRow[] = [];
+      // Keep paid intermediate text in this execution only, never in the queue.
+      await withPaidTranslationCalls({}, async () => {}, async () => {
+        for (const field of ["body", "title"] as const) {
+          const text = field === "body" ? entry.body : entry.title;
+          if (!text) continue;
+          const { request, glossaryVersion, response } = await postTranslationField(db, entry, p.lang, field, text, material, {
+            ...(field === "title" ? { titleRequest: () => contextualTitleRequest(entry, text, material.terms, { ...saved[0], kind: "primary" }) } : {}),
+          });
+          const { out, fallback } = await translateWithFallback(job, ctx, request, state, response, previewOptions);
+          if (out.flags.some(flag => HIDDEN_PRIMARY_FLAGS.includes(flag))) throw new LlmError("unavailable", "Draft translation is unusable");
+          saved.push({
+            draftId: draft.id, lang: p.lang, field, generation: job.id, ...fingerprint, responseTo,
+            text: out.text, engine: out.engine, model: out.model, promptVersion: out.promptVersion,
+            glossaryVersion, flags: out.flags, fallback, updatedAt: ctx.clock?.() ?? ctx.now,
+          });
+        }
+      });
+      if (saved.length) await saveDraftTranslation(db, draft, saved);
+    } catch (error) {
+      ctx.signal?.throwIfAborted();
+      if (error instanceof BudgetPausedError) throw new LlmError("unavailable", DRAFT_TRANSLATION_BUDGET_ERROR);
+      // Failure metadata for a private draft must not contain provider output.
+      throw new LlmError("unavailable", "Draft translation could not be completed");
+    } finally {
+      if (groupReservation !== undefined) await releaseReservation(db, groupReservation);
     }
   };
 
@@ -326,8 +363,8 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
     const entry = await loadEntry(db, p);
     if (!entry) return;
     const fields = entry.kind === "topic" ? (["body", "title"] as const) : (["body"] as const);
-    const response = entry.kind === "topic" ? await prepareResponsePostTranslation(db, entry.body, entry.lang, p.lang) : null;
-    const terms = await postTranslationTermsFor(db, entry, p.lang);
+    const material = await postTranslationMaterial(db, entry, p.lang);
+    const { terms } = material;
     if (entry.kind === "topic" && terms.protectedContext.terminology) {
       const body = await existingTranslation(db, entry.id, "body", p.lang, "primary");
       if (!body || !isUsablePrimary(body, p.sourceHash, entry.mentionRevision)) {
@@ -349,24 +386,11 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
       // A topic without a title has no title to translate (and no empty one is sent).
       const text = field === "title" ? entry.title : entry.body;
       if (!text || text.trim() === "") continue;
-      const glossary = await glossaryFor(db, entry.lang, p.lang, field === "body" ? response?.body ?? text : text);
-      // The @mentions of the source body (the members it names) are kept as written; the translation is rendered with the members of the source only.
-      const source = field === "body" ? await resolveSourceMentions(db, entry.body, entry.id) : null;
-      const { out, fallback } = await translateWithFallback(
-        job,
-        ctx,
-        {
-          text,
-          field,
-          from: entry.lang,
-          to: p.lang,
-          glossary: glossary.hints,
-          ...(field === "title" ? await contextForTitle(db, entry, p.lang, text, terms) : terms),
-          ...(source && source.mentions.length > 0 ? { mentions: source.mentions } : {}),
-        },
-        fallbackState,
-        field === "body" ? response : null,
-      );
+      const { request, glossaryVersion, source, response } = await postTranslationField(db, entry, p.lang, field, text, material, {
+        mentionEntryId: entry.id,
+        ...(field === "title" ? { titleRequest: () => contextForTitle(db, entry, p.lang, text, terms) } : {}),
+      });
+      const { out, fallback } = await translateWithFallback(job, ctx, request, fallbackState, response);
       // Render and save translated bodies here inside jobs. Read requests render only when caches are absent or versions are old.
       let rendered: Awaited<ReturnType<typeof tryRenderTranslationHtml>> | undefined;
       try {
@@ -388,7 +412,7 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
           engine: out.engine,
           model: out.model,
           promptVersion: out.promptVersion,
-          glossaryVersion: glossary.version,
+          glossaryVersion,
           sourceHash: p.sourceHash,
           flags: out.flags,
           fallback,
@@ -696,7 +720,7 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
     }
   };
 
-  return defineJobHandlers({ [REFRESH_BODY_JOB]: refreshEditedBody, [TITLE_TRANSLATE_JOB]: translateTitle, translate_entry: async (job, ctx) => {
+  return defineJobHandlers({ translate_draft: translateDraft, [REFRESH_BODY_JOB]: refreshEditedBody, [TITLE_TRANSLATE_JOB]: translateTitle, translate_entry: async (job, ctx) => {
     const p = job.payload;
     const entry = await loadEntry(ctx.db, p);
     if (!entry) return;

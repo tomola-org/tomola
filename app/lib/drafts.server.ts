@@ -1,3 +1,4 @@
+import { carryDraftTranslations } from "~/lib/draft-translations.server";
 import { bodyWithinLimits } from "./body-length";
 import { resolvePostLanguage } from "./lang-detect";
 import { finishDraftReceipt, type DraftPublication } from "./draft-receipts.server";
@@ -542,7 +543,7 @@ export type PublishResult =
   | { ok: false; error: EntryError | "not_found"; village?: string };
 
 // Publish a draft by creating an entry and deleting the draft in one transaction.
-// Delete and retrieve the draft first after checking its author, so concurrent publication creates an entry only once.
+// Lock the draft first so concurrent publication and translation saves serialize.
 // Entry validation failure rolls back the entire transaction and retains the draft.
 // Carry the draft's via into the entry.
 async function publishDraftImplementation(
@@ -555,16 +556,17 @@ async function publishDraftImplementation(
     return await db.transaction(async (tx): Promise<PublishResult> => {
       if (villagesEnabled()) await lockVillageProfile(tx, authorId);
       const [draft] = await tx
-        .delete(drafts)
+        .select().from(drafts)
         .where(and(eq(drafts.id, draftId), eq(drafts.authorId, authorId)))
-        .returning();
+        .for("update");
       if (!draft) return { ok: false, error: "not_found" };
       const via = draft.via as EntryVia;
       const resolved = await resolvePostLanguage(draft.body, draft.lang, draft.lang);
       const common = { ...resolved, body: draft.body, aiAssistance: draft.aiAssistance };
       if (draft.kind === "topic") {
-        const res = await createTopic(tx, authorId, { ...common, title: draft.title, asksStance: draft.asksStance, altOf: draft.altOf }, { via, now: opts.now, responseTo: draft.responseTo, ...(villagesEnabled() ? { villageId: draft.villageId, villageDisplayed: opts.villageDisplayed } : {}) });
+        const res = await createTopic(tx, authorId, { ...common, title: draft.title, asksStance: draft.asksStance, altOf: draft.altOf }, { via, now: opts.now, responseTo: draft.responseTo, carryTranslations: (tx, entry) => carryDraftTranslations(tx, draft, entry), ...(villagesEnabled() ? { villageId: draft.villageId, villageDisplayed: opts.villageDisplayed } : {}) });
         if (!res.ok) throw new PublishFailed(res.error, res.village);
+        await tx.delete(drafts).where(eq(drafts.id, draftId));
         const now = opts.now ?? new Date();
         if (via === "api") await finishDraftReceipt(tx, draftId, { id: res.id, threadId: res.id }, now);
         await recordDraftPublication(tx, res.id, draft, now);
@@ -580,6 +582,7 @@ async function publishDraftImplementation(
         { via, now: opts.now },
       );
       if (!res.ok) throw new PublishFailed(res.error);
+      await tx.delete(drafts).where(eq(drafts.id, draftId));
       const now = opts.now ?? new Date();
       if (via === "api") await finishDraftReceipt(tx, draftId, { id: res.id, threadId }, now);
       await recordDraftPublication(tx, res.id, draft, now);

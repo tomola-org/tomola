@@ -56,6 +56,8 @@ export async function flushUsageSettlements(db: Db, now = new Date()): Promise<v
 
 type MeteringOptions = {
   purpose: UsagePurpose;
+  normalBudgetOnly?: boolean;
+  groupReservation?: number;
   role?: UsageRole;
   // A fixed reservation time or a clock read at admission. Settlement has its own clock.
   now?: Date | (() => Date);
@@ -71,7 +73,7 @@ export function meteredEngine(db: Db, opts: MeteringOptions) {
   const clock = opts.clock ?? (typeof now === "function" ? now : () => now ?? new Date());
   const tokens = (result: Tokens) => result;
   const run = <T>(engine: string, model: string, estimateMicro: number, signal: AbortSignal | undefined, call: () => Promise<T>, usageOf: (result: T) => Tokens, before?: () => Promise<void>) => meteredCall(db, {
-    engine, model, purpose, role, estimateMicro,
+    engine, model, purpose, role, estimateMicro, normalBudgetOnly: opts.normalBudgetOnly, groupReservation: opts.groupReservation,
     now: typeof now === "function" ? now() : now ?? clock(), clock, env, signal,
   }, call, usageOf, before);
 

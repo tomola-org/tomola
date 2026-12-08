@@ -3228,5 +3228,19 @@
   "draft_confirmation_reply_javascript": "Enable JavaScript to publish this reply.",
   "draft_confirmation_reload": "Reload the preview",
   "draft_review_failed": "Could not review the draft. Try again.",
-  "draft_review_reload": "Reload the page and try again."
+  "draft_review_reload": "Reload the page and try again.",
+  "draft_translation_check": "Check a translation",
+  "draft_translation_request": "Translate",
+  "draft_translation_again": "Translate again",
+  "draft_translation_retry": "Try again",
+  "draft_translation_refresh": "Update status",
+  "draft_translation_show_earlier": "Show the earlier translation",
+  "draft_translation_publish_notice": "If you publish now, readers in {language} will see this translation.",
+  "draft_translation_old": "The draft was changed. The {language} translation is for an earlier version.",
+  "draft_translation_missing": "There is no {language} translation yet.",
+  "draft_translation_budget": "Translation previews are unavailable right now.",
+  "draft_translation_limit": "You can request another translation at {time}.",
+  "draft_translation_sent": "The draft title and text will be sent to an AI for translation.",
+  "ai_use_draft_translation": "Draft translation preview",
+  "ai_use_sent_draft_translation": "The title and text of the draft you ask to translate, the context needed for translation, and the glossary."
 }

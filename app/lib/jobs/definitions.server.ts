@@ -43,6 +43,7 @@ export const jobDefinitions = {
   moderation_triage: { schema: z.strictObject({ reportId: id }), priority: DEFAULT_JOB_PRIORITY },
   refresh_edited_body: { schema: z.object({ entryId: id, lang }), priority: DEFAULT_JOB_PRIORITY },
   translate_title: { schema: postTranslationAttempt, priority: 1 },
+  translate_draft: { schema: z.strictObject({ draftId: id, lang, sourceHash: hash, termsHash: hash, primaryRefused: z.boolean().optional() }), priority: 2 },
   translate_entry: { schema: postTranslationAttempt, priority: 2 },
   measure_divergence: { schema: postTranslation, priority: DEFAULT_JOB_PRIORITY },
   retranslate_after_report: { schema: z.object({ reportId: id, entryId: id }), priority: DEFAULT_JOB_PRIORITY },

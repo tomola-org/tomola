@@ -3172,5 +3172,19 @@
   "draft_confirmation_reply_javascript": "Aktifkan JavaScript untuk menerbitkan balasan ini.",
   "draft_confirmation_reload": "Muat ulang pratinjau",
   "draft_review_failed": "Draf tidak dapat ditinjau. Coba lagi.",
-  "draft_review_reload": "Muat ulang halaman dan coba lagi."
+  "draft_review_reload": "Muat ulang halaman dan coba lagi.",
+  "draft_translation_check": "Periksa terjemahan",
+  "draft_translation_request": "Terjemahkan",
+  "draft_translation_again": "Terjemahkan ulang",
+  "draft_translation_retry": "Coba lagi",
+  "draft_translation_refresh": "Perbarui status",
+  "draft_translation_show_earlier": "Lihat terjemahan versi sebelumnya",
+  "draft_translation_publish_notice": "Jika Anda menerbitkannya sekarang, pembaca dalam bahasa {language} akan melihat terjemahan ini.",
+  "draft_translation_old": "Draf telah berubah. Terjemahan bahasa {language} berasal dari versi sebelumnya.",
+  "draft_translation_missing": "Belum ada terjemahan bahasa {language}.",
+  "draft_translation_budget": "Pratinjau terjemahan sedang tidak tersedia.",
+  "draft_translation_limit": "Anda dapat meminta terjemahan lagi pada {time}.",
+  "draft_translation_sent": "Judul dan isi draf akan dikirim ke AI untuk diterjemahkan.",
+  "ai_use_draft_translation": "Pratinjau terjemahan draf",
+  "ai_use_sent_draft_translation": "Judul dan isi draf yang diminta untuk diterjemahkan, konteks yang diperlukan, dan glosarium."
 }

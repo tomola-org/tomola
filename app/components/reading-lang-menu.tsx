@@ -8,7 +8,7 @@ import { m } from "~/paraglide/messages.js";
 
 // Native language links also work without scripts. Article headers use a plain text
 // entrance; a loaded translation can be selected without navigating away from the text.
-export function ReadingLangMenu({ choice, text, title, originalLang, entryId, translating, align = "end", className, plain = false, onSelectLanguage }: {
+export function ReadingLangMenu({ choice, text, title, originalLang, entryId, translating, align = "end", className, plain = false, onSelectLanguage, label, searchForLanguage }: {
   choice: ReadingLanguageChoice;
   // The visible name of what is read now, and the main part of the accessible name. Default: the name of the reading language.
   text?: string;
@@ -24,6 +24,8 @@ export function ReadingLangMenu({ choice, text, title, originalLang, entryId, tr
   className?: string;
   plain?: boolean;
   onSelectLanguage?: (lang: Lang) => boolean;
+  label?: string;
+  searchForLanguage?: (lang: Lang) => string;
 }) {
   const location = useLocation();
   const control = useRef<HTMLDetailsElement>(null);
@@ -44,16 +46,17 @@ export function ReadingLangMenu({ choice, text, title, originalLang, entryId, tr
     return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
   }, []);
   const shown = text ?? LANG_LABELS[choice.current];
-  if (choice.enabled.length < 2) return <span className={className}>{shown}</span>;
+  const name = label ?? m.reading_lang_label();
+  if (choice.enabled.length < (searchForLanguage ? 1 : 2)) return <span className={className}>{shown}</span>;
   return <details ref={control} key={location.key} className={`reading-lang-menu relative ui-meta text-muted-foreground${className ? ` ${className}` : ""}`}>
-    <summary aria-label={`${m.reading_lang_label()}: ${shown}`} title={title} className={`link-ui inline-flex min-h-6 cursor-pointer list-none items-center gap-0.5 whitespace-nowrap [&::-webkit-details-marker]:hidden${plain ? " underline" : ""}`}>
+    <summary aria-label={label ?? `${name}: ${shown}`} title={title} className={`link-ui inline-flex min-h-6 cursor-pointer list-none items-center gap-0.5 whitespace-nowrap [&::-webkit-details-marker]:hidden${plain ? " underline" : ""}`}>
       {shown}{!plain && <ChevronDown aria-hidden="true" className="size-3 shrink-0" />}
     </summary>
-    <nav aria-label={m.reading_lang_label()} className={`absolute z-20 mt-1 min-w-40 max-w-[calc(100vw-2rem)] rounded-lg border bg-popover p-1 shadow-md ${align === "end" ? "end-0" : "start-0"}`}>
+    <nav aria-label={name} className={`absolute z-20 mt-1 min-w-40 max-w-[calc(100vw-2rem)] rounded-lg border bg-popover p-1 shadow-md ${align === "end" ? "end-0" : "start-0"}`}>
       <ul>
         {choice.enabled.map(lang => {
           const waiting = translating?.has(lang) ?? false;
-          const selected = entryId === undefined
+          const selected = searchForLanguage ? searchForLanguage(lang) : entryId === undefined
             ? readingLangSearch(location.search, lang, choice.usual, choice.ui ?? null)
             : entryReadingLangSearch(location.search, lang, choice, originalLang, entryId);
           return <li key={lang}>

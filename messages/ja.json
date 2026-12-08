@@ -2422,5 +2422,19 @@
   "draft_confirmation_reply_javascript": "この返信を公開するには JavaScript を有効にしてください。",
   "draft_confirmation_reload": "プレビューを読み込み直す",
   "draft_review_failed": "下書きを確認できませんでした。もう一度試してください。",
-  "draft_review_reload": "ページを読み直して、もう一度試してください。"
+  "draft_review_reload": "ページを読み直して、もう一度試してください。",
+  "draft_translation_check": "翻訳を確認",
+  "draft_translation_request": "翻訳する",
+  "draft_translation_again": "翻訳し直す",
+  "draft_translation_retry": "もう一度試す",
+  "draft_translation_refresh": "状態を更新",
+  "draft_translation_show_earlier": "前の版の訳を見る",
+  "draft_translation_publish_notice": "このまま公開すると、{language}の読み手にはこの訳が表示されます。",
+  "draft_translation_old": "下書きを変更しました。{language}の訳は、前の版のものです。",
+  "draft_translation_missing": "{language}の訳は、まだありません。",
+  "draft_translation_budget": "いまは翻訳を確認できません。",
+  "draft_translation_limit": "{time}から、また翻訳を頼めます。",
+  "draft_translation_sent": "下書きの題と本文を、訳のためのAIに送ります。",
+  "ai_use_draft_translation": "下書きの訳の確認",
+  "ai_use_sent_draft_translation": "訳の確認を頼んだ下書きの題と本文、訳に必要な文脈、用語集。"
 }

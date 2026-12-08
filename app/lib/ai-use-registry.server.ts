@@ -1,3 +1,4 @@
+import { draftTranslationPreviewEnabled } from "./draft-translation-config.server";
 import { chatNushiEnabled } from "./chat-nushi-config.server";
 import { nushiEnabled, nushiModel } from "./nushi-config.server";
 import { createFigureReader, figureTranslationEnabled } from "./figure-reading.server";
@@ -34,6 +35,7 @@ const moderation = (env: LlmEnv): ModelConfig => {
 // One row defines a use, its copy and its actual resolver. History validation uses these same IDs.
 // Adding a use here does not change engine selection or enable a feature.
 export const AI_USE_DEFINITIONS = {
+  "draft-translation-preview": { label: "ai_use_draft_translation", sent: "ai_use_sent_draft_translation", current: (c: Context) => translation(c.engines.primary) },
   "translation-primary": { label: "ai_use_primary", sent: "ai_use_sent_post", current: (c: Context) => translation(c.engines.primary) },
   "translation-secondary": { label: "ai_use_secondary", sent: "ai_use_sent_post", current: (c: Context) => translation(c.engines.secondary) },
   "translation-retry": { label: "ai_use_retry", sent: "ai_use_sent_retry", current: (c: Context) => translation(c.engines.retry) },
@@ -74,7 +76,7 @@ export function resolveAiUseConfigurations(env: LlmEnv) {
     figure: figureTranslationEnabled(env) ? createFigureReader(env) : null,
     sampleRate: currentDivergenceSampleRate(env),
   };
-  return AI_USE_PURPOSES.filter(purpose => purpose !== "chat-nushi" || chatNushiEnabled(env)).map(purpose => ({ purpose, definition: AI_USE_DEFINITIONS[purpose], config: AI_USE_DEFINITIONS[purpose].current(context) }));
+  return AI_USE_PURPOSES.filter(purpose => (purpose !== "chat-nushi" || chatNushiEnabled(env)) && (purpose !== "draft-translation-preview" || draftTranslationPreviewEnabled(env))).map(purpose => ({ purpose, definition: AI_USE_DEFINITIONS[purpose], config: AI_USE_DEFINITIONS[purpose].current(context) }));
 }
 
 export function readAiUseConfigurations(env: LlmEnv = process.env) {

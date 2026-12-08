@@ -122,12 +122,18 @@ export async function finalizeExpiredReservations(db: Db, now = new Date()): Pro
     .where(and(eq(llmUsage.reserved, true), lt(llmUsage.createdAt, new Date(now.getTime() - RESERVATION_TTL_MS))));
 }
 
+export function fitsNormalTranslationBudget(committed: number, estimate: number, limit: number): boolean {
+  return budgetStateFor(committed, limit) === "normal" && (committed + estimate) * 100 <= limit * DEGRADED_PERCENT;
+}
+
 type ReservationRequest = {
   engine: string;
   model: string;
   purpose: UsagePurpose;
   role: UsageRole;
   estimateMicro: number;
+  normalBudgetOnly?: boolean;
+  groupReservation?: number;
   now: Date;
   env?: LlmEnv;
 };
@@ -143,7 +149,19 @@ export async function reserveUsage(db: Db, req: ReservationRequest): Promise<num
     const budget = await budgetStatus(tx, req.now, req.env ?? process.env, purposes, bucket);
     assertBudget(budget.state, req.purpose, req.now, req.role);
     const committed = await getMonthlyCostMicro(tx, req.now, purposes);
-    if (committed + req.estimateMicro > budget.budgetMicro) throw new BudgetPausedError(budget.state, budgetResumeAt(req.now), req.role, "insufficient");
+    if (req.normalBudgetOnly) {
+      const group = req.groupReservation === undefined ? undefined : await tx.query.llmUsage.findFirst({
+        where: and(eq(llmUsage.id, req.groupReservation), eq(llmUsage.reserved, true)),
+      });
+      const allocated = Math.min(group?.costUsdMicro ?? 0, req.estimateMicro);
+      const fits = fitsNormalTranslationBudget(committed - allocated, req.estimateMicro, budget.budgetMicro);
+      if (!fits) throw new BudgetPausedError(budget.state, budgetResumeAt(req.now), req.role, "insufficient");
+      if (group && allocated > 0) {
+        await tx.update(llmUsage).set({ costUsdMicro: group.costUsdMicro - allocated }).where(eq(llmUsage.id, group.id));
+      }
+    } else if (committed + req.estimateMicro > budget.budgetMicro) {
+      throw new BudgetPausedError(budget.state, budgetResumeAt(req.now), req.role, "insufficient");
+    }
     const [row] = await tx.insert(llmUsage).values({ engine: req.engine, model: req.model, purpose: req.purpose, costUsdMicro: req.estimateMicro, reserved: true, createdAt: req.now }).returning({ id: llmUsage.id });
     return row.id;
   });

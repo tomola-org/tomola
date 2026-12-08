@@ -141,6 +141,7 @@ type TopicCreateOptions<E extends string> = CreateOptions<E> & {
   villageId?: string | null;
   villageDisplayed?: string;
   responseTo?: number | null;
+  carryTranslations?: (tx: Tx, entry: { id: number; title: string | null; body: string; lang: string; sourceHash: string }) => Promise<Lang[]>;
 };
 type CreatedEntry = { ok: true; id: number; reused?: true };
 type CreateFailure<E extends string> = { ok: false; error: EntryError | E; village?: string };
@@ -368,7 +369,8 @@ async function createTopicImplementation<E extends string>(
     await replaceSegments(tx, row.id, parsed.data.body, parsed.data.lang);
     const spamHidden = await inspectEntrySpam(tx, { id: row.id, authorId, body: parsed.data.body, sourceHash: hash }, now);
     if (!spamHidden) {
-      await enqueueTranslations(tx, { id: row.id, lang: parsed.data.lang, sourceHash: hash });
+      const carried = await opts.carryTranslations?.(tx, { id: row.id, title: parsed.data.title, body: parsed.data.body, lang: parsed.data.lang, sourceHash: hash });
+      await enqueueTranslations(tx, { id: row.id, lang: parsed.data.lang, sourceHash: hash }, { skipLangs: carried });
       await enqueueEmbedding(tx, { id: row.id, sourceHash: hash });
     }
     // The original question's Markdown changes (alternative-framing list), so emit a change for it too through meta_changed_at.

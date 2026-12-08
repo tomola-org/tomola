@@ -67,6 +67,7 @@ export const bothModes = [
   ["meta-separators", ".*"],
   ["auth", "the emailed link opens a confirm page|a member signs in with a passkey and confirms its removal"],
   ["draft-preview", ".*"],
+  ["draft-translation-preview", ".*"],
   ["ai-draft", "AI draft confirmation|imported text stays private"],
   ["passkey-enrollment", "legacy publication form"],
   ["settings-order", "AI-link revocation|advanced section fragments"],

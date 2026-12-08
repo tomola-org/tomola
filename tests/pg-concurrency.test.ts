@@ -24,6 +24,7 @@ import { createFakeEngine } from "~/lib/llm/engines/fake.server";
 import type { LlmOptions } from "~/lib/llm/index.server";
 import { deleteEntry, excludeReactions, fixEntry, hideEntry, lockMember, suspendMember } from "~/lib/moderation.server";
 import { changeHomeArea } from "~/lib/profiles.server";
+import { reserveUsage } from "~/lib/llm/usage.server";
 import { hitRateLimit } from "~/lib/rate-limit.server";
 import { rebuildRenderCache, saveRenderedTranslation } from "~/lib/render-cache.server";
 import { resolveMentionTargets } from "~/lib/mentions.server";
@@ -69,6 +70,19 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
   // Close each test's connections at its end. Leaked connections accumulate until file teardown; parallel workers in the all-PostgreSQL pnpm test:pg run can approach the limit of 100.
   afterEach(async () => {
     await scratch?.closeOpened();
+  });
+
+  it("admits only one of two concurrent draft translation budget reservations", async () => {
+    const connection = await scratch.open();
+    const other = await scratch.open();
+    const request = {
+      engine: "fake", model: "fake-1", purpose: "translate", role: "primary",
+      estimateMicro: 500_000, now: new Date("2050-02-01T00:00:00Z"),
+      env: { LLM_MONTHLY_BUDGET_USD: "1" }, normalBudgetOnly: true,
+    } as const;
+    const attempts = await Promise.allSettled([reserveUsage(connection, request), reserveUsage(other, request)]);
+    expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.find(result => result.status === "rejected")).toMatchObject({ reason: { name: "BudgetPausedError" } });
   });
 
   // Topic T authored by a, a's reply R, and member b.

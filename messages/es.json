@@ -3284,5 +3284,19 @@
   "draft_confirmation_reply_javascript": "Activa JavaScript para publicar esta respuesta.",
   "draft_confirmation_reload": "Volver a cargar la vista previa",
   "draft_review_failed": "No se pudo revisar el borrador. Inténtalo de nuevo.",
-  "draft_review_reload": "Recarga la página y vuelve a intentarlo."
+  "draft_review_reload": "Recarga la página y vuelve a intentarlo.",
+  "draft_translation_check": "Revisar una traducción",
+  "draft_translation_request": "Traducir",
+  "draft_translation_again": "Volver a traducir",
+  "draft_translation_retry": "Intentar de nuevo",
+  "draft_translation_refresh": "Actualizar estado",
+  "draft_translation_show_earlier": "Ver la traducción de la versión anterior",
+  "draft_translation_publish_notice": "Si publicas ahora, quienes lean en {language} verán esta traducción.",
+  "draft_translation_old": "El borrador ha cambiado. La traducción al {language} corresponde a una versión anterior.",
+  "draft_translation_missing": "Todavía no hay traducción al {language}.",
+  "draft_translation_budget": "Las vistas previas de traducción no están disponibles en este momento.",
+  "draft_translation_limit": "Puedes solicitar otra traducción a las {time}.",
+  "draft_translation_sent": "El título y el texto del borrador se enviarán a una IA para traducirlos.",
+  "ai_use_draft_translation": "Vista previa de la traducción del borrador",
+  "ai_use_sent_draft_translation": "El título y el texto del borrador que solicitas traducir, el contexto necesario para la traducción y el glosario."
 }

@@ -26,6 +26,8 @@ export type * from "./types";
 
 export type LlmOptions = {
   signal?: AbortSignal;
+  normalBudgetOnly?: boolean;
+  groupReservation?: number;
   // Time for budget month boundaries, default now. Also used for ledger timestamps if clock is absent.
   now?: Date;
   // The time of a call, for the ledger (llm_usage.created_at). A job passes its clock, so a call that took 95 seconds is recorded when it ended, not when the job started

@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 describe.skipIf(!REAL_PG_URL)("additive YouTube video migration", { tags: ["postgres"] }, () => {
-  it("preserves existing rows and accepts the same post writes on both schemas", { timeout: 60_000 }, async () => {
+  it("preserves existing posts and jobs and accepts post writes after migration", { timeout: 60_000 }, async () => {
     const before = migrationsBefore("youtube_cards");
     const scratch = await createScratchDb({ migrate: false });
     try {
@@ -42,9 +42,11 @@ describe.skipIf(!REAL_PG_URL)("additive YouTube video migration", { tags: ["post
       await addMember(db, "migration_writer", "migration_writer");
       vi.stubEnv("VIDEO_CARDS", "");
       const input = { lang: "ja", title: "動画", body };
-      const written = await createTopic(db, "migration_writer", input);
-      expect(written.ok).toBe(true);
-      const projected = () => db.select().from(entries).orderBy(entries.id);
+      const { rows: [written] } = await admin.query(`INSERT INTO entries (kind, lang, author_id, title, body, html, html_version)
+        VALUES ('topic', $1, 'migration_writer', $2, $3, $4, $5) RETURNING id`,
+      [input.lang, input.title, input.body, "<p>録画です。</p>", RENDER_VERSION]);
+      await db.insert(jobs).values({ kind: "translate_entry", payload: { entryId: Number(written.id) } });
+      const projected = async () => (await admin.query(`SELECT to_jsonb(e) - 'translation_terms' AS entry FROM entries e ORDER BY id`)).rows;
       const legacy = await projected();
       const work = await db.select().from(jobs).orderBy(jobs.id);
       await migrate(database, { migrationsFolder: migrationsFolder() });

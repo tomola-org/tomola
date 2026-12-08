@@ -3099,5 +3099,19 @@
   "draft_confirmation_reply_javascript": "이 답글을 게시하려면 JavaScript를 켜 주세요.",
   "draft_confirmation_reload": "미리보기 다시 불러오기",
   "draft_review_failed": "초안을 확인하지 못했습니다. 다시 시도해 주세요.",
-  "draft_review_reload": "페이지를 새로고침한 뒤 다시 시도해 주세요."
+  "draft_review_reload": "페이지를 새로고침한 뒤 다시 시도해 주세요.",
+  "draft_translation_check": "번역 확인",
+  "draft_translation_request": "번역하기",
+  "draft_translation_again": "다시 번역하기",
+  "draft_translation_retry": "다시 시도",
+  "draft_translation_refresh": "상태 새로고침",
+  "draft_translation_show_earlier": "이전 버전 번역 보기",
+  "draft_translation_publish_notice": "지금 공개하면 {language} 독자에게 이 번역이 표시됩니다.",
+  "draft_translation_old": "초안이 변경되었습니다. {language} 번역은 이전 버전의 것입니다.",
+  "draft_translation_missing": "아직 {language} 번역이 없습니다.",
+  "draft_translation_budget": "지금은 번역을 미리 볼 수 없습니다.",
+  "draft_translation_limit": "{time}부터 다시 번역을 요청할 수 있습니다.",
+  "draft_translation_sent": "초안의 제목과 본문을 번역용 AI에 보냅니다.",
+  "ai_use_draft_translation": "초안 번역 미리보기",
+  "ai_use_sent_draft_translation": "번역을 요청한 초안의 제목과 본문, 번역에 필요한 맥락 및 용어집."
 }

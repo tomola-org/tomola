@@ -210,7 +210,8 @@ describe("the new-topic screen", () => {
     expect(posted.location).toBe(`/t/${topic.id}?posted=${topic.id}`);
     expect(topic).toMatchObject({ kind: "topic", asksStance: true, lang: "ja" });
     // No mark and no column: nothing about a proposal is attached to the post
-    expect(Object.keys(topic).filter((k) => /propos|glossary|term/i.test(k))).toEqual([]);
+    expect(Object.keys(topic).filter((k) => k !== "translationTerms" && /propos|glossary|term/i.test(k))).toEqual([]);
+    expect(topic.translationTerms).toBeNull();
     expect((await h.db.select().from(jobs)).some((j) => j.kind.includes("translate"))).toBe(true);
     await runDueJobs(h.db, createTranslationHandlers({ llm: { engines: { primary: createFakeEngine(), secondary: null, judge: null }, env: {} } }), { now: new Date(), limit: 500, logger: { error() {}, warn() {} } });
     const thai = (await h.db.select().from(translations).where(eq(translations.entryId, topic.id))).find((r) => r.lang === "th" && r.field === "body");

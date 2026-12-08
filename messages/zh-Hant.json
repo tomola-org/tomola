@@ -2568,5 +2568,19 @@
   "draft_confirmation_reply_javascript": "請啟用 JavaScript 以發布這則回覆。",
   "draft_confirmation_reload": "重新載入預覽",
   "draft_review_failed": "未能核對草稿。請重試。",
-  "draft_review_reload": "請重新載入頁面後再試。"
+  "draft_review_reload": "請重新載入頁面後再試。",
+  "draft_translation_check": "查看譯文",
+  "draft_translation_request": "翻譯",
+  "draft_translation_again": "重新翻譯",
+  "draft_translation_retry": "重試",
+  "draft_translation_refresh": "重新整理狀態",
+  "draft_translation_show_earlier": "查看上一版譯文",
+  "draft_translation_publish_notice": "現在發佈的話，使用{language}閱讀的人會看到這份譯文。",
+  "draft_translation_old": "草稿已修改。{language}譯文對應上一版。",
+  "draft_translation_missing": "還沒有{language}譯文。",
+  "draft_translation_budget": "目前無法預覽譯文。",
+  "draft_translation_limit": "你可以在 {time} 再次請求翻譯。",
+  "draft_translation_sent": "草稿的標題和內文將傳送給 AI 翻譯。",
+  "ai_use_draft_translation": "草稿譯文預覽",
+  "ai_use_sent_draft_translation": "請求翻譯的草稿標題和內文、翻譯所需的上下文及詞彙表。"
 }

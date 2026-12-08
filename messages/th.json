@@ -3176,5 +3176,19 @@
   "draft_confirmation_reply_javascript": "เปิด JavaScript เพื่อเผยแพร่ข้อความตอบกลับนี้",
   "draft_confirmation_reload": "โหลดหน้าตัวอย่างใหม่",
   "draft_review_failed": "ตรวจสอบฉบับร่างไม่สำเร็จ โปรดลองอีกครั้ง",
-  "draft_review_reload": "โปรดโหลดหน้านี้ใหม่แล้วลองอีกครั้ง"
+  "draft_review_reload": "โปรดโหลดหน้านี้ใหม่แล้วลองอีกครั้ง",
+  "draft_translation_check": "ตรวจดูคำแปล",
+  "draft_translation_request": "แปล",
+  "draft_translation_again": "แปลใหม่",
+  "draft_translation_retry": "ลองอีกครั้ง",
+  "draft_translation_refresh": "อัปเดตสถานะ",
+  "draft_translation_show_earlier": "ดูคำแปลฉบับก่อนหน้า",
+  "draft_translation_publish_notice": "หากเผยแพร่ตอนนี้ ผู้อ่านภาษา {language} จะเห็นคำแปลนี้",
+  "draft_translation_old": "ฉบับร่างมีการแก้ไข คำแปลภาษา {language} เป็นของฉบับก่อนหน้า",
+  "draft_translation_missing": "ยังไม่มีคำแปลภาษา {language}",
+  "draft_translation_budget": "ขณะนี้ยังตรวจดูคำแปลไม่ได้",
+  "draft_translation_limit": "คุณขอคำแปลอีกครั้งได้เมื่อถึง {time}",
+  "draft_translation_sent": "ระบบจะส่งชื่อเรื่องและเนื้อหาฉบับร่างให้ AI แปล",
+  "ai_use_draft_translation": "การตรวจดูคำแปลฉบับร่าง",
+  "ai_use_sent_draft_translation": "ชื่อเรื่องและเนื้อหาฉบับร่างที่ขอให้แปล บริบทที่จำเป็นต่อการแปล และอภิธานศัพท์"
 }

@@ -546,6 +546,7 @@ export const entries = pgTable(
     lang: text("lang").notNull(),
     langCode: text("lang_code"),
     langSource: text("lang_source").$type<"explicit" | "detected" | "default" | "checked">(),
+    translationTerms: jsonb("translation_terms").$type<{ lang: string; source: string; translation: string }[]>(),
     title: text("title"),
     body: text("body").notNull(),
     // Rendered HTML cache. Re-render when displayed if htmlVersion differs from RENDER_VERSION in markdown.server.ts.
@@ -845,6 +846,7 @@ export const drafts = pgTable(
     threadId: bigint("thread_id", { mode: "number" }).references(() => entries.id),
     parentId: bigint("parent_id", { mode: "number" }).references(() => entries.id),
     lang: text("lang").notNull(),
+    translationTerms: jsonb("translation_terms").$type<{ lang: string; source: string; translation: string }[]>(),
     title: text("title"),
     body: text("body").notNull().default(""),
     // Every mutation advances this version, including AI edits, so approval cannot silently publish a later draft.
@@ -1123,6 +1125,32 @@ export const aiQuestionReports = pgTable("ai_question_reports", {
 // source_hash is the source version when this translation was created or verified (entries.source_hash). Do not display stale primary translations; retranslate them.
 // Keep human translations when the source changes, adding "stale" to flags. Other flags include structure_mismatch and retried_after_report (retranslated after a mistranslation report; app/lib/llm/flags.ts).
 // html/html_version cache rendered body translations using the same rules as entries.html. Title translations are plaintext and do not use them.
+export const draftTranslations = pgTable(
+  "draft_translations",
+  {
+    draftId: bigint("draft_id", { mode: "number" }).notNull().references(() => drafts.id, { onDelete: "cascade" }),
+    lang: text("lang").notNull(),
+    field: text("field").$type<"body" | "title">().notNull(),
+    generation: bigint("generation", { mode: "number" }).notNull(),
+    sourceHash: text("source_hash").notNull(),
+    termsHash: text("terms_hash").notNull(),
+    responseTo: bigint("response_to", { mode: "number" }),
+    text: text("text").notNull(),
+    engine: text("engine").notNull(),
+    model: text("model").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    glossaryVersion: text("glossary_version"),
+    flags: text("flags").array().notNull(),
+    fallback: boolean("fallback").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.draftId, t.lang, t.field] }),
+    check("draft_translations_lang_check", oneOf(t.lang, LANGS)),
+    check("draft_translations_field_check", oneOf(t.field, ["title", "body"])),
+  ],
+);
+
 export const translations = pgTable(
   "translations",
   {

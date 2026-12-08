@@ -1,8 +1,8 @@
-import { and, eq } from "drizzle-orm";
-import { data, Link, type ShouldRevalidateFunctionArgs } from "react-router";
+import { data, Link, redirect, type ShouldRevalidateFunctionArgs } from "react-router";
 import { useEffect, useState } from "react";
 import type { Route } from "./+types/draft-preview";
 import { ArticleByline, ArticleSignature, ArticleVillageLink } from "~/components/article-byline";
+import { DraftTranslationControls, type DraftTranslationRequestFeedback } from "~/components/draft-translation-controls";
 import { RouteError } from "~/components/route-error";
 import { SendButton, EntryForm } from "~/components/entry-form";
 import { SigningChanges, SigningLastEditor } from "~/components/signing-changes";
@@ -13,6 +13,10 @@ import { buttonVariants } from "~/components/ui/button";
 import { requireMember, requireWriter } from "~/lib/auth/session.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { drafts } from "~/lib/db/schema";
+import { draftTranslationPreviewEnabled } from "~/lib/draft-translation-config.server";
+import { draftPreviewTranslationView } from "~/lib/draft-preview-translation-view.server";
+import { draftTranslationTarget, requestDraftTranslation, topicDraftForTranslation } from "~/lib/draft-translations.server";
+import { enabledTargetLangs } from "~/lib/enabled-langs.server";
 import { villageReaderFor } from "~/lib/display-lang.server";
 import { draftAction } from "~/lib/draft-action.server";
 import { clearPreviousDraftView, previousDraftView } from "~/lib/draft-preview-submit";
@@ -49,7 +53,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const { user, profile, db } = await requireMember(request);
   const id = parseIdOrNull(params.id);
   const [row] = id === null ? [] : await db.select().from(drafts)
-    .where(and(eq(drafts.id, id), eq(drafts.authorId, user.id), eq(drafts.kind, "topic")));
+    .where(topicDraftForTranslation(id, user.id));
   if (!row) throw data("Not found", { status: 404, headers: headers() });
   const { body, version, asksStance } = row;
   const title = titleOrNull(row.title);
@@ -75,9 +79,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     uri: row.clientUri,
     at: (row.clientUpdatedAt ?? (row.via === "api" ? row.updatedAt : null))?.toISOString() ?? null,
   };
+  const query = new URL(request.url).searchParams;
+  const langs = draftTranslationPreviewEnabled() ? enabledTargetLangs(row.lang) : [];
+  const target = langs.length ? draftTranslationTarget(row, query.get("translation")) : null;
+  const preview = target ? await draftPreviewTranslationView(db, row, target, query) : null;
   return data({
+    langs, preview,
     id: row.id, version, asksStance, content, headline, html, author, village,
-    reading: readingVersions(html, lang, original),
+    reading: readingVersions(html, lang, preview?.display ?? original),
     posting: posting && { selected: posting.selected, explicit: posting.explicit },
     signingView, editor, requiresReview, confirmation,
     baseline: row.aiBaseline ? { ...row.aiBaseline, lang } : null,
@@ -87,6 +96,20 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
 export async function action(args: Route.ActionArgs) {
   assertSameOrigin(args.request);
+  const url = new URL(args.request.url);
+  if (url.searchParams.has("translationAction")) {
+    if (!draftTranslationPreviewEnabled()) throw data("Not found", { status: 404, headers: headers() });
+    const id = parseIdOrNull(args.params.id);
+    const { db, user } = await requireWriter(args.request);
+    if (id === null || url.searchParams.get("translationAction") !== "request") throw data("Not found", { status: 404, headers: headers() });
+    const result = await requestDraftTranslation(db, user.id, id, url.searchParams.get("translation"));
+    if (result.status === "not_found" || result.status === "invalid_language") throw data("Not found", { status: 404, headers: headers() });
+    if (result.status === "budget" || result.status === "limited" || result.status === "invalid_body") {
+      return data({ translationFeedback: result satisfies DraftTranslationRequestFeedback }, { status: result.status === "limited" ? 429 : result.status === "budget" ? 503 : 400, headers: headers() });
+    }
+    url.searchParams.delete("translationAction");
+    return redirect(`/drafts/${id}/preview${url.search}`, { status: 303, headers: headers() });
+  }
   return draftAction(args, await requireWriter(args.request), true);
 }
 
@@ -106,9 +129,11 @@ export default function DraftPreview({ loaderData, actionData }: Route.Component
   const editPath = `/drafts/${id}`;
   const backState = useDraftPreviewBackState(id);
   const place = village ? postingVillageName(village, author.handle) : m.village_target_unavailable();
-  const error = actionData?.error;
+  const publication = actionData && "error" in actionData ? actionData : undefined;
+  const feedback = actionData && "translationFeedback" in actionData ? actionData.translationFeedback : undefined;
+  const error = publication?.error;
   const conflictMessage = m.draft_preview_conflict();
-  const stale = error === "draft_conflict" || error === "not_found" || error === "village_changed" || actionData?.saved;
+  const stale = error === "draft_conflict" || error === "not_found" || error === "village_changed" || (actionData && "saved" in actionData && actionData.saved);
   return <>
     <EntryForm method="post" action={`${editPath}/preview`} confirmAiDraft={requiresReview} fixedContent draftConflictMessage={conflictMessage}
       className="sticky top-0 z-10 mb-6">
@@ -144,8 +169,13 @@ export default function DraftPreview({ loaderData, actionData }: Route.Component
       </div>}
       <article id={`p-${id}`} className="space-y-2">
         <div className="reading-article-content space-y-2">
-          <TranslatedEntry id={id} kind="topic" {...content} headline={headline} html={html} reading={reading} display={original}
-            toolsBefore={asksStance && <Badge variant="secondary" className="bg-info text-info-foreground">{m.question_badge()}</Badge>}
+          <TranslatedEntry key={`${loaderData.preview?.lang ?? ""}:${loaderData.preview?.display.shown ?? "original"}`}
+            id={id} kind="topic" {...content} headline={headline} html={html} reading={reading}
+            display={loaderData.preview?.display ?? original} standaloneVersionLinks={!!loaderData.preview}
+            toolsBefore={(asksStance || loaderData.langs.length > 0) && <>
+              {asksStance && <Badge variant="secondary" className="bg-info text-info-foreground">{m.question_badge()}</Badge>}
+              {!!loaderData.langs.length && <DraftTranslationControls langs={loaderData.langs} preview={loaderData.preview} feedback={feedback} />}
+            </>}
             meta={<ArticleByline {...author} details={<>
               <ArticleVillageLink village={village} />
               <span>{m.draft_preview_unpublished()}</span>

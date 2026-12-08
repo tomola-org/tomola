@@ -33,6 +33,15 @@ const md = (path = "/ai-use.md", method = "GET") => markdownLoader({ request: ne
 const render = (page: ReturnType<typeof aiUsePage>) => renderInRouter(() => routeElement(AiUse, { loaderData: page }), "/ai-use");
 
 describe("public AI use", () => {
+  it("shows the draft preview provider only while draft translation is enabled", () => {
+    expect(row(aiUsePage("en", fake), "draft-translation-preview")).toBeUndefined();
+    expect(row(aiUsePage("en", { ...fake, DRAFT_TRANSLATION_PREVIEW: "1" }), "draft-translation-preview")).toMatchObject({
+      enabled: true,
+      title: m.ai_use_draft_translation(),
+      sent: expect.stringContaining(m.ai_use_sent_draft_translation()),
+    });
+  });
+
   it("uses actual configured models and settings without making a provider call", () => {
     const fetch = vi.fn(() => { throw new Error("A public information page must not call providers"); });
     vi.stubGlobal("fetch", fetch);

@@ -3284,5 +3284,19 @@
   "draft_confirmation_reply_javascript": "Activez JavaScript pour publier cette réponse.",
   "draft_confirmation_reload": "Recharger l’aperçu",
   "draft_review_failed": "Impossible de vérifier le brouillon. Réessayez.",
-  "draft_review_reload": "Rechargez la page et réessayez."
+  "draft_review_reload": "Rechargez la page et réessayez.",
+  "draft_translation_check": "Vérifier une traduction",
+  "draft_translation_request": "Traduire",
+  "draft_translation_again": "Retraduire",
+  "draft_translation_retry": "Réessayer",
+  "draft_translation_refresh": "Actualiser l’état",
+  "draft_translation_show_earlier": "Voir la traduction précédente",
+  "draft_translation_publish_notice": "Si vous publiez maintenant, les personnes qui lisent en {language} verront cette traduction.",
+  "draft_translation_old": "Le brouillon a changé. La traduction en {language} correspond à une version antérieure.",
+  "draft_translation_missing": "Il n’y a pas encore de traduction en {language}.",
+  "draft_translation_budget": "L’aperçu des traductions est momentanément indisponible.",
+  "draft_translation_limit": "Vous pourrez demander une autre traduction à {time}.",
+  "draft_translation_sent": "Le titre et le texte du brouillon seront envoyés à une IA pour être traduits.",
+  "ai_use_draft_translation": "Aperçu de la traduction d’un brouillon",
+  "ai_use_sent_draft_translation": "Le titre et le texte du brouillon à traduire, le contexte nécessaire à la traduction et le glossaire."
 }
