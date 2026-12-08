@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
-import { captureScreenshot, messageTitleField, state, uiMessages, useMember, waitForFormReady } from "./helpers";
+import { captureScreenshot, formatMessage, messageTitleField, state, uiMessages, useMember, waitForFormReady } from "./helpers";
 import { LANG_LABELS } from "../app/lib/languages";
 
 const enabled = process.env.DRAFT_TRANSLATION_PREVIEW === "1";
@@ -38,7 +38,7 @@ async function evidence(page: Page, name: string) {
   }
 }
 
-test("an author checks a translation and publishes the displayed result", async ({ page }) => {
+test("an author checks a translation and publishes the displayed result", async ({ page, browser }, testInfo) => {
   test.skip(!enabled, "Draft translation disabled");
   const preview = await openPreview(page, "draft_check");
   await page.context().addCookies([{ name: "PARAGLIDE_LOCALE", value: "ja", url: state().baseURL }]);
@@ -66,13 +66,57 @@ test("an author checks a translation and publishes the displayed result", async 
     fs.rmSync(hold, { force: true });
   }
   await expect(body(page)).toHaveAttribute("lang", "fr");
-  const ready = await body(page).innerText();
   await evidence(page, "03-current");
+  const terms = page.locator("#draft-translation-terms");
+  await terms.getByText(m.draft_terms_label, { exact: true }).click();
+  await terms.getByRole("textbox", { name: m.draft_terms_source }).fill("unknown");
+  await terms.locator('input[name="term"]').fill("fougère");
+  await terms.getByRole("button", { name: m.draft_terms_set, exact: true }).click();
+  await expect(terms.getByRole("alert")).toHaveText(m.draft_terms_absent);
+  await expect(terms.getByRole("textbox", { name: m.draft_terms_source })).toHaveValue("unknown");
+  await expect(terms.locator('input[name="term"]')).toHaveValue("fougère");
+  await evidence(page, "04a-term-error");
+  await terms.getByRole("textbox", { name: m.draft_terms_source }).fill("fern");
+  await terms.getByRole("button", { name: m.draft_terms_set, exact: true }).click();
+  await expect(terms).toHaveAttribute("open", "");
+  await expect(terms.getByText("fougère", { exact: true })).toBeVisible();
+  await expect(body(page)).toHaveAttribute("lang", "en");
+  await expect(page.getByRole("button", { name: m.draft_translation_again, exact: true })).toBeVisible();
+  await evidence(page, "04-older-with-terms");
+  await page.getByRole("link", { name: m.draft_translation_show_earlier, exact: true }).click();
+  await expect(body(page)).toHaveAttribute("lang", "fr");
+  await evidence(page, "04b-show-earlier");
+  await page.getByRole("button", { name: m.draft_translation_again, exact: true }).click();
+  await expect.poll(async () => (await (await page.request.get(status)).json()).state).toBe("current");
+  const publishNotice = formatMessage(m.draft_translation_publish_notice, { language: m.language_name_fr });
+  await expect(page.getByText(publishNotice, { exact: true })).toBeVisible();
+  const ready = await body(page).innerText();
+  const markdown = await page.request.get(preview.replace(/\/preview$/, ".md"));
+  expect(await markdown.text()).not.toContain("fougère");
   await page.getByRole("button", { name: m.draft_preview_publish }).click();
   await expect(page).toHaveURL(/\/t\/\d+/);
   await page.goto(`${new URL(page.url()).pathname}?lang=fr`);
   await expect(body(page)).toHaveText(ready);
   await expect(page.locator("[data-article-translation-waiting]")).toHaveCount(0);
+  const published = new URL(page.url()).pathname;
+  const shownMessages = await uiMessages(page);
+  const publishedTerms = page.getByText(shownMessages.author_translation_terms, { exact: true });
+  await publishedTerms.click();
+  await expect(page.getByText("fougère", { exact: true })).toBeVisible();
+  await evidence(page, "07-published-terms");
+  await page.getByRole("link", { name: shownMessages.show_original, exact: true }).click();
+  await expect(publishedTerms).toHaveCount(0);
+  if (testInfo.config.metadata.publicReading) {
+    const reader = await browser.newContext({ baseURL: state().baseURL, ignoreHTTPSErrors: true });
+    try {
+      const guest = await reader.newPage();
+      await guest.goto(`${published}?lang=fr`);
+      const gm = await uiMessages(guest);
+      await expect(guest.getByText(gm.author_translation_terms, { exact: true })).toBeVisible();
+    } finally {
+      await reader.close();
+    }
+  }
 });
 
 test("a native form can request and refresh a draft translation", async ({ browser }) => {
@@ -82,6 +126,12 @@ test("a native form can request and refresh a draft translation", async ({ brows
     const page = await context.newPage();
     const preview = await openPreview(page, "draft_check_native", "A leaf pressed inside a notebook.", false);
     const m = await selectTranslation(page);
+    const terms = page.locator("#draft-translation-terms");
+    await terms.getByText(m.draft_terms_label, { exact: true }).click();
+    await terms.getByRole("textbox", { name: m.draft_terms_source }).fill("leaf");
+    await terms.locator('input[name="term"]').fill("feuille");
+    await terms.getByRole("button", { name: m.draft_terms_set, exact: true }).click();
+    await expect(terms.getByText("feuille", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: m.draft_translation_request, exact: true }).click();
     await expect.poll(async () => (await (await page.request.get(`${preview}/translation?translation=fr`)).json()).state).toBe("current");
     const refresh = page.getByRole("link", { name: m.draft_translation_refresh, exact: true });

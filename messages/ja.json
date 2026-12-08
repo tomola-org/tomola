@@ -2436,5 +2436,20 @@
   "draft_translation_limit": "{time}から、また翻訳を頼めます。",
   "draft_translation_sent": "下書きの題と本文を、訳のためのAIに送ります。",
   "ai_use_draft_translation": "下書きの訳の確認",
-  "ai_use_sent_draft_translation": "訳の確認を頼んだ下書きの題と本文、訳に必要な文脈、用語集。"
+  "ai_use_sent_draft_translation": "訳の確認を頼んだ下書きの題と本文、著者が指定した訳語、訳に必要な文脈、用語集。",
+  "draft_terms_label": "訳語を指定する",
+  "draft_terms_source": "原文の語",
+  "draft_terms_translation": "{language}での訳",
+  "draft_terms_set": "指定する",
+  "draft_terms_remove": "削除",
+  "draft_terms_absent": "原文にありません。",
+  "draft_terms_in_text": "本文に記載",
+  "draft_terms_max": "1つの言語につき{max}個まで。本文に書いた指定を含みます。",
+  "draft_terms_keep": "訳さずに残す語は、同じつづりを入れます。",
+  "draft_terms_public": "指定した訳語は、公開した頁でだれでも読めます。公開した後は変えられません。",
+  "draft_terms_shadowed": "本文の指定が使われます。",
+  "draft_terms_limit": "上限を超えています。",
+  "draft_terms_invalid": "記法を使わず、1行で入力してください。",
+  "draft_terms_length": "原文の語か訳語が長すぎます。",
+  "author_translation_terms": "著者が指定した訳語"
 }

@@ -3298,5 +3298,20 @@
   "draft_translation_limit": "Puedes solicitar otra traducción a las {time}.",
   "draft_translation_sent": "El título y el texto del borrador se enviarán a una IA para traducirlos.",
   "ai_use_draft_translation": "Vista previa de la traducción del borrador",
-  "ai_use_sent_draft_translation": "El título y el texto del borrador que solicitas traducir, el contexto necesario para la traducción y el glosario."
+  "ai_use_sent_draft_translation": "El título y el texto del borrador que solicitas traducir, los términos fijados por el autor, el contexto necesario para la traducción y el glosario.",
+  "draft_terms_label": "Fijar la traducción de un término",
+  "draft_terms_source": "Término en el original",
+  "draft_terms_translation": "Traducción al {language}",
+  "draft_terms_set": "Fijar",
+  "draft_terms_remove": "Quitar",
+  "draft_terms_absent": "No aparece en el original.",
+  "draft_terms_in_text": "Indicado en el texto",
+  "draft_terms_max": "Hasta {max} por idioma, incluidos los que se indiquen en el texto.",
+  "draft_terms_keep": "Para conservar un término sin traducir, escribe la misma grafía.",
+  "draft_terms_public": "Los lectores podrán ver los términos que fijes en la página publicada. Una vez publicados, no podrás cambiarlos.",
+  "draft_terms_shadowed": "Se usa la grafía indicada en el texto.",
+  "draft_terms_limit": "Supera el límite.",
+  "draft_terms_invalid": "Escribe el término en una sola línea de texto sin formato.",
+  "draft_terms_length": "El término original o su traducción es demasiado largo.",
+  "author_translation_terms": "Términos fijados por el autor"
 }

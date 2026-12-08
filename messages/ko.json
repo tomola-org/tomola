@@ -3113,5 +3113,20 @@
   "draft_translation_limit": "{time}부터 다시 번역을 요청할 수 있습니다.",
   "draft_translation_sent": "초안의 제목과 본문을 번역용 AI에 보냅니다.",
   "ai_use_draft_translation": "초안 번역 미리보기",
-  "ai_use_sent_draft_translation": "번역을 요청한 초안의 제목과 본문, 번역에 필요한 맥락 및 용어집."
+  "ai_use_sent_draft_translation": "번역을 요청한 초안의 제목과 본문, 저자가 지정한 번역어, 번역에 필요한 맥락 및 용어집.",
+  "draft_terms_label": "번역어 지정",
+  "draft_terms_source": "원문의 단어",
+  "draft_terms_translation": "{language} 번역",
+  "draft_terms_set": "지정하기",
+  "draft_terms_remove": "삭제",
+  "draft_terms_absent": "원문에 없습니다.",
+  "draft_terms_in_text": "본문에 명시",
+  "draft_terms_max": "본문에 명시한 것을 포함해 언어당 {max}개까지 지정할 수 있습니다.",
+  "draft_terms_keep": "번역하지 않을 단어는 같은 표기로 입력합니다.",
+  "draft_terms_public": "게시된 페이지에서 누구나 지정한 번역어를 볼 수 있습니다. 공개한 뒤에는 수정할 수 없습니다.",
+  "draft_terms_shadowed": "본문에 명시한 표기가 사용됩니다.",
+  "draft_terms_limit": "지정할 수 있는 개수를 초과했습니다.",
+  "draft_terms_invalid": "서식 없이 한 줄로 입력해 주세요.",
+  "draft_terms_length": "원문의 단어나 번역어가 너무 깁니다.",
+  "author_translation_terms": "저자가 지정한 번역어"
 }

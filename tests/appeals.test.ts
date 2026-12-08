@@ -4,6 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAppeal, decideAppeal, getAppealableAction, listOpenAppeals } from "~/lib/appeals.server";
 import { appeals, entries, jobs, moderationActions, notifications, profiles, reports, segments } from "~/lib/db/schema";
 import { createReply, createTopic, getThread, softDeleteEntry } from "~/lib/entries.server";
+import { createTranslationHandlers } from "~/lib/jobs/translation-jobs.server";
+import { runDueJobs } from "~/lib/jobs/queue.server";
+import { createFakeEngine } from "~/lib/llm/engines/fake.server";
 import { createReport, deleteEntry, hideEntry, suspendMember, unhideEntry, listPublicLog } from "~/lib/moderation.server";
 import { listNotifications } from "~/lib/notifications.server";
 import type { ModScope } from "~/lib/roles.server";
@@ -160,6 +163,30 @@ describe("upholding and overturning", () => {
     expect((await db.select().from(jobs)).filter((j) => j.kind === "translate_entry").length).toBe(LANGS.length - 1);
     expect((await db.select().from(moderationActions).orderBy(moderationActions.id)).map((a) => a.action)).toEqual(["suspend", "unsuspend", "delete", "restore"]);
     expect((await getThread(db, topic))!.replies.map((r) => [r.id, r.visibility])).toEqual([[reply, "visible"], [other, "visible"]]);
+  });
+
+  it("preserves specified terms on operator deletion and sends them in translation requests after a successful appeal", async () => {
+    const { db, topic } = await setup();
+    const translationTerms = [{ lang: "fr", source: "話題", translation: "sujet" }] as const;
+    await db.update(entries).set({ translationTerms: [...translationTerms] }).where(eq(entries.id, topic));
+    const deletion = await deleteEntry(db, op("actor"), { entryId: topic, reason: "spam", note: "test" });
+    if (!deletion.ok) throw new Error(deletion.error);
+    expect(await stateOf(db, topic)).toMatchObject({ deletedAt: expect.any(Date), translationTerms });
+    await db.delete(jobs);
+    const appeal = await createAppeal(db, "author", deletion.actionId, "Restore the thread");
+    if (!appeal.ok) throw new Error(appeal.error);
+    expect(await decideAppeal(db, op("reviewer"), appeal.id, { decision: "overturned", note: "Restore the thread" }, { now }))
+      .toMatchObject({ ok: true, reversed: true });
+    expect(await stateOf(db, topic)).toMatchObject({ deletedAt: null, translationTerms });
+    const fake = createFakeEngine();
+    const calls: Parameters<typeof fake.translate>[0][] = [];
+    const handlers = createTranslationHandlers({ llm: { engines: {
+      primary: { ...fake, translate(request) { calls.push(request); return fake.translate(request); } }, secondary: null, judge: null,
+    }, env: { ENABLED_LANGS: "ja,fr" } } });
+    await runDueJobs(db, { translate_entry: handlers.translate_entry }, { now, limit: 50 });
+    expect(calls).toContainEqual(expect.objectContaining({ to: "fr", terminology: expect.objectContaining({ author: ["話題 (French: sujet)"] }) }));
+    await softDeleteEntry(db, topic);
+    expect(await stateOf(db, topic)).toMatchObject({ deletedAt: expect.any(Date), translationTerms: null });
   });
 
   it("decides without a reversal when the decision no longer stands (already reversed, replaced or expired)", async () => {

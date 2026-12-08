@@ -7,6 +7,7 @@ import type { Lang } from "./languages";
 import { FLAG_STRUCTURE_MISMATCH } from "./llm/flags";
 import { withMarkdownPersistedRead } from "./markdown-budget.server";
 import { resolveMentionTargets } from "./mentions.server";
+import { authoredTermsFor } from "./translation-terms.server";
 import { typesetText } from "./typeset-text";
 import { prepareVideoCardDisplay } from "./video-cards.server";
 
@@ -34,5 +35,6 @@ export async function draftPreviewTranslationView(db: Db, draft: TranslationDraf
     shown: translation && !query.getAll("orig").includes(String(draft.id)) ? "translation" : "original",
     translation, pending: false,
   };
-  return { state, canCarry, earlier, hasOlder: !!older, lang, display };
+  const { rows, declarations } = authoredTermsFor(draft, lang);
+  return { state, canCarry, earlier, hasOlder: !!older, lang, display, terms: { rows, declarations } };
 }

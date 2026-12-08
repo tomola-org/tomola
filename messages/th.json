@@ -3190,5 +3190,20 @@
   "draft_translation_limit": "คุณขอคำแปลอีกครั้งได้เมื่อถึง {time}",
   "draft_translation_sent": "ระบบจะส่งชื่อเรื่องและเนื้อหาฉบับร่างให้ AI แปล",
   "ai_use_draft_translation": "การตรวจดูคำแปลฉบับร่าง",
-  "ai_use_sent_draft_translation": "ชื่อเรื่องและเนื้อหาฉบับร่างที่ขอให้แปล บริบทที่จำเป็นต่อการแปล และอภิธานศัพท์"
+  "ai_use_sent_draft_translation": "ชื่อเรื่องและเนื้อหาฉบับร่างที่ขอให้แปล คำแปลที่ผู้เขียนกำหนด บริบทที่จำเป็นต่อการแปล และอภิธานศัพท์",
+  "draft_terms_label": "กำหนดคำแปล",
+  "draft_terms_source": "คำในต้นฉบับ",
+  "draft_terms_translation": "คำแปลภาษา {language}",
+  "draft_terms_set": "กำหนด",
+  "draft_terms_remove": "ลบ",
+  "draft_terms_absent": "ไม่พบในต้นฉบับ",
+  "draft_terms_in_text": "ระบุในเนื้อหา",
+  "draft_terms_max": "สูงสุด {max} คำต่อภาษา รวมคำที่ระบุในเนื้อหา",
+  "draft_terms_keep": "หากต้องการคงคำเดิมไว้ ให้ป้อนตัวสะกดเหมือนต้นฉบับ",
+  "draft_terms_public": "ผู้อ่านจะเห็นคำแปลที่คุณกำหนดในหน้าที่เผยแพร่แล้ว หลังเผยแพร่จะแก้ไขไม่ได้",
+  "draft_terms_shadowed": "ใช้ตัวสะกดที่ระบุไว้ในเนื้อหา",
+  "draft_terms_limit": "เกินจำนวนที่กำหนด",
+  "draft_terms_invalid": "ป้อนคำในบรรทัดเดียวโดยใช้ข้อความธรรมดา",
+  "draft_terms_length": "คำในต้นฉบับหรือคำแปลยาวเกินไป",
+  "author_translation_terms": "คำแปลที่ผู้เขียนกำหนด"
 }

@@ -3242,5 +3242,20 @@
   "draft_translation_limit": "You can request another translation at {time}.",
   "draft_translation_sent": "The draft title and text will be sent to an AI for translation.",
   "ai_use_draft_translation": "Draft translation preview",
-  "ai_use_sent_draft_translation": "The title and text of the draft you ask to translate, the context needed for translation, and the glossary."
+  "ai_use_sent_draft_translation": "The title and text of the draft you ask to translate, terms set by the author, the context needed for translation, and the glossary.",
+  "draft_terms_label": "Set a term",
+  "draft_terms_source": "Term in the original",
+  "draft_terms_translation": "Translation in {language}",
+  "draft_terms_set": "Set",
+  "draft_terms_remove": "Remove",
+  "draft_terms_absent": "Not in the original.",
+  "draft_terms_in_text": "Written in the text",
+  "draft_terms_max": "Up to {max} per language, including those written in the text.",
+  "draft_terms_keep": "To keep a word untranslated, enter the same spelling.",
+  "draft_terms_public": "Readers can see the terms you set on the published page. You cannot change them after publishing.",
+  "draft_terms_shadowed": "The spelling written in the text is used.",
+  "draft_terms_limit": "Over the limit.",
+  "draft_terms_invalid": "Enter a term on one line, using plain text.",
+  "draft_terms_length": "The term or its translation is too long.",
+  "author_translation_terms": "Terms set by the author"
 }

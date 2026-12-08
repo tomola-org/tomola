@@ -93,6 +93,7 @@ export const MEMBER_RATE_LIMITS = {
   topic: { limit: 20, windowSeconds: 3600 },
   reply: { limit: 60, windowSeconds: 3600 },
   edit: { limit: 60, windowSeconds: 3600 },
+  "draft-translation-terms": { limit: 60, windowSeconds: 3600 },
   // Following and unfollowing a topic (POST /follow): 120 per hour per member.
   follow: { limit: 120, windowSeconds: 3600 },
   // Saving and removing a topic (POST /save): 120 per hour per member.

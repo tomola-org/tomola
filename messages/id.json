@@ -3186,5 +3186,20 @@
   "draft_translation_limit": "Anda dapat meminta terjemahan lagi pada {time}.",
   "draft_translation_sent": "Judul dan isi draf akan dikirim ke AI untuk diterjemahkan.",
   "ai_use_draft_translation": "Pratinjau terjemahan draf",
-  "ai_use_sent_draft_translation": "Judul dan isi draf yang diminta untuk diterjemahkan, konteks yang diperlukan, dan glosarium."
+  "ai_use_sent_draft_translation": "Judul dan isi draf yang diminta untuk diterjemahkan, terjemahan istilah yang ditetapkan penulis, konteks yang diperlukan, dan glosarium.",
+  "draft_terms_label": "Tetapkan terjemahan istilah",
+  "draft_terms_source": "Istilah dalam teks asli",
+  "draft_terms_translation": "Terjemahan dalam bahasa {language}",
+  "draft_terms_set": "Tetapkan",
+  "draft_terms_remove": "Hapus",
+  "draft_terms_absent": "Istilah ini tidak ada dalam teks asli.",
+  "draft_terms_in_text": "Tercantum dalam isi tulisan",
+  "draft_terms_max": "Maksimal {max} per bahasa, termasuk yang tercantum dalam isi tulisan.",
+  "draft_terms_keep": "Untuk mempertahankan kata tanpa diterjemahkan, masukkan ejaan yang sama.",
+  "draft_terms_public": "Pembaca dapat melihat terjemahan istilah yang Anda tetapkan di halaman yang diterbitkan. Anda tidak dapat mengubahnya setelah terbit.",
+  "draft_terms_shadowed": "Ejaan yang tercantum dalam isi tulisan digunakan.",
+  "draft_terms_limit": "Melebihi batas.",
+  "draft_terms_invalid": "Masukkan istilah dalam satu baris teks biasa.",
+  "draft_terms_length": "Istilah asli atau terjemahannya terlalu panjang.",
+  "author_translation_terms": "Terjemahan istilah yang ditetapkan penulis"
 }

@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "~/lib/db/client.server";
 import { drafts, draftTranslations, entries, jobs, llmUsage, rateLimits, translations, user } from "~/lib/db/schema";
 import { createDraft, deleteDraft, publishDraft, updateDraft } from "~/lib/drafts.server";
-import { draftTranslationStatus, requestDraftTranslation } from "~/lib/draft-translations.server";
+import { draftTranslationStatus, requestDraftTranslation, updateDraftTranslationTerm } from "~/lib/draft-translations.server";
+import { editEntry } from "~/lib/entries.server";
+import { postTranslationTermsFor } from "~/lib/translation-terms.server";
 import { createTranslationHandlers } from "~/lib/jobs/translation-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
 import { createFakeEngine } from "~/lib/llm/engines/fake.server";
@@ -172,5 +174,101 @@ describe("draft translations", () => {
     await run(db, spy, { ...env, DRAFT_TRANSLATION_PREVIEW: "0" });
     expect(spy).not.toHaveBeenCalled();
     expect(await db.select().from(draftTranslations)).toHaveLength(0);
+  });
+});
+
+
+describe("author terms on drafts", () => {
+  const set = (db: Db, id: number, source: string, translation: string | null, target = "fr") =>
+    updateDraftTranslationTerm(db, "author", id, target, { source, translation }, { env, now });
+  const saved = async (db: Db, id: number) => (await db.select().from(drafts).where(eq(drafts.id, id)))[0];
+
+  it("rejects invalid terms and combines the per-language limit with body declarations", async () => {
+    const declared = Array.from({ length: 8 }, (_, i) => `Tree ${i} (French: arbre ${i}).`).join("\n\n");
+    const { db, id } = await setup({ ...source, body: source.body + "\n\n" + declared });
+    for (const invalid of ["", "word\nother", "word\u0085other", "word\u2066other", "[link](https://example.test)", "![image](file)", "<span>", "`code`", "@author", "https://example.test"]) {
+      expect(await set(db, id, "fern", invalid), invalid).toEqual({ status: "invalid_term" });
+    }
+    expect(await set(db, id, "f".repeat(101), "fougère")).toEqual({ status: "term_too_long" });
+    expect(await set(db, id, "fern", "f".repeat(121))).toEqual({ status: "term_too_long" });
+    expect(await set(db, id, "missing", "fougère")).toEqual({ status: "term_absent" });
+    expect(await set(db, id, "fern", "fougère")).toEqual({ status: "term_limit" });
+    expect(await set(db, id, "fern", "fern", "en")).toEqual({ status: "not_found" });
+    expect(await set(db, id, "fern", "helecho", "es")).toEqual({ status: "not_found" });
+    expect(await saved(db, id)).toMatchObject({ version: 1, translationTerms: null });
+  });
+
+  it("preserves insertion order, increments the draft version, and changes only the selected language's fingerprint", async () => {
+    const { db, id } = await setup();
+    expect(await set(db, id, " fern ", " fougère ")).toEqual({ status: "saved" });
+    expect(await set(db, id, "fern", "シダ", "ja")).toEqual({ status: "saved" });
+    await request(db, id);
+    await request(db, id, "ja");
+    const requests: TranslationRequest[] = [];
+    const fake = createFakeEngine();
+    await run(db, req => { requests.push(req); return fake.translate(req); });
+    expect(requests.filter(req => req.to === "fr").map(req => req.terminology?.author)).toEqual([["fern (French: fougère)"], ["fern (French: fougère)"]]);
+    expect(requests.filter(req => req.to === "ja").map(req => req.terminology?.author)).toEqual([["fern (Japanese: シダ)"], ["fern (Japanese: シダ)"]]);
+    expect(await saved(db, id)).toMatchObject({ version: 3 });
+    expect(await set(db, id, "fern", "fougère commune")).toEqual({ status: "saved" });
+    expect((await status(db, id)).state).toBe("older");
+    expect((await status(db, id, "ja")).state).toBe("current");
+    expect(await work(db)).toHaveLength(2);
+    expect(await set(db, id, "fern", "fougère")).toEqual({ status: "saved" });
+    expect((await status(db, id)).state).toBe("current");
+    expect(await saved(db, id)).toMatchObject({ version: 5, translationTerms: [
+      { lang: "fr", source: "fern", translation: "fougère" }, { lang: "ja", source: "fern", translation: "シダ" },
+    ] });
+    await updateDraft(db, "author", id, { ...source, body: "The fern stands under a different window." });
+    await request(db, id);
+    await run(db);
+    expect((await status(db, id)).state).toBe("current");
+    const published = await publishDraft(db, "author", id, { now });
+    if (!published.ok) throw new Error(published.error);
+    const [entry] = await db.select().from(entries).where(eq(entries.id, published.id));
+    expect(entry.translationTerms).toHaveLength(2);
+    expect(await db.select().from(translations).where(and(eq(translations.entryId, entry.id), eq(translations.lang, "fr")))).toHaveLength(2);
+    expect((await postTranslationTermsFor(db, entry, "ja")).terminology?.author).toEqual(["fern (Japanese: シダ)"]);
+    expect(await editEntry(db, "author", entry.id, { ...source, body: "The fern is growing." })).toMatchObject({ ok: true });
+    expect((await db.select().from(entries).where(eq(entries.id, entry.id)))[0].translationTerms).toEqual(entry.translationTerms);
+  });
+
+  it("uses NFC for matching and retains inactive terms until the author removes them", async () => {
+    const { db, id } = await setup({ ...source, title: "A cafe\u0301" });
+    expect(await set(db, id, "café", "café")).toEqual({ status: "saved" });
+    expect((await postTranslationTermsFor(db, await saved(db, id), "fr")).terminology?.author).toEqual(["café (French: café)"]);
+    await updateDraft(db, "author", id, { ...source, title: "A restaurant" });
+    const missing = await saved(db, id);
+    expect(missing.translationTerms).toEqual([{ lang: "fr", source: "café", translation: "café" }]);
+    expect((await postTranslationTermsFor(db, missing, "fr")).terminology).toBeUndefined();
+    expect(await set(db, id, "café", null)).toEqual({ status: "saved" });
+    expect((await saved(db, id)).translationTerms).toBeNull();
+  });
+
+  it("does not let an older job replace the newer generation after terms change back", async () => {
+    const { db, id } = await setup();
+    const fake = createFakeEngine();
+    await set(db, id, "fern", "A");
+    await request(db, id);
+    let resume!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>(resolve => { resume = resolve; });
+    const running = new Promise<void>(resolve => { started = resolve; });
+    const slow = run(db, async req => {
+      if (req.field === "body") { started(); await gate; }
+      return fake.translate(req);
+    });
+    try {
+      await running;
+      await set(db, id, "fern", "B");
+      await request(db, id);
+      await run(db);
+      await set(db, id, "fern", "A");
+    } finally {
+      resume();
+      await slow;
+    }
+    const queued = await work(db);
+    expect(await status(db, id)).toMatchObject({ state: "older", older: { body: { generation: Math.max(...queued.map(row => row.id)) } } });
   });
 });

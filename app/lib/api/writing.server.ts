@@ -5,6 +5,7 @@ import { MEDIA_LIMITS, MOTION_LIMITS } from "~/lib/media";
 import { siteOrigin } from "~/lib/http/csrf.server";
 import { videoCardsEnabled } from "~/lib/video-cards-config.server";
 import { WRITING_PATH } from "~/lib/writing-paths";
+import { translationTermsGuide } from "./translation-terms-guide.server";
 import { DRAFT_RESPONSE_GUIDE } from "./draft-response-guide";
 import { mediaUploadGuide } from "./media-guide.server";
 
@@ -102,6 +103,8 @@ For HTTP, send \`POST ${origin}/api/drafts\` with a draft Bearer token and \`Con
 ### Read the draft diagnostics
 
 ${DRAFT_RESPONSE_GUIDE}
+
+${translationTermsGuide()}
 
 ${imageHandoff(origin)}
 `;

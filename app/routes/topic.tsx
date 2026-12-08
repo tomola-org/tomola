@@ -5,7 +5,8 @@ import { readNushiAnswer, threadNushi, canRefreshNushi } from "~/lib/nushi.serve
 import { nushiPreferences, nushiTopicDisabled } from "~/lib/nushi-settings.server";
 import { nushiEnabled } from "~/lib/nushi-config.server";
 import { getDb } from "~/lib/db/client.server";
-import { nushiRequests } from "~/lib/db/schema";
+import { authoredTermsFor } from "~/lib/translation-terms.server";
+import { entries, nushiRequests } from "~/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { loadMemberAvatars } from "~/lib/member-avatar.server";
 import { loadDisplayNames, selectDisplayName, selectDisplayNamePresentation } from "~/lib/display-names.server";
@@ -255,6 +256,11 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     synchronizeTopicRead(request),
   ]);
   const displayOf = (id: number): EntryDisplay => displays.get(id) ?? { shown: "original", pending: false, translation: null };
+  const translatedTopic = displayOf(topic.id).translation;
+  if (topicVisible && translatedTopic?.kind === "primary" && !translatedTopic.stale) {
+    const [row] = await db.select({ translationTerms: entries.translationTerms }).from(entries).where(eq(entries.id, topic.id));
+    if (row?.translationTerms?.length) translatedTopic.authorTerms = authoredTermsFor({ ...topic, translationTerms: row.translationTerms }, translatedTopic.lang).active;
+  }
   // "Insightful": only the total, language count and the viewer's own press.
   const reactionsOf = (id: number) => reactions.get(id) ?? NO_REACTIONS;
   const placeholderOf = (e: (typeof thread.replies)[number]): Placeholder => ({ id: e.id, placeholder: e.visibility === "deleted" ? "deleted" : "hidden" });

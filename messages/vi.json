@@ -3186,5 +3186,20 @@
   "draft_translation_limit": "Bạn có thể yêu cầu dịch lại vào {time}.",
   "draft_translation_sent": "Tiêu đề và nội dung bản nháp sẽ được gửi cho AI để dịch.",
   "ai_use_draft_translation": "Xem trước bản dịch của bản nháp",
-  "ai_use_sent_draft_translation": "Tiêu đề và nội dung bản nháp được yêu cầu dịch, ngữ cảnh cần thiết để dịch và bảng thuật ngữ."
+  "ai_use_sent_draft_translation": "Tiêu đề và nội dung bản nháp được yêu cầu dịch, cách dịch do tác giả chỉ định, ngữ cảnh cần thiết để dịch và bảng thuật ngữ.",
+  "draft_terms_label": "Chỉ định cách dịch một từ",
+  "draft_terms_source": "Từ trong bản gốc",
+  "draft_terms_translation": "Cách dịch sang tiếng {language}",
+  "draft_terms_set": "Chỉ định",
+  "draft_terms_remove": "Xóa",
+  "draft_terms_absent": "Không có trong bản gốc.",
+  "draft_terms_in_text": "Đã nêu trong nội dung",
+  "draft_terms_max": "Tối đa {max} từ mỗi ngôn ngữ, kể cả các từ đã nêu trong nội dung.",
+  "draft_terms_keep": "Để giữ nguyên một từ, hãy nhập đúng cách viết trong bản gốc.",
+  "draft_terms_public": "Người đọc có thể xem cách dịch bạn đã chỉ định trên trang đã đăng. Bạn không thể sửa sau khi đăng.",
+  "draft_terms_shadowed": "Cách viết đã nêu trong nội dung sẽ được dùng.",
+  "draft_terms_limit": "Vượt quá giới hạn.",
+  "draft_terms_invalid": "Hãy nhập từ trên một dòng bằng văn bản thuần túy.",
+  "draft_terms_length": "Từ gốc hoặc cách dịch quá dài.",
+  "author_translation_terms": "Cách dịch do tác giả chỉ định"
 }

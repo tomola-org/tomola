@@ -1,5 +1,6 @@
 import { WRITING_MD_PATH } from "~/lib/writing-paths";
 import { DRAFT_RESPONSE_GUIDE } from "~/lib/api/draft-response-guide";
+import { translationTermsGuide } from "~/lib/api/translation-terms-guide.server";
 import { mediaUploadGuide } from "~/lib/api/media-guide.server";
 import { OAUTH_REDIRECT_GUIDANCE, accountsRequirement, clientReferencesMarkdown, clientSetupMarkdown, connectAccountSection, connectManualSection, connectPlan, connectSafetySection, connectVerificationSection } from "~/lib/api/connect.server";
 import { siteUrl } from "~/lib/md/urls.server";
@@ -37,6 +38,8 @@ For tools requiring both read and draft, use OAuth and grant both scopes. Each P
 With read permission, use tomola_thread (original plus optional selected translation and version IDs), tomola_search, tomola_latest (optional sourceLang), tomola_activity (public changes or content-only notifications), tomola_stance_counts (aggregate counts and the shared daily reasons) and tomola_glossary. If villages are enabled, tomola_villages lists active shared public villages. Use tomola_village with a slug for details, your own membership and management eligibility, and visible topics. Pass the returned next_args to the same tool for another page. Personal villages, rosters and invitations are excluded from these tools.
 
 ${DRAFT_RESPONSE_GUIDE}
+
+${translationTermsGuide()}
 
 With draft permission, call tomola_draft_create, tomola_draft_list, tomola_draft_get, tomola_draft_update, tomola_draft_delete or tomola_draft_status. A member's AI connections with draft permission can work on drafts created by any of those connections. Browser-written drafts are excluded. Within each connection, give each intended draft a unique requestId and send identical arguments on retry. Use the current version from get as expectedVersion for update or discard. On conflict, read the current text and merge your changes with edits by the member or another AI. Status reports pending, published, discarded or unknown and supplies entryUrl while the published post is readable. The member opens approvalUrl to review and publish.
 

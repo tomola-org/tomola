@@ -226,6 +226,12 @@ export function TranslatedEntry({
   const readingControls = reading && (current !== "original" || standaloneVersionLinks && !!tr || (display.pending && !display.needsCurrent) || display.unavailable) ? (
     <div className="contents">
       {showing && <TranslationLabel notesOnly kind={showing.kind} engine={showing.engine} fallback={showing.fallback} stale={showing.stale} structureMismatch={showing.structureMismatch} />}
+      {showing && !showing.stale && showing.kind === "primary" && !!showing.authorTerms?.length && <details className="min-w-0 ui-meta">
+        <summary className="link-ui cursor-pointer underline">{m.author_translation_terms()}</summary>
+        <ul className="mt-1 space-y-1">
+          {showing.authorTerms.map(term => <li key={term.source} className="break-words"><span lang={lang}>{term.source}</span> → <span lang={showing.lang}>{term.translation}</span></li>)}
+        </ul>
+      </details>}
       {showingOlder && <span className="ui-meta text-notice-muted">{m.label_older()}</span>}
       {!showing && !showingOlder && display.pending && !display.needsCurrent && <span className="ui-meta text-muted-foreground"><PendingText wait={display.wait} /></span>}
       {!showing && !showingOlder && display.unavailable && <span role="status" className="ui-meta text-muted-foreground">{m.translation_unavailable()}</span>}

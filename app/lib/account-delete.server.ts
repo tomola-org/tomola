@@ -231,7 +231,7 @@ export async function completeAccountDeletion(db: Db, id: string, opts: { now?: 
       await tx.update(entries).set({ html: null, cardHtml: null, htmlVersion: 0 }).where(eq(entries.id, entry.id));
       await tx.update(translations).set({ html: null, htmlVersion: 0 }).where(eq(translations.entryId, entry.id));
     }
-    await tx.update(entries).set({ authorArea: null, html: null, cardHtml: null, htmlVersion: 0 }).where(eq(entries.authorId, userId));
+    await tx.update(entries).set({ authorArea: null, translationTerms: null, html: null, cardHtml: null, htmlVersion: 0 }).where(eq(entries.authorId, userId));
     await tx.update(translations).set({ html: null, htmlVersion: 0 }).where(sql`${translations.entryId} in (${ownIds})`);
     await tx.delete(memberSignatures).where(eq(memberSignatures.userId, userId));
     await tx.delete(schema.passkeyRecoveries).where(eq(schema.passkeyRecoveries.userId, userId));

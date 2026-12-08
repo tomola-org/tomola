@@ -39,6 +39,7 @@ export type OlderView = {
 };
 export type TranslationView = {
   unseenIds?: number[];
+  authorTerms?: ReadonlyArray<{ source: string; translation: string }>;
   lang: Lang;
   // Body translation kind (human > primary), determining the label.
   kind: ShownKind;

@@ -141,6 +141,7 @@ type TopicCreateOptions<E extends string> = CreateOptions<E> & {
   villageId?: string | null;
   villageDisplayed?: string;
   responseTo?: number | null;
+  translationTerms?: typeof entries.$inferInsert.translationTerms;
   carryTranslations?: (tx: Tx, entry: { id: number; title: string | null; body: string; lang: string; sourceHash: string }) => Promise<Lang[]>;
 };
 type CreatedEntry = { ok: true; id: number; reused?: true };
@@ -348,6 +349,7 @@ async function createTopicImplementation<E extends string>(
         langCode,
         langSource: parsed.data.langSource ?? "explicit",
         title: parsed.data.title,
+        translationTerms: opts.translationTerms,
         body: parsed.data.body,
         sourceHash: hash,
         aiAssistance: parsed.data.aiAssistance ?? null,
@@ -576,7 +578,7 @@ export async function softDeleteEntry(
       .update(entries)
       .set({
         deletedAt: now,
-        ...(opts.moderationActionId !== undefined ? { moderationActionId: opts.moderationActionId, moderatedAt: now } : {}),
+        ...(opts.moderationActionId === undefined ? { translationTerms: null } : { moderationActionId: opts.moderationActionId, moderatedAt: now }),
       })
       .where(and(eq(entries.id, entryId), isNull(entries.deletedAt)))
       .returning({ id: entries.id, kind: entries.kind, threadId: entries.threadId, altOf: entries.altOf });

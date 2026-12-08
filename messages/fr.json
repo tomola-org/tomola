@@ -3298,5 +3298,20 @@
   "draft_translation_limit": "Vous pourrez demander une autre traduction à {time}.",
   "draft_translation_sent": "Le titre et le texte du brouillon seront envoyés à une IA pour être traduits.",
   "ai_use_draft_translation": "Aperçu de la traduction d’un brouillon",
-  "ai_use_sent_draft_translation": "Le titre et le texte du brouillon à traduire, le contexte nécessaire à la traduction et le glossaire."
+  "ai_use_sent_draft_translation": "Le titre et le texte du brouillon à traduire, les termes choisis par l’auteur, le contexte nécessaire à la traduction et le glossaire.",
+  "draft_terms_label": "Choisir un terme",
+  "draft_terms_source": "Terme dans l’original",
+  "draft_terms_translation": "Traduction en {language}",
+  "draft_terms_set": "Ajouter",
+  "draft_terms_remove": "Supprimer",
+  "draft_terms_absent": "Absent du texte original.",
+  "draft_terms_in_text": "Indiqué dans le texte",
+  "draft_terms_max": "Jusqu’à {max} par langue, y compris les termes indiqués dans le texte.",
+  "draft_terms_keep": "Pour conserver un mot tel quel, saisissez la même graphie.",
+  "draft_terms_public": "Les lecteurs pourront voir vos choix sur la page publiée. Vous ne pourrez plus les modifier après publication.",
+  "draft_terms_shadowed": "La graphie indiquée dans le texte est utilisée.",
+  "draft_terms_limit": "La limite est dépassée.",
+  "draft_terms_invalid": "Saisissez le terme sur une seule ligne, en texte brut.",
+  "draft_terms_length": "Le terme ou sa traduction est trop long.",
+  "author_translation_terms": "Termes choisis par l’auteur"
 }

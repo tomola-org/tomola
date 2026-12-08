@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { changeAuthoredTerm } from "./authored-translation-terms.server";
 import { bodyWithinLimits } from "./body-length";
 import type { Db, Tx } from "./db/client.server";
 import { drafts, draftTranslations, jobs, translations } from "./db/schema";
@@ -9,9 +10,10 @@ import { resolveEngines, type LlmOptions } from "./llm/index.server";
 import { translationEstimate } from "./llm/metering.server";
 import { getBudgetStatus, getMonthlyCostMicro, fitsNormalTranslationBudget } from "./llm/usage.server";
 import { contextualTitleRequest, postTranslationField, postTranslationMaterial } from "./post-translation-request.server";
-import { hitRateLimit } from "./rate-limit.server";
+import { hitMemberLimit, hitRateLimit } from "./rate-limit.server";
 import { parseResponsePost } from "./response-post.server";
 import { sourceHash } from "./source-hash.server";
+import { authoredTermsFor, postTerminologyBodies } from "./translation-terms.server";
 import { titleOrNull } from "./text";
 import { enqueue } from "./jobs/queue.server";
 
@@ -30,8 +32,9 @@ export function draftTranslationSource(draft: TranslationDraft) {
   return { ...draft, id: 0, title: titleOrNull(draft.title), lang: draft.lang as SourceLang };
 }
 
-export function draftTranslationFingerprint(draft: TranslationDraft, _lang: Lang) {
-  return { sourceHash: sourceHash(draft.title, draft.body, draft.lang), termsHash: sourceHash(null, "[]") };
+export function draftTranslationFingerprint(draft: TranslationDraft, lang: Lang, env?: LlmOptions["env"]) {
+  const lines = authoredTermsFor(draft, lang, env).lines;
+  return { sourceHash: sourceHash(draft.title, draft.body, draft.lang), termsHash: sourceHash(null, JSON.stringify(lines)) };
 }
 
 export function draftTranslationTarget(draft: TranslationDraft, value: unknown, env?: LlmOptions["env"]): Lang | null {
@@ -58,8 +61,8 @@ function usablePair(rows: DraftTranslationRow[], titled: boolean) {
   return { body, title: titled ? title ?? null : null };
 }
 
-function currentPair(draft: TranslationDraft, lang: Lang, rows: DraftTranslationRow[]) {
-  const fingerprint = draftTranslationFingerprint(draft, lang);
+function currentPair(draft: TranslationDraft, lang: Lang, rows: DraftTranslationRow[], env?: LlmOptions["env"]) {
+  const fingerprint = draftTranslationFingerprint(draft, lang, env);
   return usablePair(rows.filter(row => row.sourceHash === fingerprint.sourceHash && row.termsHash === fingerprint.termsHash), !!titleOrNull(draft.title));
 }
 
@@ -105,8 +108,8 @@ export async function requestDraftTranslation(db: Db, authorId: string, id: numb
       if (!draft) return { status: "not_found" } as const;
       const lang = draftTranslationTarget(draft, target, opts.env);
       if (!lang) return { status: "invalid_language" } as const;
-      if (currentPair(draft, lang, await rowsFor(tx, id, lang))) return { status: "ready" } as const;
-      const fingerprint = draftTranslationFingerprint(draft, lang);
+      if (currentPair(draft, lang, await rowsFor(tx, id, lang), opts.env)) return { status: "ready" } as const;
+      const fingerprint = draftTranslationFingerprint(draft, lang, opts.env);
       const [pending] = await tx.select({ id: jobs.id }).from(jobs).where(and(
         matchingJob(id, lang, fingerprint), inArray(jobs.status, ["queued", "running"]),
       ));
@@ -135,6 +138,25 @@ export async function requestDraftTranslation(db: Db, authorId: string, id: numb
   }
 }
 
+export async function updateDraftTranslationTerm(db: Db, authorId: string, id: number, target: unknown,
+  input: { source: string; translation: string | null }, opts: { env?: LlmOptions["env"]; now?: Date } = {}) {
+  return db.transaction(async tx => {
+    const [draft] = await tx.select().from(drafts).where(topicDraftForTranslation(id, authorId)).for("update");
+    if (!draft) return { status: "not_found" } as const;
+    const lang = draftTranslationTarget(draft, target, opts.env);
+    if (!lang) return { status: "not_found" } as const;
+    const rate = await hitMemberLimit(tx, "draft-translation-terms", authorId, opts.now);
+    if (!rate.allowed) return { status: "limited", resetAt: rate.resetAt.toISOString() } as const;
+    const result = changeAuthoredTerm(draft, lang, postTerminologyBodies(draft).body, input.source, input.translation, opts.env);
+    if ("error" in result) return { status: result.error } as const;
+    if (JSON.stringify(draft.translationTerms ?? []) !== JSON.stringify(result.terms)) {
+      await tx.update(drafts).set({ translationTerms: result.terms.length ? result.terms : null,
+        version: sql`${drafts.version} + 1`, updatedAt: opts.now ?? new Date() }).where(eq(drafts.id, id));
+    }
+    return { status: "saved" } as const;
+  });
+}
+
 export async function saveDraftTranslation(db: Db, draft: TranslationDraft, rows: DraftTranslationRow[]) {
   await db.transaction(async tx => {
     const [locked] = await tx.select({ id: drafts.id }).from(drafts)
@@ -149,9 +171,10 @@ export async function saveDraftTranslation(db: Db, draft: TranslationDraft, rows
 
 // Publication has already locked the draft and the new entry is not yet visible.
 export async function carryDraftTranslations(tx: Tx, draft: TranslationDraft, entry: { id: number; title: string | null; body: string; lang: string; sourceHash: string }): Promise<Lang[]> {
-  if (draftTranslationFingerprint(draft, "en").sourceHash !== entry.sourceHash) return [];
+  if (sourceHash(draft.title, draft.body, draft.lang) !== entry.sourceHash) return [];
+  const saved = await tx.selectDistinct({ lang: draftTranslations.lang }).from(draftTranslations).where(eq(draftTranslations.draftId, draft.id));
   const carried: Lang[] = [];
-  for (const lang of enabledTargetLangs(entry.lang)) {
+  for (const lang of enabledTargetLangs(entry.lang).filter(target => saved.some(row => row.lang === target))) {
     const status = await draftTranslationStatus(tx, draft, lang);
     if (!status.canCarry || !status.current || status.current.body.responseTo !== (parseResponsePost(entry.body)?.topicId ?? null)) continue;
     const { body, title } = status.current;

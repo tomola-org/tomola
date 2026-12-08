@@ -74,6 +74,7 @@ type EntryForJob = {
   body: string;
   sourceHash: string | null;
   mentionRevision: number;
+  translationTerms: typeof entries.$inferSelect.translationTerms;
 };
 
 // Whether the source revision remains current. After edits, a new-revision job exists; old-revision jobs do nothing.
@@ -87,6 +88,7 @@ async function loadEntry(db: Db, p: TranslateJobPayload): Promise<EntryForJob | 
       parentId: entries.parentId,
       title: entries.title,
       body: entries.body,
+      translationTerms: entries.translationTerms,
       sourceHash: entries.sourceHash,
       mentionRevision: entries.mentionRevision,
       deletedAt: entries.deletedAt,
@@ -292,7 +294,7 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
     const p = job.payload;
     const [draft] = await db.select().from(drafts).where(topicDraftForTranslation(p.draftId));
     if (!draft || !draftTranslationTarget(draft, p.lang, options.env)) return;
-    const fingerprint = draftTranslationFingerprint(draft, p.lang);
+    const fingerprint = draftTranslationFingerprint(draft, p.lang, options.env);
     if (fingerprint.sourceHash !== p.sourceHash || fingerprint.termsHash !== p.termsHash) return;
     const entry = draftTranslationSource(draft);
     const responseTo = parseResponsePost(draft.body)?.topicId ?? null;
@@ -576,6 +578,7 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
         parentId: entries.parentId,
         title: entries.title,
         body: entries.body,
+        translationTerms: entries.translationTerms,
         sourceHash: entries.sourceHash,
         mentionRevision: entries.mentionRevision,
         deletedAt: entries.deletedAt,

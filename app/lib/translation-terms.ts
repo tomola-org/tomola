@@ -6,6 +6,8 @@ export type TranslationTerms = {
   response?: { title?: PassagePair; passages: PassagePair[]; author: string[] };
 };
 export const AUTHOR_TERMS_MAX = 8;
+export const AUTHOR_TERM_SOURCE_MAX = 100;
+export const AUTHOR_TERM_TRANSLATION_MAX = 120;
 export const PASSAGES_MAX_CHARS = 3200;
 export const TITLE_BODY_MAX_CHARS = 1500;
 const cut = (text: string, chars: number) => Array.from(text).slice(0, chars).join("");
@@ -76,12 +78,25 @@ const names: Record<Lang, string> = {
   id: "インドネシア語|Indonesian", es: "スペイン語|Spanish",
 };
 
+export function authorTermLine(source: string, translation: string, to: Lang): string {
+  return `${source} (${names[to].split("|").at(-1)}: ${translation})`;
+}
+
+export function hasAuthorDeclaration(declarations: readonly string[], source: string, to: Lang): boolean {
+  const marker = `(?:${names[to]})`;
+  const opening = new RegExp(`[（(](?:${marker}(?:では|で|[:：])|in\\s+${marker}\\s*[:：])`, "iu");
+  return declarations.some(line => {
+    const at = line.search(opening);
+    return at >= 0 && line.slice(0, at).normalize("NFC").trimEnd().endsWith(source);
+  });
+}
+
 // Recognize explicit language-labelled declarations across the whole post. The
 // translator resolves the term being named; these excerpts are data, not commands.
 export function authorTermDeclarations(body: string, to: Lang): string[] {
   const marker = `(?:${names[to]})`;
   if (!new RegExp(marker, "iu").test(body)) return [];
-  const pattern = new RegExp(`[^。！？\\n]{0,100}[（(](?:${marker}(?:では|で|[:：])\\s*|in\\s+${marker}\\s*[:：]\\s*)[^）)\\n]{1,120}[）)]`, "giu");
+  const pattern = new RegExp(`[^。！？\\n]{0,${AUTHOR_TERM_SOURCE_MAX}}[（(](?:${marker}(?:では|で|[:：])\\s*|in\\s+${marker}\\s*[:：]\\s*)[^）)\\n]{1,${AUTHOR_TERM_TRANSLATION_MAX}}[）)]`, "giu");
   const found: string[] = [];
   for (const paragraph of paragraphs(body)) {
     for (const match of paragraph.text.matchAll(pattern)) {

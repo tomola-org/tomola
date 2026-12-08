@@ -564,7 +564,7 @@ async function publishDraftImplementation(
       const resolved = await resolvePostLanguage(draft.body, draft.lang, draft.lang);
       const common = { ...resolved, body: draft.body, aiAssistance: draft.aiAssistance };
       if (draft.kind === "topic") {
-        const res = await createTopic(tx, authorId, { ...common, title: draft.title, asksStance: draft.asksStance, altOf: draft.altOf }, { via, now: opts.now, responseTo: draft.responseTo, carryTranslations: (tx, entry) => carryDraftTranslations(tx, draft, entry), ...(villagesEnabled() ? { villageId: draft.villageId, villageDisplayed: opts.villageDisplayed } : {}) });
+        const res = await createTopic(tx, authorId, { ...common, title: draft.title, asksStance: draft.asksStance, altOf: draft.altOf }, { via, now: opts.now, responseTo: draft.responseTo, translationTerms: draft.translationTerms, carryTranslations: (tx, entry) => carryDraftTranslations(tx, draft, entry), ...(villagesEnabled() ? { villageId: draft.villageId, villageDisplayed: opts.villageDisplayed } : {}) });
         if (!res.ok) throw new PublishFailed(res.error, res.village);
         await tx.delete(drafts).where(eq(drafts.id, draftId));
         const now = opts.now ?? new Date();

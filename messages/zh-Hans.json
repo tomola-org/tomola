@@ -2582,5 +2582,20 @@
   "draft_translation_limit": "你可以在 {time} 再次请求翻译。",
   "draft_translation_sent": "草稿的标题和正文将发送给 AI 翻译。",
   "ai_use_draft_translation": "草稿译文预览",
-  "ai_use_sent_draft_translation": "请求翻译的草稿标题和正文、翻译所需的上下文及术语表。"
+  "ai_use_sent_draft_translation": "请求翻译的草稿标题和正文、作者指定的译法、翻译所需的上下文及术语表。",
+  "draft_terms_label": "指定译法",
+  "draft_terms_source": "原文中的词",
+  "draft_terms_translation": "{language}译法",
+  "draft_terms_set": "指定",
+  "draft_terms_remove": "删除",
+  "draft_terms_absent": "原文中没有这个词。",
+  "draft_terms_in_text": "正文中已注明",
+  "draft_terms_max": "每种语言最多 {max} 项，包括正文中注明的译法。",
+  "draft_terms_keep": "要保留不翻译的词，请输入相同的写法。",
+  "draft_terms_public": "读者可在发布页面查看你指定的译法。发布后无法修改。",
+  "draft_terms_shadowed": "采用正文中注明的写法。",
+  "draft_terms_limit": "已超过上限。",
+  "draft_terms_invalid": "请在一行内输入纯文本。",
+  "draft_terms_length": "原文中的词或译法过长。",
+  "author_translation_terms": "作者指定的译法"
 }
