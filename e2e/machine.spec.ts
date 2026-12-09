@@ -77,7 +77,7 @@ test("Open in AI asks which AI to use the first time and opens it with the page'
   const response = await page.goto(topicPath);
   expect(response?.headers()["cross-origin-opener-policy"]).toBe("same-origin");
   expect(response?.headers()["cache-control"]).toMatch(/^private(?:,|$)/);
-  const button = page.getByRole("button", { name: enMessages.open_in_ai, exact: true }).first();
+  const button = page.locator(".reading-toc-sidebar [data-reading-actions]").getByRole("button", { name: enMessages.open_in_ai, exact: true });
   await expect(button).toBeVisible();
   // With JavaScript enabled, the noscript link is not shown.
   await expect(page.getByRole("link", { name: enMessages.open_in_ai_noscript })).toHaveCount(0);
@@ -116,13 +116,14 @@ test("Open in AI asks which AI to use the first time and opens it with the page'
 test("the next click opens the saved AI directly; the menu switches to Claude or to a URL template that must be https and contain {prompt}", async () => {
   await page.goto(topicPath);
   const dialog = page.getByRole("dialog", { name: enMessages.open_in_ai_dialog_title });
-  // The second entrance reuses the choice saved through the byline entrance.
+  const menu = page.locator(".reading-toc-sidebar [data-reading-actions]").getByRole("button", { name: enMessages.open_in_ai_menu, exact: true });
+  // The reply entrance reuses the choice saved through the sidebar.
   const chatgpt = await openAndCapture(() => page.locator("#reply").getByRole("button", { name: enMessages.open_in_ai, exact: true }).click());
   expect(chatgpt.startsWith("https://chatgpt.com/?q=")).toBe(true);
   await expect(dialog).toBeHidden();
 
   // Change the choice to Claude through the menu.
-  await page.getByLabel(enMessages.open_in_ai_menu, { exact: true }).first().click();
+  await menu.click();
   await page.getByRole("menuitem", { name: enMessages.open_in_ai_change }).click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole("radio", { name: new RegExp(`^${escapeRegex(enMessages.open_in_ai_claude)}`) }).check();
@@ -131,7 +132,7 @@ test("the next click opens the saved AI directly; the menu switches to Claude or
   expect(mdUrlIn(promptOf(claude))).toContain(`${topicPath}.md?k=oai2.`);
 
   // Other: templates lacking {prompt} or HTTPS are neither saved nor opened.
-  await page.getByLabel(enMessages.open_in_ai_menu, { exact: true }).first().click();
+  await menu.click();
   await page.getByRole("menuitem", { name: enMessages.open_in_ai_change }).click();
   await dialog.getByRole("radio", { name: enMessages.open_in_ai_custom, exact: true }).check();
   const before = visited.length;
@@ -159,7 +160,8 @@ test("the next click opens the saved AI directly; the menu switches to Claude or
 
 test("the side menu copies the URL and the Markdown", async () => {
   await page.goto(`${topicPath}?lang=en`);
-  await page.getByLabel(enMessages.open_in_ai_menu, { exact: true }).first().click();
+  const menu = page.locator(".reading-toc-sidebar [data-reading-actions]").getByRole("button", { name: enMessages.open_in_ai_menu, exact: true });
+  await menu.click();
   await page.getByRole("menuitem", { name: enMessages.open_in_ai_copy_url }).click();
   await expect(page.getByRole("status").filter({ hasText: enMessages.open_in_ai_copied })).toBeVisible();
   const copiedUrl = await page.evaluate(() => navigator.clipboard.readText());
@@ -168,7 +170,7 @@ test("the side menu copies the URL and the Markdown", async () => {
   expect(url.searchParams.get("lang")).toBe("en");
   expect(url.searchParams.get("k")).toBeNull();
   // "Markdownでコピー" fetches the Markdown twin with the cookie session; no URL token is needed.
-  await page.getByLabel(enMessages.open_in_ai_menu, { exact: true }).first().click();
+  await menu.click();
   await page.getByRole("menuitem", { name: enMessages.open_in_ai_copy_md }).click();
   await expect(page.getByRole("status").filter({ hasText: enMessages.open_in_ai_copied })).toBeVisible();
   const markdown = await page.evaluate(() => navigator.clipboard.readText());

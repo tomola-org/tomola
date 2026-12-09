@@ -7,7 +7,7 @@ import { createTopic } from "../app/lib/entries.server";
 
 export async function seedCrossLanguage(db: Db, dir: string) {
   const fixture: Record<string, number> = {};
-  for (const name of ["share", "native", "prompt"]) {
+  for (const name of ["share", "native", "prompt", "inline"]) {
     const [member] = await db.select({ id: user.id }).from(user).where(eq(user.email, `cross_${name}@example.com`));
     const topic = await createTopic(db, member.id, { lang: "ja", title: "言葉を越えて読む", body: "異なる言語で同じ文章を読み、一緒に考える。" }, { now: new Date("2025-12-01T12:00:00Z") });
     if (!topic.ok) throw new Error("Cross-language fixture failed");

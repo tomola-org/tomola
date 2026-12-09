@@ -40,8 +40,9 @@ test("long originals and translations stay readable at desktop and phone widths"
       const body = topic.locator("[data-reading-body]");
       const toc = topic.getByRole("navigation", { name: en.reading_toc });
       const sidebarVisible = await page.evaluate(em => matchMedia(`(min-width: ${em}em)`).matches, breakpointEm);
-      await expect(page.getByRole("button", { name: en.open_in_ai, exact: true })).toHaveCount(sidebarVisible ? 2 : 1);
-      await expect(topic.locator("[data-reading-byline]").getByRole("button")).toHaveCount(0);
+      const bylineAi = topic.locator("[data-reading-byline]").getByRole("button", { name: en.open_in_ai, exact: true });
+      if (sidebarVisible) await expect(bylineAi).toBeHidden();
+      else await expect(bylineAi).toBeVisible();
       await expect(page.locator("#reply [data-reply-heading]").getByRole("button", { name: en.open_in_ai, exact: true })).toBeVisible();
       for (const version of ["original", "translation"] as const) {
         await expect(body).toHaveAttribute("lang", version === "original" ? "ja" : "en");

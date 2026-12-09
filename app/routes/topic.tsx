@@ -22,7 +22,7 @@ import { data, Form, Link, useLocation } from "react-router";
 import type { Route } from "./+types/topic";
 import { entryErrorMessage } from "~/lib/entry-error-message";
 import { SaveButton } from "~/components/save-button";
-import { TopicActions } from "~/components/topic-actions";
+import { InlineTopicActions, TopicActions } from "~/components/topic-actions";
 import { ReadingActionMenu } from "~/components/reading-action-menu";
 import { isTopicSaved } from "~/lib/saved-topics.server";
 import { FollowButton } from "~/components/follow-button";
@@ -31,7 +31,7 @@ import { Pagination } from "~/components/pagination";
 import { ReasonsPanel, type ReasonView } from "~/components/reasons-panel";
 import { StancePanel } from "~/components/stance-panel";
 import { RepliesFilter, StanceTagChips, StanceTagLabel } from "~/components/stance-tag";
-import { OpenInAi } from "~/components/open-in-ai";
+import { OpenInAi, OpenInAiPage } from "~/components/open-in-ai";
 import { ShareCardAddress } from "~/components/share-card-address";
 import { EntryReactions } from "~/components/reactions";
 import { TranslatedEntry, initialReportedTranslation } from "~/components/translated-entry";
@@ -847,6 +847,8 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
   const renderNushi = (html?: string) => html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : null;
 
   const full = topic.placeholder === null ? topic : null;
+  const inlineActions = (readingLang: SourceLang) => full && <InlineTopicActions topicId={full.id} originalLang={full.lang}
+    readingLang={readingLang} {...aiOpen} reader={loaderData.reader} />;
   const asksQuestion = full !== null && question.asksStance;
   const reactions = full && <EntryReactions entryId={full.id} reactions={full.reactions} canVote={!loaderData.reader && !full.own && !full.hidden} anchor={`#p-${full.id}`} loadedAt={loadedAt} reviewHref={full.reviewHref} />;
   const reportsTranslation = !loaderData.reader && full !== null && topicReported !== null;
@@ -888,6 +890,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
     </section>
   );
   return (
+    <OpenInAiPage mdUrl={aiOpen.mdUrl} reader={loaderData.reader}>
     <main ref={quoteRoot} className="reading-column reading-topic space-y-6">
       {loaderData.nushi.pending.length > 0 && <Suspense fallback={null}><NushiStatusWatches requestIds={loaderData.nushi.pending} /></Suspense>}
       {topic.placeholder !== null && <div className="flex justify-end">
@@ -961,15 +964,21 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
                       <DeleteEntryForm inline entryId={topic.id} kind="topic" />
                     </>}
                     <noscript className="reading-mobile-fallback"><a href={aiOpen.mdPath} className="link-ui underline">{m.open_in_ai_noscript()}</a></noscript>
-                  </>} more={controls && <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 ui-meta text-muted-foreground" data-reading-language="">
-                    {view.lang !== topic.lang && (view.aiUse ? <a href="/ai-use" title={view.title} className="link-ui underline">{view.text}</a> : <span title={view.title}>{view.text}</span>)}
-                    {controls}
-                  </div>} />
+                  </>} more={<>
+                    {controls && <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 ui-meta text-muted-foreground" data-reading-language="">
+                      {view.lang !== topic.lang && (view.aiUse ? <a href="/ai-use" title={view.title} className="link-ui underline">{view.text}</a> : <span title={view.title}>{view.text}</span>)}
+                      {controls}
+                    </div>}
+                    {inlineActions(view.lang)}
+                  </>} />
                 </>
               )}
               onReportedChange={reportTopicTranslationChange}
               readingMark={loaderData.readingMark}
-              footer={() => <ArticleSignature handle={topic.authorHandle} name={topic.authorName} latin={topic.authorNameLatin} reader={loaderData.reader} />}
+              footer={translation => <>
+                <ArticleSignature handle={topic.authorHandle} name={topic.authorName} latin={topic.authorNameLatin} reader={loaderData.reader} />
+                {inlineActions(translation?.lang ?? topic.lang)}
+              </>}
             />
             </div>
             {asksQuestion ? reactions : articleEnd}
@@ -1082,6 +1091,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
       <TopicContinuation value={loaderData.continuation} lang={langParam} />
       </div>
     </main>
+    </OpenInAiPage>
   );
 }
 

@@ -79,7 +79,9 @@ test("member recovery appears only beside the clicked entrance, disappears after
     for (const width of [1366, 1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       const actions = await readingActions(page);
-      for (const [name, entrance] of [["actions", actions], ["reply", page.locator("#reply [data-reply-heading]")]] as const) {
+      const entrances = [["actions", actions], ["reply", page.locator("#reply [data-reply-heading]")]] as const;
+      const inline = ["inline", page.locator("[data-article-signature] + .reading-inline-actions")] as const;
+      for (const [name, entrance] of width === 390 ? [...entrances, inline] : entrances) {
         const before = checked.length;
         const url = await open(page, entrance, opened);
         expect(new URL(url).searchParams.has("k")).toBe(!publicMode);
@@ -125,15 +127,14 @@ test("public readers receive fresh inert markers and see recovery only until the
   try {
     await page.goto(`/t/${f.topicId}?lang=en`);
     await waitForHydration(page);
-    await expect(page.getByRole("button", { name: en.open_in_ai, exact: true }).first()).toBeVisible();
-    await page.locator(".reading-toc-sidebar [data-reading-actions]").getByRole("button", { name: en.open_in_ai, exact: true }).click();
+    const entrance = page.locator(".reading-toc-sidebar [data-reading-actions]");
+    await entrance.getByRole("button", { name: en.open_in_ai, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: en.open_in_ai_dialog_title });
     await expect(dialog.getByText("The prompt includes this page’s public Markdown URL. Anyone can read it without signing in to tomola. Your choice is saved in this browser only.", { exact: true })).toBeVisible();
     await expect(dialog.getByText(en.open_in_ai_dialog_help, { exact: true })).toHaveCount(0);
     await dialog.getByRole("button", { name: en.cancel, exact: true }).click();
     await preferFixtureAI(page);
     await page.clock.install();
-    const entrance = page.locator(".reading-toc-sidebar [data-reading-actions]");
     const delayed = await open(page, entrance, opened);
     const marker = new URL(delayed).searchParams.get("o")!;
     expect(marker).toBeTruthy();
@@ -176,10 +177,10 @@ test("checks pause while hidden, stop at expiry, reset on menu use, and skip fai
   });
   try {
     await page.goto(`/t/${fixture().topicId}?lang=en`);
-    await expect(page.getByRole("button", { name: en.open_in_ai, exact: true }).first()).toBeVisible();
+    const entrance = page.locator(".reading-toc-sidebar [data-reading-actions]");
+    await expect(entrance.getByRole("button", { name: en.open_in_ai, exact: true })).toBeVisible();
     await preferFixtureAI(page);
     await page.clock.install();
-    const entrance = page.locator(".reading-toc-sidebar [data-reading-actions]");
     await open(page, entrance, opened);
     await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }); document.dispatchEvent(new Event("visibilitychange")); });
     await page.clock.fastForward(AI_OPEN_CHECK_DELAY_MS);

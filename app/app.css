@@ -551,6 +551,9 @@ body:has(.reading-topic) {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+@media (scripting: none) {
+  .reading-inline-actions { display: none; }
+}
 .public-reading-end:has(> p) {
   padding-block-start: 1rem;
 }
@@ -578,7 +581,7 @@ body:has(.reading-topic) {
   body:has(.reading-topic) {
     padding-block-end: 1.5rem;
   }
-  .reading-action-menu {
+  .reading-action-menu, .reading-inline-actions {
     display: none;
   }
   /* Start after any publication notices and stop at the article's signature. */

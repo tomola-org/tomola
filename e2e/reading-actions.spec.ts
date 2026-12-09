@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
-import { captureScreenshot, enMessages as en, state, useMember, waitForClientRoute } from "./helpers";
+import { captureScreenshot, enMessages as en, readTopicTranslation, state, topicSharePanel, useMember, waitForClientRoute } from "./helpers";
+import { routeModule } from "./support/module-route";
 
 const fixture = () => JSON.parse(fs.readFileSync(path.join(state().dir, "reading-actions.json"), "utf8")) as Record<string, number>;
 const css = fs.readFileSync(new URL("../app/app.css", import.meta.url), "utf8");
@@ -25,8 +26,9 @@ async function checkAiAndShare(page: Page, actions: Locator) {
   await actions.getByRole("button", { name: en.open_in_ai_menu, exact: true }).click();
   await expect(page.getByRole("menuitem", { name: en.open_in_ai_copy_md, exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await actions.locator("details > summary").filter({ hasText: en.share_topic }).click();
-  const share = page.locator("[data-topic-share]");
+  const shareTrigger = actions.locator("details > summary").filter({ hasText: en.share_topic });
+  await shareTrigger.click();
+  const share = await topicSharePanel(page, shareTrigger);
   await expect(share).toBeInViewport();
   await share.getByRole("button", { name: en.share_copy_link, exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(new URL(`${new URL(page.url()).pathname}?lang=en`, state().baseURL).href);
@@ -195,7 +197,6 @@ test("compact article actions return focus from portalled controls and close on 
   const actions = menu.locator("[data-reading-actions]");
   const ai = actions.getByRole("button", { name: en.open_in_ai, exact: true });
   const shareTrigger = actions.locator("details > summary");
-  const share = page.locator("[data-topic-share]");
   const breakpoint = await page.evaluate(em => em * parseFloat(getComputedStyle(document.documentElement).fontSize), breakpointEm);
   for (const guest of publicMode ? [true, false] : [false]) {
     if (!guest) await useMember(page, "reading_actions@example.com");
@@ -227,6 +228,7 @@ test("compact article actions return focus from portalled controls and close on 
       for (const backwards of [true, false]) {
         await trigger.click();
         await shareTrigger.click();
+        const share = await topicSharePanel(page, shareTrigger);
         await expect(share.locator("select")).toBeFocused();
         if (!backwards) await share.locator("select, button, a[href]").last().focus();
         await page.keyboard.press(backwards ? "Shift+Tab" : "Tab");
@@ -257,5 +259,133 @@ test("compact article actions return focus from portalled controls and close on 
       await expect(menu).not.toHaveAttribute("open", "");
       await expect(trigger).toBeFocused();
     }
+  }
+});
+
+test("public readers find named actions at both ends on narrow screens", async ({ page }) => {
+  const { inline: id } = JSON.parse(fs.readFileSync(path.join(state().dir, "cross-language.json"), "utf8"));
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", { value: async (data: ShareData) => {
+      document.documentElement.dataset.sharedUrl = data.url;
+    } });
+  });
+  await page.setViewportSize({ width: 390, height: 900 });
+  const article = page.locator(`#p-${id}`);
+  const byline = article.locator("[data-reading-byline]");
+  const head = byline.locator(":scope > .reading-inline-actions:last-child");
+  const end = article.locator("[data-article-signature] + .reading-inline-actions");
+  const body = article.locator("[data-reading-body]");
+  const paragraph = body.locator("p").first();
+  const ai = (row: Locator) => row.getByRole("button", { name: en.open_in_ai, exact: true });
+  const share = (row: Locator) => row.locator("summary").filter({ hasText: en.share_topic });
+  const capture = (name: string) => captureScreenshot(page, { path: `${name}.png`, animations: "disabled" }, "inline-article-actions");
+
+  let release!: () => void;
+  const hydration = new Promise<void>(resolve => { release = resolve; });
+  const heldRoute = await routeModule(page, "app/routes/topic.tsx", async route => { await hydration; await route.continue(); });
+  const translated = `/t/${id}?lang=en`;
+  try {
+    await page.goto(translated, { waitUntil: "commit" });
+    await expect(paragraph).toBeVisible();
+    await heldRoute.assertHit();
+    await expect(ai(head)).toBeHidden();
+    await page.evaluate(() => document.fonts.ready);
+    const before = await paragraph.evaluate(element => element.getBoundingClientRect().top + scrollY);
+    const endBefore = await end.evaluate(element => element.getBoundingClientRect().bottom + scrollY);
+    release();
+    await waitForClientRoute(page);
+    for (const row of [head, end]) {
+      await expect(ai(row)).toBeVisible();
+      await expect(share(row)).toBeVisible();
+      expect((await ai(row).boundingBox())!.y).toBe((await share(row).boundingBox())!.y);
+    }
+    expect(await paragraph.evaluate(element => element.getBoundingClientRect().top + scrollY)).toBe(before);
+    expect(await end.evaluate(element => element.getBoundingClientRect().bottom + scrollY)).toBe(endBefore);
+  } finally { release(); await heldRoute.dispose(); }
+
+  await capture("f-translated-head-390");
+  const copy = async (row: Locator, lang: string) => {
+    const trigger = share(row);
+    await trigger.click();
+    const panel = await topicSharePanel(page, trigger);
+    await expect(panel.getByRole("combobox")).toHaveValue(lang);
+    await panel.getByRole("button", { name: en.share_copy_link, exact: true }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${state().baseURL}/t/${id}?lang=${lang}`);
+    return panel;
+  };
+  const translatedPanel = await copy(end, "en");
+  const endPanelId = await translatedPanel.getAttribute("id");
+  await expect(share(head).locator("..")).not.toHaveAttribute("open", "");
+  await page.keyboard.press("Escape");
+  await expect(translatedPanel).toBeHidden();
+
+  await byline.getByRole("link", { name: en.show_original, exact: true }).click();
+  await expect(body).toHaveAttribute("lang", "ja");
+  await expect(page).toHaveURL(new URL(translated, state().baseURL).href);
+  await page.evaluate(() => scrollTo(0, 0));
+  await capture("a-guest-head-390");
+  const headPanel = await copy(head, "ja");
+  expect(await headPanel.getAttribute("id")).not.toBe(endPanelId);
+  await page.keyboard.press("Escape");
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (width === 320) await article.evaluate(element => element.setAttribute("dir", "rtl"));
+    await end.evaluate(element => element.scrollIntoView({ block: "center" }));
+    if (width === 390) await capture("b-guest-end-390");
+    const panel = await copy(end, "ja");
+    const box = (await panel.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    const trigger = (await share(end).boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(trigger.y + trigger.height);
+    expect(box.y + box.height).toBeLessThanOrEqual((await article.locator("[data-article-end]").boundingBox())!.y);
+    await noOverflow(page);
+    if (width === 390) {
+      await panel.getByRole("button", { name: en.share_native, exact: true }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-shared-url", `${state().baseURL}/t/${id}?lang=ja`);
+      await capture("c-guest-share-390");
+    } else {
+      expect((await ai(end).boundingBox())!.x).toBeGreaterThan(trigger.x);
+      const menu = page.locator(".reading-action-menu");
+      await menu.evaluate(element => { (element as HTMLDetailsElement).open = true; });
+      await expect(menu.locator("[data-reading-actions]")).toBeVisible();
+      await menu.locator(":scope > summary").focus();
+      await panel.getByRole("combobox").focus();
+      await expect(menu).not.toHaveAttribute("open", "");
+    }
+    await page.keyboard.press("Escape");
+  }
+
+  await article.evaluate(element => element.removeAttribute("dir"));
+  await readTopicTranslation(article);
+  const restoredPanel = await copy(end, "en");
+  await page.keyboard.press("Escape");
+  await expect(restoredPanel).toBeHidden();
+  const breakpoint = await page.evaluate(em => em * parseFloat(getComputedStyle(document.documentElement).fontSize), breakpointEm);
+  await page.setViewportSize({ width: breakpoint, height: 900 });
+  await expect(head).toBeHidden();
+  await expect(end).toBeHidden();
+  const rail = article.locator(".reading-toc-sidebar [data-reading-actions]");
+  await expect(ai(rail)).toBeVisible();
+  await expect(share(rail)).toBeVisible();
+
+  if (process.env.E2E_EVIDENCE_DIR) {
+    await page.setViewportSize({ width: 390, height: 900 });
+    const plain = `/t/${fixture().plain}?lang=en`;
+    await useMember(page, "cross_inline@example.com", plain);
+    await expect(ai(page.locator("[data-reading-byline] .reading-inline-actions"))).toBeVisible();
+    await capture("d-member-head-390");
+    await page.locator("[data-article-signature]").evaluate(element => element.scrollIntoView({ block: "start" }));
+    await expect(page.locator("[data-reply-heading]")).toBeInViewport();
+    await capture("e-member-end-and-reply-390");
+    await page.goto(`/t/${fixture().toc}?lang=en`);
+    await expect(page.locator(".reading-toc summary")).toBeVisible();
+    await expect(ai(page.locator("[data-reading-byline] .reading-inline-actions"))).toBeVisible();
+    await capture("g-contents-head-390");
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await expect(page.locator("[data-reading-byline] .reading-inline-actions")).toBeHidden();
+    await capture("h-wide-head-1366");
   }
 });

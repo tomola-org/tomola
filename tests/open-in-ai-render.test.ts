@@ -14,6 +14,10 @@ describe("OpenInAi server rendering", () => {
     expect(renderToStaticMarkup(createElement(OpenInAi, props))).toContain('href="/t/5.md"');
     expect(renderToStaticMarkup(createElement(OpenInAi, { ...props, showNoScript: false }))).toBe("");
   });
+  it("keeps the reserved AI controls inert before client activation", () => {
+    const html = renderToStaticMarkup(createElement(OpenInAi, { mdUrl: "https://example.com/t/5.md", mdPath: "/t/5.md", showNoScript: false, reserveSpace: true }));
+    expect(html).toMatch(/<div\b[^>]*\sinert=""[^>]*><button\b/);
+  });
   it("shows sign-in notes instead of provider URL templates in the shared form", () => {
     const html = renderToStaticMarkup(createElement(AiChoiceForm, { initial: { provider: "custom", template: "https://ai.example/?q={prompt}" }, submitLabel: m.open_in_ai_save(), onSubmit: () => {} }));
     for (const provider of [m.open_in_ai_chatgpt(), m.open_in_ai_claude()]) {

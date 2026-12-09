@@ -471,6 +471,11 @@ export async function readingActions(page: Page) {
   return menu.locator("[data-reading-actions]");
 }
 
+export async function topicSharePanel(page: Page, trigger: Locator) {
+  await expect(trigger).toHaveAttribute("aria-controls", /.+/);
+  return page.locator(`[data-topic-share][id=${JSON.stringify(await trigger.getAttribute("aria-controls"))}]`);
+}
+
 export async function readTopicTranslation(scope: Page | Locator, lang = "en") {
   const menu = scope.locator("[data-reading-byline] details.reading-lang-menu");
   await menu.locator("summary").click();

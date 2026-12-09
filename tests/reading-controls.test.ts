@@ -18,6 +18,11 @@ it("does not expose an empty share control before client activation", () => {
   expect(renderToStaticMarkup(createElement(TopicShare, { topicId: 1, readingLang: "en", originalLang: "ja" }))).toBe("");
 });
 
+it("keeps the reserved share control inert before client activation", () => {
+  const html = renderToStaticMarkup(createElement(TopicShare, { topicId: 1, readingLang: "en", originalLang: "ja", reserveSpace: true }));
+  expect(html).toMatch(/<details\b[^>]*\sinert=""/);
+});
+
 it("keeps the machine timestamp and a stable UTC fallback before client activation", () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-24T12:00:00Z"));

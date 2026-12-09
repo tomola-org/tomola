@@ -39,14 +39,15 @@ function DialogContent({
   showCloseButton = true,
   closeLabel,
   overlayClassName,
+  overlayProps,
   ...props
-}: DialogPrimitive.Popup.Props & { overlayClassName?: string } & (
+}: DialogPrimitive.Popup.Props & { overlayClassName?: string; overlayProps?: React.ComponentProps<typeof DialogOverlay> & { "data-reading-action-owner"?: string } } & (
   | { showCloseButton?: true; closeLabel: string }
   | { showCloseButton: false; closeLabel?: never }
 )) {
   return (
     <DialogPortal>
-      <DialogOverlay className={overlayClassName} />
+      <DialogOverlay {...overlayProps} className={cn(overlayClassName, overlayProps?.className)} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(

@@ -1,15 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useRouteLoaderData } from "react-router";
 import { Button } from "~/components/ui/button";
 import { CopyTextButton } from "~/components/copy-text-button";
+import { ReadingActionMenuOwner } from "~/components/reading-action-menu";
 import { LANG_LABELS, type Lang, type SourceLang } from "~/lib/languages";
 import { useEnabledLangs } from "~/lib/use-enabled-langs";
 import { m } from "~/paraglide/messages.js";
 
-export default function ShareContent({ topicId, readingLang, originalLang, control, floating }: {
-  topicId: number; readingLang: SourceLang; originalLang: SourceLang; control: RefObject<HTMLDetailsElement | null>; floating: boolean;
+export default function ShareContent({ id, topicId, readingLang, originalLang, control, floating }: {
+  id: string; topicId: number; readingLang: SourceLang; originalLang: SourceLang; control: RefObject<HTMLDetailsElement | null>; floating: boolean;
 }) {
+  const owner = useContext(ReadingActionMenuOwner);
   const enabled = useEnabledLangs();
   const [lang, setLang] = useState<Lang>(enabled.find(lang => lang === readingLang) ?? enabled[0]);
   const [failed, setFailed] = useState(false);
@@ -18,16 +20,15 @@ export default function ShareContent({ topicId, readingLang, originalLang, contr
   const root = useRouteLoaderData("root") as { siteOrigin?: string } | undefined;
   const url = new URL(`/t/${topicId}?lang=${lang}`, root?.siteOrigin ?? window.location.origin).href;
   useLayoutEffect(() => {
+    if (!floating) return;
     function position() {
       if (!control.current || !panel.current) return;
       const anchor = control.current.getBoundingClientRect();
       const { width, height } = panel.current.getBoundingClientRect();
       const left = Math.max(16, Math.min(anchor.right - width, innerWidth - width - 16));
-      panel.current.style.left = `${left - (floating ? 0 : anchor.left)}px`;
-      if (floating) {
-        const top = anchor.bottom + height + 16 <= innerHeight ? anchor.bottom + 4 : anchor.top - height - 4;
-        panel.current.style.top = `${Math.max(16, Math.min(top, innerHeight - height - 16))}px`;
-      }
+      panel.current.style.left = `${left}px`;
+      const top = anchor.bottom + height + 16 <= innerHeight ? anchor.bottom + 4 : anchor.top - height - 4;
+      panel.current.style.top = `${Math.max(16, Math.min(top, innerHeight - height - 16))}px`;
     }
     position();
     window.addEventListener("resize", position);
@@ -69,7 +70,7 @@ export default function ShareContent({ topicId, readingLang, originalLang, contr
     try { await navigator.share({ url }); }
     catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) setFailed(true); }
   }
-  const content = <div ref={panel} data-topic-share="" role="group" aria-label={m.share_topic()} className={`${floating ? "fixed" : "absolute mt-1"} z-50 w-56 max-w-[calc(100vw-2rem)] space-y-2 rounded-lg border bg-popover p-3 text-popover-foreground shadow-md`}>
+  const content = <div ref={panel} id={id} data-topic-share="" data-reading-action-owner={owner} role="group" aria-label={m.share_topic()} className={`${floating ? "fixed z-50 max-w-[calc(100vw-2rem)]" : "max-w-full [&_button]:whitespace-normal"} w-56 space-y-2 rounded-lg border bg-popover p-3 text-popover-foreground shadow-md`}>
     <select ref={select} aria-label={m.reading_lang_label()} value={lang} onChange={event => { setLang(event.target.value as Lang); setFailed(false); }} className="w-full rounded border bg-background p-1 text-sm">
       {enabled.map(value => <option key={value} value={value}>{value === originalLang ? m.reading_lang_original({ name: LANG_LABELS[value] }) : LANG_LABELS[value]}</option>)}
     </select>

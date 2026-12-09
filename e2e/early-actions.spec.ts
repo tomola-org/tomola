@@ -104,14 +104,14 @@ test("native disclosures across writing, questions and review retain early toggl
     const appealId = await ownedAppeal().locator('input[name="appealId"]').inputValue();
     let activeMember = "reviewer";
     for (const scenario of [
-      { member: "audit", path: `/t/${f.topicId}`, selector: "main details:visible" },
-      { member: "audit", path: `/appeal/${f.actionId}`, selector: "main details" },
-      { member: "audit", path: `/drafts/${f.draftId}`, selector: "main details:visible" },
-      { member: "audit", path: `/glossary?to=en`, selector: `#g-${f.glossaryId} details` },
-      { member: "reviewer", path: `/t/${f.topicId}`, selector: "main details:visible" },
-      { member: "reviewer", path: "/mod/appeals", selector: `#a-${appealId} details` },
-      { member: "reviewer", path: "/admin/translations", selector: `#r-${f.reportId} details` },
-      { member: "onboarding", path: "/onboarding", selector: "main details" },
+      { member: "audit", path: `/t/${f.topicId}`, scope: "main" },
+      { member: "audit", path: `/appeal/${f.actionId}`, scope: "main" },
+      { member: "audit", path: `/drafts/${f.draftId}`, scope: "main" },
+      { member: "audit", path: `/glossary?to=en`, scope: `#g-${f.glossaryId}` },
+      { member: "reviewer", path: `/t/${f.topicId}`, scope: "main" },
+      { member: "reviewer", path: "/mod/appeals", scope: `#a-${appealId}` },
+      { member: "reviewer", path: "/admin/translations", scope: `#r-${f.reportId}` },
+      { member: "onboarding", path: "/onboarding", scope: "main" },
     ]) {
       if (scenario.member === "onboarding") {
         // This authentication-stage account intentionally has no profile or member menu.
@@ -121,7 +121,8 @@ test("native disclosures across writing, questions and review retain early toggl
       let elements: Awaited<ReturnType<import("@playwright/test").Locator["elementHandles"]>> = [];
       let expected: boolean[] = [];
       await beforeHydration(page, scenario.path, async () => {
-        elements = await page.locator(scenario.selector).elementHandles();
+        // Stylesheets can arrive after the server-rendered placeholders.
+        elements = await page.locator(scenario.scope).locator("details:not([inert], [inert] *)").elementHandles();
         expect(elements.length, scenario.path).toBeGreaterThan(0);
         expected = await Promise.all(elements.map(element => element.evaluate(node => !(node as HTMLDetailsElement).open)));
         for (const element of elements) await (await element.$("summary"))!.click();

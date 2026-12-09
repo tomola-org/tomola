@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect } from "@playwright/test";
 import { test } from "./editor-fixture";
-import { captureScreenshot, clientHeaders, enMessages as en, formatMessage, state, escapeRegex, uiMessages, useMember } from "./helpers";
+import { captureScreenshot, clientHeaders, enMessages as en, formatMessage, state, escapeRegex, topicSharePanel, uiMessages, useMember } from "./helpers";
 
 const fixture = (): Record<string, number> => JSON.parse(fs.readFileSync(path.join(state().dir, "cross-language.json"), "utf8"));
 
@@ -35,7 +35,7 @@ test("guests share the selected reading language through a menu loaded on demand
       expect(share!.y).toBe(ai!.y);
       expect(share!.height).toBe(ai!.height);
       await trigger.click();
-      const panel = page.getByRole("group", { name: en.share_topic, exact: true });
+      const panel = await topicSharePanel(page, trigger);
       const select = panel.getByRole("combobox", { name: en.reading_lang_label });
       await expect(select).toBeFocused();
       await expect(select).toHaveValue("en");
@@ -58,7 +58,7 @@ test("guests share the selected reading language through a menu loaded on demand
     expect(contentRequests).toHaveLength(1);
     // Escape outside the panel belongs to the currently focused control and still reaches other handlers.
     await trigger.click();
-    const panel = page.getByRole("group", { name: en.share_topic, exact: true });
+    const panel = await topicSharePanel(page, trigger);
     await expect(panel.getByRole("combobox")).toBeFocused();
     const outside = byline.getByRole("button", { name: en.open_in_ai, exact: true });
     await outside.focus();
@@ -104,8 +104,9 @@ test("native sharing uses the language link and cancellation stays quiet", async
   try {
     const id = fixture().native;
     await page.goto(`/t/${id}?lang=en`);
-    await page.locator(".reading-toc-sidebar [data-reading-actions] summary").filter({ hasText: en.share_topic }).click();
-    const panel = page.getByRole("group", { name: en.share_topic, exact: true });
+    const trigger = page.locator(".reading-toc-sidebar [data-reading-actions] summary").filter({ hasText: en.share_topic });
+    await trigger.click();
+    const panel = await topicSharePanel(page, trigger);
     await panel.getByRole("combobox").selectOption("ja");
     await panel.getByRole("button", { name: en.share_native }).click();
     expect(await page.evaluate(() => (window as any).shared)).toEqual({ url: `${state().baseURL}/t/${id}?lang=ja` });

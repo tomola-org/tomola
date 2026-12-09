@@ -658,7 +658,6 @@ test("both reading entrances share their AI choice, fit each width, and keep Mar
       await page.evaluate(() => scrollTo(0, 0));
       let byline = await readingActions(page);
       const reply = page.locator("#reply [data-reply-heading]");
-      await expect(page.getByRole("button", { name: en.open_in_ai, exact: true })).toHaveCount(2);
       for (const entrance of [byline, reply]) {
         const button = entrance.getByRole("button", { name: en.open_in_ai, exact: true });
         await expect(button).toBeVisible();
@@ -703,7 +702,7 @@ test("both reading entrances share their AI choice, fit each width, and keep Mar
       await expect(page.locator("[data-reading-tools]").getByRole("button", { name: en.open_in_ai, exact: true })).toHaveCount(0);
       byline = await readingActions(page);
       await expect(byline.getByRole("button", { name: en.open_in_ai, exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: en.open_in_ai, exact: true })).toHaveCount(2);
+      await expect(reply.getByRole("button", { name: en.open_in_ai, exact: true })).toBeVisible();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       await photograph(page, `${width}-no-headings`);
     }
