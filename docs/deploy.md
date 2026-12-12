@@ -333,6 +333,29 @@ Production startup requires a built-in price or a valid `LLM_PRICE_<NAME>` overr
 
 The app reports settled usage per UTC month; active reservations do not change the displayed budget state or appear in the usage breakdown. At 80% of settled usage it stops secondary, judge and report-retry calls; primary translation and embeddings continue while their estimates fit. Admission checks include outstanding reservations and are atomic across concurrent workers. A call whose estimate would exceed the remaining budget waits with an insufficient-capacity reason while retaining the current budget-state label. Provider requests have a default two-minute deadline and no SDK retries. Background Gemini and Claude post translations can use up to 15 minutes, depending on the output token limit. Charged responses replace their reservation with actual usage; uncharged failures release it. A usage-write failure retains the reservation and retries settlement without repeating the provider call. Reservations count across UTC month boundaries for at most ten minutes. The worker's maintenance tick finalizes older reservations at their estimated amount in their creation month, so unknown outcomes after a crash cannot block later months indefinitely. A late actual settlement can still replace that estimate. This is not a hard cap on provider billing: configured prices and token estimates can differ from the invoice. Set provider billing alerts and limits too.
 
+### Comparing a provider statement with the usage ledger
+
+Use the provider's USD subtotal for this installation, UTC month, engine and exact model. Exclude unrelated services and account activity. Supply a nonnegative decimal with up to six decimal places. For example, the following reads PostgreSQL without changing usage, reservations or budgets. It makes no provider requests.
+
+```sh
+docker compose exec -T app pnpm exec tsx scripts/reconcile-llm-usage.ts 2026-10 claude claude-haiku-4-5 1.234567
+```
+
+The JSON report uses millionths of a dollar. `differenceMicroUsd` is the statement amount minus the settled ledger total. The settled total includes `zeroTokenMicroUsd`, which can include expired estimates. Pending reservations are shown separately. Recheck after outstanding work settles. A difference may reflect prices, credits, rounding, month boundaries or incomplete retention. It cannot establish what a particular request cost. Responses counted with locally estimated tokens, including Gemini responses without usage metadata, are already in the ledger and do not count as missing-usage failures.
+
+An engine attempt that throws without usage emits a `[llm] missing-usage` line containing only the reservation number, engine, model and UTC start month. Local configuration failures and cancellations before the attempt are excluded. This does not change the release of unused reservations. To count observed failures, stream logs from the same installation to the command with `--events`. Include workers and retained logs from both sides of a deployment. Keep logs on the operator host.
+
+```bash
+set -o pipefail
+docker compose logs --no-log-prefix --no-color app | docker compose exec -T app pnpm exec tsx scripts/reconcile-llm-usage.ts 2026-10 claude claude-haiku-4-5 1.234567 --events
+```
+
+Check the exit status of the entire pipeline before using the result. When using `docker logs` directly, pipe both stdout and stderr (`2>&1`) to include warnings.
+
+`observedFailuresWithoutUsage` is null without logs. With logs, the command counts distinct matching reservation numbers, accepting plain lines and UTC timestamps from `docker logs --timestamps`. A count of zero only describes the input provided. Log rotation, crashes or earlier software versions can leave gaps. A failed attempt may have ended before any provider received it.
+
+### Translation retries
+
 Translation jobs stop after two total job attempts for truncated output and three for empty or invalid output, bounded further by the job's own attempt limit. When the secondary engine is available and permitted by the budget, primary failures can trigger fallback from the fourth attempt or the final permitted attempt, whichever is earlier; primary refusal can trigger it immediately. Fallback adds model calls within the same job attempt. Refusal without an available fallback and persistent output leaks remain terminal immediately. Configuration errors retain the job's configured limit. Charged failures still enter the usage ledger.
 
 Once daily, failed publication/title translation jobs caused by rate limits, provider outages, timeouts, network errors or budget limits are reconsidered for still-visible posts at the same source version. They resume only while the budget permits, at most three times per post/language/version, with compact counter records retained across execution-log cleanup. Refusal and invalid translation output are excluded; report-driven retranslation keeps its separate moderation policy.
