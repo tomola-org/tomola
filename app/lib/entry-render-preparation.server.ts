@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "./db/client.server";
 import type { SavedMentionBinding } from "./db/schema";
 import { bindMentionSpellings, targetsForBindings } from "./mentions.server";
-import { renderEntryHtml } from "./entries.server";
+import { renderEntryHtml } from "./entry-render.server";
 import type { RenderedEntry } from "./markdown.server";
 
 type Input = { kind: "topic" | "reply"; body: string; lang: string; id?: number; previous?: readonly SavedMentionBinding[] };

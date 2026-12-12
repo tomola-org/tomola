@@ -33,15 +33,9 @@ import { cursorTime, readingCondition } from "~/lib/reading-page.server";
 import { readingPage, type ReadingRequest, type ReadingPage } from "~/lib/reading-page";
 import { afterPageBoundary } from "~/lib/page-boundary.server";
 import { entryVisibility, readThreadReplyPage, replyPagesOf, type EntryVisibility } from "~/lib/thread-page.server";
-import {
-  checkBodyBudget,
-  renderEntryOrPlain,
-  renderMarkdownResult,
-  RENDER_VERSION,
-  tryRenderEntry,
-  tryRenderMarkdown,
-  type RenderedEntry,
-} from "~/lib/markdown.server";
+import { checkBodyBudget, RENDER_VERSION } from "~/lib/markdown.server";
+import { renderEntryHtml } from "./entry-render.server";
+export { entryIdPrefix, renderEntryHtml, renderTranslationHtml, tryRenderTranslationHtml } from "./entry-render.server";
 import { sourceHash } from "~/lib/source-hash.server";
 import type { LockedMemberWrite } from "~/lib/signing.server";
 import { entryEditVersion } from "~/lib/entry-edit-version.server";
@@ -185,14 +179,6 @@ function assertDirectSubmission(write: LockedMemberWrite, db: Db, authorId: stri
 }
 
 export const MAX_TITLE_LENGTH = 200;
-
-// Footnote-id prefix. Vary by entry because a page displays multiple entries; render after the id is assigned.
-// Passing lang prefixes translated bodies with `p-<id>-<lang>-`, avoiding collisions with source `p-<id>-` on the same page
-// which contains both source and translated HTML for toggling.
-export function entryIdPrefix(kind: "topic" | "reply", id: number, lang?: string): string {
-  const base = kind === "topic" ? `p-${id}-` : `c-${id}-`;
-  return lang ? `${base}${lang}-` : base;
-}
 
 // Author's home area at posting time, copied to entries.author_area. Null without a profile; read within the posting transaction.
 async function authorAreaOf(db: Db, authorId: string): Promise<Area | null> {
@@ -808,26 +794,6 @@ export function parseTopicText(input: { title: unknown; body: unknown }): { ok: 
   const parsed = z.object({ title: titleSchema, body: common.body }).safeParse(input);
   if (!parsed.success) return { ok: false, error: fieldError(parsed.error.issues) };
   return { ok: true, title: parsed.data.title, body: parsed.data.body };
-}
-
-// The source render (including restoration after an appeal). An unrenderable body still has a plain fallback; topics get a card version, replies never do.
-export async function renderEntryHtml(kind: "topic" | "reply", id: number, body: string, lang: string, mentions: MentionTargets): Promise<RenderedEntry> {
-  const opts = { idPrefix: entryIdPrefix(kind, id), lang, mentions, videoLinks: true };
-  return kind === "topic" ? (await renderEntryOrPlain(body, { ...opts, mentions })) : (await renderMarkdownResult(body, { ...opts, mentions }));
-}
-
-// The saved render of the translation of a body (a topic body also gets the card version; a reply's translation has none). The id prefix is the one of the translation (p-<id>-<lang>-).
-export async function renderTranslationHtml(kind: "topic" | "reply", id: number, lang: string, text: string, mentions: MentionTargets, machine = false): Promise<RenderedEntry> {
-  const opts = { idPrefix: entryIdPrefix(kind, id, lang), headingIdPrefix: entryIdPrefix(kind, id), lang, mentions, translation: machine, videoLinks: true };
-  return kind === "topic" ? (await renderEntryOrPlain(text, { ...opts, mentions })) : (await renderMarkdownResult(text, { ...opts, mentions }));
-}
-
-// The same, but null when the translation cannot be rendered (a human fix refuses it).
-export async function tryRenderTranslationHtml(kind: "topic" | "reply", id: number, lang: string, text: string, mentions: MentionTargets, machine = false): Promise<RenderedEntry | null> {
-  const opts = { idPrefix: entryIdPrefix(kind, id, lang), headingIdPrefix: entryIdPrefix(kind, id), lang, mentions, translation: machine, videoLinks: true };
-  if (kind === "topic") return (await tryRenderEntry(text, { ...opts, mentions }));
-  const html = (await tryRenderMarkdown(text, { ...opts, mentions }));
-  return html === null ? null : { html, cardHtml: null, cardTruncated: false };
 }
 
 // Only authors edit their own topics (title/body/language) and replies (body/language/label). Use creation-time validation.
