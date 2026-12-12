@@ -546,14 +546,15 @@ test("side contents align with the title below an edit notice", async ({ page })
   const id = f.topics.ja;
   await page.setViewportSize({ width: 1366, height: 900 });
   await useMember(page, "reading_layout@example.com", `/t/${id}?lang=en&orig=${id}&edited=${id}`);
-  const notice = page.getByRole("status").filter({ hasText: en.edited_saved });
-  await expect(notice).toBeVisible();
   await waitForClientRoute(page);
   await page.evaluate(() => document.fonts.ready);
-  const bounds = await page.evaluate(() => ({
+  // Hydration can replace the server-rendered notice while its component loads.
+  const notice = page.locator("article > [role='status']").filter({ hasText: en.edited_saved });
+  await expect(notice).toBeVisible();
+  const bounds = await notice.evaluate(element => ({
     title: document.querySelector(".reading-title")!.getBoundingClientRect().top,
     sidebar: document.querySelector(".reading-toc-sidebar")!.getBoundingClientRect().top,
-    noticeEnd: document.querySelector("article > [role='status']")!.getBoundingClientRect().bottom,
+    noticeEnd: element.getBoundingClientRect().bottom,
   }));
   expect(bounds.noticeEnd).toBeLessThan(bounds.title);
   expect(Math.abs(bounds.sidebar - bounds.title)).toBeLessThanOrEqual(2);
