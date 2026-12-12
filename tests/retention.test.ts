@@ -4,6 +4,7 @@ import { chatAccessLog, invitationNoteTranslations, invitations, jobs, llmUsage,
 import { createMaintenanceHandlers, ensureCleanupScheduled, runMaintenanceCleanup } from "~/lib/jobs/maintenance-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
 import { runRetentionCleanup } from "~/lib/retention.server";
+import { reserveDraftTranslationBudget } from "~/lib/llm/usage.server";
 import { RETENTION, RETENTION_BATCH_SIZE, RETENTION_MAX_BATCHES, monthsBefore } from "~/lib/retention";
 import { withRetentionBatch } from "~/lib/retention-guard.server";
 import { PG_MODE } from "./helpers/pg-test";
@@ -87,12 +88,19 @@ it("uses the supplied clock for notification, session, login, rate-limit and LLM
     { engine: "fake", model: "m", purpose: "translate", createdAt: new Date("2029-02-28T12:00:00Z") },
     { engine: "fake", model: "m", purpose: "translate", createdAt: NOW },
   ]);
+  const hold = { model: "fixture", estimateMicro: 50, env: { LLM_MONTHLY_BUDGET_USD: "1" } };
+  await reserveDraftTranslationBudget(db, { ...hold, now: ago(1) });
+  const oldWorkerHold = await reserveDraftTranslationBudget(db, { ...hold, now: ago(1) });
+  await db.update(llmUsage).set({ reserved: false }).where(eq(llmUsage.id, oldWorkerHold));
+  const active = await reserveDraftTranslationBudget(db, { ...hold, now: NOW });
   await runRetentionCleanup(db, NOW);
   expect(await db.select().from(notifications)).toHaveLength(2);
   expect((await db.select().from(session)).map(r => r.id)).toEqual(["live"]);
   expect((await db.select().from(verification)).map(r => r.id)).toEqual(["live"]);
   expect((await db.select().from(rateLimits)).map(r => r.key)).toEqual(["live"]);
-  expect(await db.select().from(llmUsage)).toHaveLength(2);
+  const usage = await db.select().from(llmUsage);
+  expect(usage.filter(row => row.engine === "fake")).toHaveLength(2);
+  expect(usage.filter(row => row.engine !== "fake")).toMatchObject([{ id: active, reserved: true }]);
 });
 
 it("retains audit and notification records at the cutoff, holds all categories, and deletes immediately after it", async () => {

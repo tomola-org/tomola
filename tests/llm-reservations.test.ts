@@ -1,9 +1,9 @@
 import { enqueueFixture } from "./helpers/enqueue-fixture";
 import { afterEach, expect, it, vi } from "vitest";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { llmUsage, jobs } from "~/lib/db/schema";
-import { getBudgetStatus, getMonthlyBreakdown, getMonthlyCostMicro, releaseReservation, reserveUsage, settleReservation } from "~/lib/llm/usage.server";
+import { getBudgetStatus, getMonthlyBreakdown, getMonthlyCostMicro, releaseReservation, reserveDraftTranslationBudget, reserveUsage, settleReservation } from "~/lib/llm/usage.server";
 import { flushUsageSettlements, meteredEngine } from "~/lib/llm/metering.server";
 import { USAGE_PURPOSES } from "~/lib/llm/usage-policy";
 import { LlmError } from "~/lib/llm/errors.server";
@@ -101,6 +101,36 @@ it("counts an outstanding reservation across a UTC month boundary", async () => 
   const db = await createTestDb();
   await reserveUsage(db, { ...request, now: new Date("2026-09-30T23:59:59Z") });
   await expect(reserveUsage(db, { ...request, now: new Date("2026-10-01T00:00:01Z") })).rejects.toMatchObject({ name: "BudgetPausedError" });
+});
+
+it("keeps unallocated draft capacity across a month boundary and recognizes holds touched by an older worker", async () => {
+  const db = await createTestDb();
+  const start = new Date("2026-09-30T23:55:00Z");
+  const next = new Date("2026-10-01T00:06:00Z");
+  const hold = await reserveDraftTranslationBudget(db, { ...request, estimateMicro: 75, now: start });
+  // A worker running the previous schema-compatible code marked all old reservations as settled.
+  await db.update(llmUsage).set({ reserved: false }).where(eq(llmUsage.id, hold));
+  expect(await getMonthlyCostMicro(db, next)).toBe(75);
+  expect((await getBudgetStatus(db, start, env)).usedMicro).toBe(0);
+  expect(await getMonthlyBreakdown(db, start)).toEqual([]);
+  const call = await reserveUsage(db, { ...request, estimateMicro: 60, now: next, groupReservation: hold, normalBudgetOnly: true });
+  expect(await getMonthlyCostMicro(db, next)).toBe(75);
+  await settleReservation(db, call, { inputTokens: 10, outputTokens: 2, now: next });
+  await releaseReservation(db, hold);
+  expect(await getMonthlyCostMicro(db, next)).toBe(20);
+  expect(await db.select().from(llmUsage)).toMatchObject([{ id: call }]);
+});
+
+it("releases an abandoned draft hold while charging an individual call of unknown outcome", async () => {
+  const db = await createTestDb();
+  const hold = await reserveDraftTranslationBudget(db, { ...request, estimateMicro: 80 });
+  const call = await reserveUsage(db, { ...request, estimateMicro: 30, groupReservation: hold, normalBudgetOnly: true });
+  const later = new Date(now.getTime() + 60 * 60_000);
+  expect(await getMonthlyCostMicro(db, later)).toBe(30);
+  await expect(reserveUsage(db, { ...request, now: later, groupReservation: hold, normalBudgetOnly: true })).rejects.toMatchObject({ reason: "insufficient" });
+  await flushUsageSettlements(db, later);
+  expect(await db.select().from(llmUsage).where(eq(llmUsage.reserved, false))).toMatchObject([{ id: call, costUsdMicro: 30 }]);
+  expect((await getBudgetStatus(db, later, env)).usedMicro).toBe(30);
 });
 
 it("removes an uncharged failed call's reservation and leaves the whole cap available", async () => {

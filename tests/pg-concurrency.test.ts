@@ -24,7 +24,7 @@ import { createFakeEngine } from "~/lib/llm/engines/fake.server";
 import type { LlmOptions } from "~/lib/llm/index.server";
 import { deleteEntry, excludeReactions, fixEntry, hideEntry, lockMember, suspendMember } from "~/lib/moderation.server";
 import { changeHomeArea } from "~/lib/profiles.server";
-import { reserveUsage } from "~/lib/llm/usage.server";
+import { reserveDraftTranslationBudget } from "~/lib/llm/usage.server";
 import { hitRateLimit } from "~/lib/rate-limit.server";
 import { rebuildRenderCache, saveRenderedTranslation } from "~/lib/render-cache.server";
 import { resolveMentionTargets } from "~/lib/mentions.server";
@@ -76,11 +76,11 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
     const connection = await scratch.open();
     const other = await scratch.open();
     const request = {
-      engine: "fake", model: "fake-1", purpose: "translate", role: "primary",
+      model: "fake-1",
       estimateMicro: 500_000, now: new Date("2050-02-01T00:00:00Z"),
-      env: { LLM_MONTHLY_BUDGET_USD: "1" }, normalBudgetOnly: true,
+      env: { LLM_MONTHLY_BUDGET_USD: "1" },
     } as const;
-    const attempts = await Promise.allSettled([reserveUsage(connection, request), reserveUsage(other, request)]);
+    const attempts = await Promise.allSettled([reserveDraftTranslationBudget(connection, request), reserveDraftTranslationBudget(other, request)]);
     expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(1);
     expect(attempts.find(result => result.status === "rejected")).toMatchObject({ reason: { name: "BudgetPausedError" } });
   });

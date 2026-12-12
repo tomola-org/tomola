@@ -6,6 +6,7 @@ import { drainRetentionRows, withRetentionRun, type RetentionResults, type Reten
 import { cleanupExpiredLimits } from "~/lib/rate-limit.server";
 import { dayOf } from "~/lib/nushi-requests.server";
 import { pushStoppedValues } from "~/lib/push/subscriptions.server";
+import { expiredDraftBudgetHold } from "~/lib/llm/usage.server";
 
 export function runRetentionCleanup(db: Db, now = new Date(), options: RetentionRunOptions = {}): Promise<RetentionResults> {
   return withRetentionRun(options, async () => {
@@ -31,7 +32,9 @@ export function runRetentionCleanup(db: Db, now = new Date(), options: Retention
     )!, results, sql`stopped_reason = ${stopped.stoppedReason}, generation = ${stopped.generation},
       endpoint = ${stopped.endpoint}, p256dh = ${stopped.p256dh}, auth = ${stopped.auth}`);
     // The ledger contains no member identifier or request text; no link to anonymize.
-    await drainRetentionRows(db, "llm_usage", llmUsage, lt(llmUsage.createdAt, monthsBefore(now, RETENTION.llmUsageMonths)), results);
+    await drainRetentionRows(db, "llm_usage", llmUsage, or(
+      lt(llmUsage.createdAt, monthsBefore(now, RETENTION.llmUsageMonths)), expiredDraftBudgetHold(now),
+    )!, results);
     // Historical posting challenges can contain copies of post text.
     await drainRetentionRows(db, "signing_challenges", signingChallenges, lte(signingChallenges.expiresAt, now), results);
     const oauthCutoff = daysBefore(now, RETENTION.oauthExpiryGraceDays);

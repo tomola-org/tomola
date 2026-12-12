@@ -2,7 +2,7 @@ import { createDraftTranslationReportHandlers } from "./draft-translation-report
 import { isUsableReportRetry, reportedTranslationUnchanged, translateReportedField } from "~/lib/post-translation-retry.server";
 import { draftTranslationPreviewEnabled } from "~/lib/draft-translation-config.server";
 import { DRAFT_TRANSLATION_BUDGET_ERROR, draftTranslationFingerprint, draftTranslationSource, draftTranslationTarget, estimateDraftTranslation, saveDraftTranslation, topicDraftForTranslation, type DraftTranslationRow } from "~/lib/draft-translations.server";
-import { releaseReservation, reserveUsage } from "~/lib/llm/usage.server";
+import { releaseReservation, reserveDraftTranslationBudget } from "~/lib/llm/usage.server";
 import { parseResponsePost } from "~/lib/response-post.server";
 import { withPaidTranslationCalls } from "./paid-translation.server";
 import { recordUntranslatable } from "./source-language-jobs.server";
@@ -303,9 +303,8 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
     let groupReservation: number | undefined;
     try {
       const { material, engine, estimateMicro } = await estimateDraftTranslation(db, draft, p.lang, options);
-      groupReservation = await reserveUsage(db, {
-        engine: engine.id, model: engine.model, purpose: "translate", role: "primary", estimateMicro,
-        now: options.clock?.() ?? ctx.now, env: options.env, normalBudgetOnly: true,
+      groupReservation = await reserveDraftTranslationBudget(db, {
+        model: engine.model, estimateMicro, now: options.clock?.() ?? ctx.now, env: options.env,
       });
       const previewOptions = { ...options, signal: ctx.signal, groupReservation, normalBudgetOnly: true };
       const state = { skipPrimary: false };

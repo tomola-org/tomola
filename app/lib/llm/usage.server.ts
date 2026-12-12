@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { llmUsage, jobs } from "~/lib/db/schema";
 import { costMicro } from "./pricing.server";
@@ -8,6 +8,7 @@ import { nushiMonthlyBudgetMicro } from "../nushi-config.server";
 import { postAskMonthlyBudgetMicro } from "../ai-question-config.server";
 import { budgetReservationWaitCondition } from "../jobs/budget-wait.server";
 import { budgetAllows, USAGE_POLICY, USAGE_PURPOSES, type UsageBudget, type UsagePurpose, type UsageRole } from "./usage-policy";
+import { MAX_TRANSLATION_TIMEOUT_MS } from "./request-timeout";
 
 export type { BudgetState, UsagePurpose };
 
@@ -96,6 +97,14 @@ export function assertBudget(state: BudgetState, purpose: UsagePurpose, now: Dat
 
 // Admission includes this month's reservations and recent calls crossing midnight.
 export const RESERVATION_TTL_MS = 10 * 60 * 1000;
+// This ledger identity holds capacity between calls. It never represents a provider.
+const DRAFT_HOLD_ENGINE = "draft-translation-hold";
+// Renew on allocation so a full-length provider call can finish before the hold expires.
+const draftHoldCutoff = (now: Date) => new Date(now.getTime() - MAX_TRANSLATION_TIMEOUT_MS - RESERVATION_TTL_MS);
+
+const activeDraftHold = (now: Date) => and(eq(llmUsage.engine, DRAFT_HOLD_ENGINE), gte(llmUsage.createdAt, draftHoldCutoff(now)));
+export const expiredDraftBudgetHold = (now: Date) => and(eq(llmUsage.engine, DRAFT_HOLD_ENGINE), lt(llmUsage.createdAt, draftHoldCutoff(now)));
+
 export async function getMonthlyCostMicro(db: Db, now: Date = new Date(), purposes: readonly UsagePurpose[] = PUBLIC_USAGE_PURPOSES): Promise<number> {
   return monthlyCostMicro(db, now, purposes, "include");
 }
@@ -103,15 +112,15 @@ export async function getMonthlyCostMicro(db: Db, now: Date = new Date(), purpos
 async function monthlyCostMicro(db: Db, now: Date, purposes: readonly UsagePurpose[], reservations: "include" | "exclude"): Promise<number> {
   const { start, end } = monthRangeUtc(now);
   const inMonth = and(gte(llmUsage.createdAt, start), lt(llmUsage.createdAt, end));
+  const callPeriod = reservations === "exclude"
+    ? and(inMonth, eq(llmUsage.reserved, false))
+    : or(inMonth, and(eq(llmUsage.reserved, true), gte(llmUsage.createdAt, new Date(now.getTime() - RESERVATION_TTL_MS))));
+  const calls = and(ne(llmUsage.engine, DRAFT_HOLD_ENGINE), callPeriod);
+  const holds = reservations === "include" ? activeDraftHold(now) : undefined;
   const [row] = await db
     .select({ total: sql<string>`coalesce(sum(${llmUsage.costUsdMicro}), 0)` })
     .from(llmUsage)
-    .where(and(
-      reservations === "include"
-        ? or(inMonth, and(eq(llmUsage.reserved, true), gte(llmUsage.createdAt, new Date(now.getTime() - RESERVATION_TTL_MS))))
-        : and(inMonth, eq(llmUsage.reserved, false)),
-      inArray(llmUsage.purpose, [...purposes]),
-    ));
+    .where(and(or(calls, holds), inArray(llmUsage.purpose, [...purposes])));
   return Number(row.total);
 }
 
@@ -119,7 +128,7 @@ async function monthlyCostMicro(db: Db, now: Date, purposes: readonly UsagePurpo
 // row so a late actual settlement can still replace its estimate idempotently.
 export async function finalizeExpiredReservations(db: Db, now = new Date()): Promise<void> {
   await db.update(llmUsage).set({ reserved: false })
-    .where(and(eq(llmUsage.reserved, true), lt(llmUsage.createdAt, new Date(now.getTime() - RESERVATION_TTL_MS))));
+    .where(and(eq(llmUsage.reserved, true), ne(llmUsage.engine, DRAFT_HOLD_ENGINE), lt(llmUsage.createdAt, new Date(now.getTime() - RESERVATION_TTL_MS))));
 }
 
 export function fitsNormalTranslationBudget(committed: number, estimate: number, limit: number): boolean {
@@ -138,6 +147,10 @@ type ReservationRequest = {
   env?: LlmEnv;
 };
 
+export function reserveDraftTranslationBudget(db: Db, req: Pick<ReservationRequest, "model" | "estimateMicro" | "now" | "env">): Promise<number> {
+  return reserveUsage(db, { ...req, engine: DRAFT_HOLD_ENGINE, purpose: "translate", role: "primary", normalBudgetOnly: true });
+}
+
 // The lock covers only ledger admission, never the network call. Table locking also
 // serializes direct ledger writers and works with both PostgreSQL and PGlite.
 export async function reserveUsage(db: Db, req: ReservationRequest): Promise<number> {
@@ -151,13 +164,14 @@ export async function reserveUsage(db: Db, req: ReservationRequest): Promise<num
     const committed = await getMonthlyCostMicro(tx, req.now, purposes);
     if (req.normalBudgetOnly) {
       const group = req.groupReservation === undefined ? undefined : await tx.query.llmUsage.findFirst({
-        where: and(eq(llmUsage.id, req.groupReservation), eq(llmUsage.reserved, true)),
+        columns: { id: true, costUsdMicro: true },
+        where: and(eq(llmUsage.id, req.groupReservation), eq(llmUsage.purpose, req.purpose), activeDraftHold(req.now)),
       });
       const allocated = Math.min(group?.costUsdMicro ?? 0, req.estimateMicro);
       const fits = fitsNormalTranslationBudget(committed - allocated, req.estimateMicro, budget.budgetMicro);
       if (!fits) throw new BudgetPausedError(budget.state, budgetResumeAt(req.now), req.role, "insufficient");
       if (group && allocated > 0) {
-        await tx.update(llmUsage).set({ costUsdMicro: group.costUsdMicro - allocated }).where(eq(llmUsage.id, group.id));
+        await tx.update(llmUsage).set({ costUsdMicro: group.costUsdMicro - allocated, createdAt: req.now, reserved: true }).where(eq(llmUsage.id, group.id));
       }
     } else if (committed + req.estimateMicro > budget.budgetMicro) {
       throw new BudgetPausedError(budget.state, budgetResumeAt(req.now), req.role, "insufficient");
@@ -168,7 +182,8 @@ export async function reserveUsage(db: Db, req: ReservationRequest): Promise<num
 }
 
 export async function releaseReservation(db: Db, id: number): Promise<void> {
-  await db.delete(llmUsage).where(and(eq(llmUsage.id, id), eq(llmUsage.reserved, true)));
+  // A previous worker version may have marked a hold as settled during a rollout.
+  await db.delete(llmUsage).where(and(eq(llmUsage.id, id), or(eq(llmUsage.reserved, true), eq(llmUsage.engine, DRAFT_HOLD_ENGINE))));
 }
 
 // Replacing the same row makes settlement idempotent. If persistence fails, retain
@@ -261,7 +276,7 @@ export async function getMonthlyBreakdown(db: Db, now: Date = new Date()): Promi
       costMicro: cost,
     })
     .from(llmUsage)
-    .where(and(gte(llmUsage.createdAt, start), lt(llmUsage.createdAt, end), eq(llmUsage.reserved, false)))
+    .where(and(gte(llmUsage.createdAt, start), lt(llmUsage.createdAt, end), eq(llmUsage.reserved, false), ne(llmUsage.engine, DRAFT_HOLD_ENGINE)))
     .groupBy(llmUsage.engine, llmUsage.model, llmUsage.purpose)
     .orderBy(desc(cost), llmUsage.engine, llmUsage.model, llmUsage.purpose);
   return rows.map((r) => ({

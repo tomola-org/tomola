@@ -11,6 +11,7 @@ import { postTranslationTermsFor } from "~/lib/translation-terms.server";
 import { createTranslationHandlers } from "~/lib/jobs/translation-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
 import { createFakeEngine } from "~/lib/llm/engines/fake.server";
+import { costMicro } from "~/lib/llm/pricing.server";
 import { FLAG_PROVISIONAL_TITLE, FLAG_RETRIED_AFTER_REPORT } from "~/lib/llm/flags";
 import type { LlmEnv, TranslationEngine, TranslationRequest } from "~/lib/llm/types";
 import { hitMemberLimit, MEMBER_RATE_LIMITS } from "~/lib/rate-limit.server";
@@ -185,6 +186,26 @@ describe("draft translations", () => {
     })).toEqual({ status: "budget" });
     expect(await work(db)).toHaveLength(0);
     expect(await db.select().from(rateLimits)).toHaveLength(0);
+  });
+
+  it("bills only the two provider calls when a draft body takes eleven minutes", async () => {
+    const { db, id } = await setup();
+    let at = now;
+    const fake = createFakeEngine();
+    const model = "gemini-3.8-flash";
+    const translate = vi.fn(async (req: TranslationRequest) => {
+      if (req.field === "body") at = new Date(now.getTime() + 11 * 60_000);
+      const text = req.field === "body" ? "Cette fougère pousse ici." : "La fougère";
+      return { ...await fake.translate(req), text, model, inputTokens: 10, outputTokens: 4 };
+    });
+    const primary = { id: "gemini" as const, model, translate };
+    const llm = { env, engines: { primary, secondary: null, judge: null }, clock: () => at };
+    expect(await requestDraftTranslation(db, "author", id, "fr", { ...llm, now })).toEqual({ status: "queued" });
+    const { translate_draft } = createTranslationHandlers({ llm });
+    expect(await runDueJobs(db, { translate_draft }, { now, limit: 1, logger })).toMatchObject({ done: 1 });
+    expect(translate.mock.calls.map(([req]) => req.field)).toEqual(["body", "title"]);
+    const actual = { engine: primary.id, reserved: false, costUsdMicro: costMicro(primary.id, model, 10, 4, env) };
+    expect(await db.select().from(llmUsage)).toMatchObject([actual, actual]);
   });
 
   it("leaves queued work inert while the feature or target language is off", async () => {
