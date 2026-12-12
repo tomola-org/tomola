@@ -79,6 +79,8 @@ export function resolveNushiCompleter(env: LlmEnv = process.env): JsonCompleter 
   if (engine !== "fake") return createJsonCompleter(engine, model, env);
   return { engine, model, async complete(req) {
     const data = JSON.parse(req.user);
+    const beforeAnswer = (globalThis as typeof globalThis & { __tomolaFakeBeforeNushiAnswer?: (callingPost: string) => Promise<void> }).__tomolaFakeBeforeNushiAnswer;
+    if (beforeAnswer && typeof data.context?.callingPost === "string") await beforeAnswer(data.context.callingPost);
     const source = data.materials[0];
     const text = JSON.stringify(source ? { status: "answered", readings: [{ text: (req.system.includes("(ja)") || req.system.includes("Answer in ja.")) ? "この投稿には、次の箇所があります。" : "This post contains the following passage.", citations: [{ sourceId: source.id, quote: clipQuestionText(source.original, 120), ...(source.translation ? { translatedQuote: clipQuestionText(source.translation.text, 120) } : {}) }] }] } : { status: "not_confirmed", readings: [] });
     return { text, inputTokens: Math.ceil(req.user.length / 4), outputTokens: Math.ceil(text.length / 4) };

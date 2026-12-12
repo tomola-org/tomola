@@ -133,6 +133,7 @@ test("Nushi calls produce sourced public AI replies with independent reader and 
   await expect(page.getByLabel(en.nushi_hide, { exact: true })).toHaveCount(0);
   const callerContext = await browser.newContext({ baseURL: state().baseURL, ignoreHTTPSErrors: true, serviceWorkers: "block", extraHTTPHeaders: clientHeaders("192.0.2.219") });
   const guestContext = await browser.newContext({ baseURL: state().baseURL, ignoreHTTPSErrors: true, serviceWorkers: "block", extraHTTPHeaders: clientHeaders("192.0.2.220") });
+  const hold = path.join(state().dir, "fake-nushi-answer-hold");
   try {
     const caller = await callerContext.newPage();
     await caller.setViewportSize({ width: 390, height: 844 });
@@ -142,30 +143,30 @@ test("Nushi calls produce sourced public AI replies with independent reader and 
     await body.fill("@nu");
     await expect(caller.getByRole("option").filter({ hasText: "@nushi" })).toBeVisible();
     await caller.getByRole("option").filter({ hasText: "@nushi" }).click();
-    await body.fill("@nushi orchard planting date");
+    const question = "@nushi orchard planting date";
+    await body.fill(question);
     await expect(caller.getByText(en.nushi_call_notice, { exact: true })).toBeVisible();
     await expect(caller.locator('input[name="suppressNushi"]')).toHaveCount(0);
-    let releaseStatus = false, statusReads = 0;
-    await caller.route("**/nushi/request/*/status", async route => {
-      statusReads++;
-      const response = await route.fetch();
-      if (!response.ok()) { await route.fulfill({ response }); return; }
-      const data = await response.json();
-      expect(Object.keys(data)).toEqual(["state"]);
-      await route.fulfill({ response, json: releaseStatus ? data : { state: "pending" } });
+    const statusReads: string[] = [];
+    caller.on("request", request => {
+      if (/^\/nushi\/request\/[^/]+\/status$/.test(new URL(request.url()).pathname)) statusReads.push(request.url());
     });
+    fs.writeFileSync(hold, question);
     await caller.getByRole("button", { name: en.submit_reply, exact: true }).click();
-    await expect(caller.locator("#replies")).toContainText("@nushi orchard planting date");
+    await expect(caller.locator("#replies")).toContainText(question);
     await expectNushiPending(caller, caller.locator("[data-nushi-status]").filter({ hasText: en.nushi_pending }));
-    await expect.poll(() => statusReads).toBeGreaterThan(0);
+    await expect.poll(() => statusReads.length).toBeGreaterThan(0);
+    const status = async () => (await caller.request.get(statusReads[0])).json();
+    expect(await status()).toEqual({ state: expect.stringMatching(/^(pending|processing)$/) });
     await caller.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); });
-    const readsBeforeHidden = statusReads;
+    const readsBeforeHidden = statusReads.length;
     await caller.clock.install();
     await caller.clock.fastForward(6 * 60_000);
-    expect(statusReads).toBe(readsBeforeHidden);
-    releaseStatus = true;
+    expect(statusReads).toHaveLength(readsBeforeHidden);
+    fs.rmSync(hold);
+    await expect.poll(status, { timeout: 120_000 }).toEqual({ state: "answered" });
     await caller.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => false }); document.dispatchEvent(new Event("visibilitychange")); });
-    await expect.poll(() => statusReads, { timeout: 1500 }).toBe(readsBeforeHidden + 1);
+    await expect.poll(() => statusReads.length, { timeout: 1500 }).toBe(readsBeforeHidden + 1);
     await expect(caller.locator("[data-nushi-answer]")).toHaveCount(1, { timeout: 120_000 });
     await expect(caller.locator("[data-nushi-status]")).toHaveCount(0);
     const answer = caller.locator("[data-nushi-answer]");
@@ -262,7 +263,7 @@ test("Nushi calls produce sourced public AI replies with independent reader and 
     await page.locator('form:has(input[value="topic"])').getByRole("button").click();
     await expect(page.locator(`#nushi-${answerId}[data-nushi-hidden]`)).toBeVisible();
     await expect(page.getByRole("link", { name: replyTarget, exact: true })).toHaveAttribute("href", `/nushi/${answerId}`);
-  } finally { await callerContext.close(); await guestContext.close(); }
+  } finally { fs.rmSync(hold, { force: true }); await callerContext.close(); await guestContext.close(); }
 });
 
 test("a failed posting call remains visible in its topic", async ({ page }) => {
