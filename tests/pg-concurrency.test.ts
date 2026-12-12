@@ -730,7 +730,7 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
         const body = "直した本文です。";
         const fixing = fixEntry(dbFix, op(`op${w.n}`), { entryId: asked.id, title, body, note: "誤字", sourceHash: row.hash }, { now: LATER });
         await waitForLockWait(admin, "fix");
-        const registering = setStance(dbStance, secondMember, { questionId: asked.id, position: "disagree", expectedVersion: 0, questionSourceHash: sourceHash(title, body, lang) }, { now: LATER });
+        const registering = setStance(dbStance, secondMember, { questionId: asked.id, position: "disagree", expectedVersion: 0, questionView: "original", questionSourceHash: sourceHash(title, body, lang) }, { now: LATER });
         await waitForLockWait(admin, "stance");
         const running = runDueJobs(dbWorker, retryOnly(), { now: LATER, limit: 20, logger: quiet });
         await waitForLockWait(admin, "worker");
@@ -858,7 +858,7 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
         const w = await stanceWorld(dbEdit);
         const original = await questionRow(dbStance, w.q);
         const edit = (db: Db) => editEntry(db, w.a, w.q, { title: `直した題${w.n}`, body: "直した本文です。" }, { kind: "topic", now: at(10) });
-        const stance = (db: Db) => setStance(db, w.m1, { questionId: w.q, position: "agree", expectedVersion: 0, questionSourceHash: original.sourceHash }, { now: at(11) });
+        const stance = (db: Db) => setStance(db, w.m1, { questionId: w.q, position: "agree", expectedVersion: 0, questionView: "original", questionSourceHash: original.sourceHash }, { now: at(11) });
         const holder = first === "edit" ? holdTx(dbEdit, edit) : holdTx(dbStance, stance);
         const winner = await holder.ready;
         const second = first === "edit" ? "stance" : "edit";

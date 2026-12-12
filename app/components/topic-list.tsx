@@ -4,6 +4,7 @@ import { PendingText } from "~/components/pending-text";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useRouteLoaderData } from "react-router";
 import { CountWithLanguages } from "~/components/count-with-languages";
+import { questionTitleView } from "~/lib/stance-ui";
 import { StancePanel } from "~/components/stance-panel";
 import { TranslationLabel } from "~/components/translation-label";
 import { AuthorLink } from "~/components/author-link";
@@ -99,6 +100,7 @@ export function TopicList({
               <StancePanel
                 questionId={t.id}
                 questionSourceHash={t.questionSourceHash ?? null}
+                questionView={questionTitleView(t.title)}
                 stance={t.stance}
                 distribution={t.distribution ?? null}
                 peekHref={peekHrefFor(location.pathname, location.search, t.id, `q-${t.id}`)}

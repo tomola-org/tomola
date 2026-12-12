@@ -91,6 +91,7 @@ async function render(panels: StancePanelProps[]): Promise<string> {
 }
 const base: StancePanelProps = {
   questionId: 12,
+  questionView: "original",
   questionSourceHash: "a".repeat(64),
   stance: { position: null, version: 0 },
   distribution: null,

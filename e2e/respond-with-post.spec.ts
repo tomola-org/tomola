@@ -244,7 +244,7 @@ test("restores local and server writing without reinserting the source link", as
   await expect(page.locator('input[name="title"]')).toBeEmpty();
 });
 
-test("reads a Japanese response in English using the original post's saved title translation", async ({ page }) => {
+test("reads a Japanese response in English using the original post's saved title translation", async ({ page, browser }) => {
   await page.context().addCookies([{ name: "PARAGLIDE_LOCALE", value: "ja", url: state().baseURL }]);
   await useMember(page, "zresponse_line@example.com", "/t/new");
   const source = await publish(page, "論考の本文です。言葉の意味について考えます。", "論考の題");
@@ -265,10 +265,28 @@ test("reads a Japanese response in English using the original post's saved title
   const expectedText = enMessages.response_post_prefill.replace(/\[([^\n]+)\]\(\{url\}\)/, "$1")
     .replace("{title}", translatedTitle).replace("{handle}", "zresponse_line");
   await expect(first).toHaveText(expectedText);
-  await expect(first.locator(`a[href="${source}"]`)).toHaveCount(1);
+  await expect(first.locator("a")).toHaveAttribute("href", `${source}?lang=en`);
   await expect(first.locator('a[href^="/u/"], [data-mention]')).toHaveCount(0);
   for (const width of [1280, 1100, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await captureScreenshot(page, { path: `ja-response-en-${width}.png`, fullPage: true }, "response-line-i18n");
   }
+  const native = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() });
+  try {
+    await native.addCookies([{ name: "PARAGLIDE_LOCALE", value: "ja", url: state().baseURL }]);
+    const reader = await native.newPage();
+    const reading = "?lang=en&rl=1";
+    await reader.goto(response + reading);
+    const openingLink = reader.locator("[data-reading-body] > p").first().locator("a");
+    await openingLink.click();
+    await expect(reader).toHaveURL(new URL(source + reading, state().baseURL).href);
+    await expect(reader.locator("html")).toHaveAttribute("lang", "ja");
+    await expect(reader.locator("[data-reading-body]")).toHaveAttribute("lang", "en");
+    await reader.locator(`#related [data-related-topic="${responseId}"] > a`).click();
+    await expect(reader.locator("[data-reading-body]")).toHaveAttribute("lang", "en");
+    await expect(openingLink).toHaveAttribute("href", source + reading);
+    await reader.goto(`${response}${reading}&orig=${responseId}`);
+    await expect(reader.locator("[data-reading-body]")).toHaveAttribute("lang", "ja");
+    await expect(openingLink).toHaveAttribute("href", source + reading);
+  } finally { await native.close(); }
 });

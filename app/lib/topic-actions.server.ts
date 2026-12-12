@@ -6,7 +6,7 @@ import { entryErrorMessage } from "~/lib/entry-error-message";
 import { createReply, deleteOwnEntry, hasRecentSubmissionBody, isEntryInThread, replyLocation } from "~/lib/entries.server";
 import { createDraft, deleteLinkedDraft, linkedDraftOf, checkLinkedClientDraft, updateDraft } from "~/lib/drafts.server";
 import { createReport } from "~/lib/moderation.server";
-import { createTranslationReport, updateTranslationReportDetails } from "~/lib/translation-reports.server";
+import { createTranslationReport, MAX_EXCERPT_LENGTH, MAX_NOTE_LENGTH, updateTranslationReportDetails } from "~/lib/translation-reports.server";
 import { setIntroduction, unsetIntroduction } from "~/lib/member-pages.server";
 import { DRAFT_RATE_LIMIT, hitRateLimit, hitMemberLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
 import { langCarry } from "~/lib/display-lang.server";
@@ -63,10 +63,10 @@ export async function reportTopicTranslation({ db, user, threadId, form, intent 
   // Mistranslation reports: 30 per member per hour; excess returns 429 and a UI message.
   const rate = await hitMemberLimit(db, "translation-report", user.id);
   if (!rate.allowed) return data({ intent: "report" as const, entryId, ...reportTarget, error: "rate_limited", reported: false }, { status: 429, headers: rateLimitHeaders(rate) });
+  const versions = form.getAll(reportTarget.field === "title" ? "titleVersion" : "bodyVersion");
   const input = {
-    entryId,
-    lang: formString(form, "lang"),
-    field: formString(form, "field"),
+    entryId, ...reportTarget,
+    version: versions.length === 1 && typeof versions[0] === "string" ? versions[0] : null,
     excerpt: formString(form, "excerpt"),
     note: formString(form, "note"),
   };
@@ -76,6 +76,11 @@ export async function reportTopicTranslation({ db, user, threadId, form, intent 
     ? await updateTranslationReportDetails(db, user.id, reportId!, input)
     : await createTranslationReport(db, user.id, input);
   if (res.ok) return data({ intent: "report" as const, entryId, ...reportTarget, error: null, reported: true, reportId: res.id });
+  if (res.error === "translation_changed") {
+    // Keep unsent details available to copy even on a document POST, without attaching them to a different translation.
+    const unsent = { excerpt: input.excerpt.slice(0, MAX_EXCERPT_LENGTH), note: input.note.slice(0, MAX_NOTE_LENGTH) };
+    return data({ intent: "report" as const, entryId, ...reportTarget, error: res.error, reported: false, unsent, topic: threadId === entryId }, { status: 409 });
+  }
   return data({ intent: "report" as const, entryId, ...reportTarget, error: res.error, reported: false }, { status: 400 });
 }
 

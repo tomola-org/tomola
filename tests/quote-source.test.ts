@@ -1,8 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { quoteSource } from "~/lib/quote-reply";
+import { jsonMessages } from "./helpers/messages-json";
+import { setTestMessages } from "./stubs/paraglide-messages";
+
+beforeAll(() => setTestMessages(jsonMessages()));
+afterAll(() => setTestMessages());
 
 describe("the line that says where a quotation comes from", () => {
-  const reply = { kind: "reply", id: "42", handle: "ben", translated: false };
+  const reply = { kind: "reply", id: "42", handle: "ben", version: "original", language: "English" };
+
+  it("distinguishes the displayed rendition and retains its language", () => {
+    const lines = ["original", "primary", "human", "older"].map(version => quoteSource({ ...reply, version }, "7"));
+    expect(new Set(lines).size).toBe(4);
+    for (const line of lines) expect(line).toContain(reply.language);
+  });
 
   it("links a reply on the first page without a page", () => {
     expect(quoteSource(reply, "7")).toMatch(/\]\(\/t\/7#c-42\)$/);

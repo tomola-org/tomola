@@ -239,7 +239,7 @@ export default function Onboarding({ loaderData, actionData }: Route.ComponentPr
           </SelectContent>
             </Select>
         </FieldLabel></Field>
-        <FieldDescription id="onboarding-language-help" className="ui-help text-muted-foreground">{m.onboarding_language_help()}</FieldDescription>
+        <FieldDescription id="onboarding-language-help" className="ui-help text-muted-foreground">{m.onboarding_language_help()} {m.home_area_markdown()}</FieldDescription>
         {area === "other" && <p className="ui-help"><Link to="/languages" className="underline">{m.languages_signup()}</Link></p>}
         {echo && <p lang={area} className="ui-help text-muted-foreground" data-testid="onboarding-language-echo">{echo.text}{echo.ai ? <span lang={getLocale()}> {m.onboarding_echo_ai()}</span> : null}</p>}
         <details className="space-y-2 ui-help text-muted-foreground">

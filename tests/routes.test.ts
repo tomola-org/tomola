@@ -1,5 +1,6 @@
 import { acceptTrialFixture } from "./helpers/trial";
 import { draftScreenForm } from "./helpers/draft-form";
+import { seedReportTranslation } from "./helpers/translation-report";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import * as markdown from "~/lib/markdown.server";
 import { and, asc, eq } from "drizzle-orm";
@@ -697,16 +698,24 @@ describe("translation reports and the operator pages", () => {
 
   it("takes a mistranslation report from a member on a thread entry, and rejects others", async () => {
     const topicRoute = await import("~/routes/topic");
+    const bodyVersion = await seedReportTranslation(db, replyId2, "th", "body");
+    const titleVersion = await seedReportTranslation(db, topicId2, "th", "title");
     const report = (as: string, form: Record<string, string>) =>
       outcome(async () => topicRoute.action(args(await request(`/t/${topicId2}`, { as, form: { intent: "report", ...form } }), params(topicId2))));
-    const ok = await report("somchai", { entryId: String(replyId2), lang: "th", field: "body", excerpt: "แปลผิด", note: "should be X" });
+    const reply = { entryId: String(replyId2), lang: "th", field: "body", excerpt: "แปลผิด", note: "should be X" };
+    expect(await report("somchai", reply)).toMatchObject({ status: 409, value: { data: { error: "translation_changed", unsent: { excerpt: reply.excerpt, note: reply.note } } } });
+    expect((await report("somchai", { ...reply, bodyVersion: titleVersion })).status).toBe(409);
+    expect((await report("somchai", { ...reply, bodyVersion, lang: "en" })).status).toBe(409);
+    expect(await db.select().from(translationReports)).toHaveLength(0);
+    const ok = await report("somchai", { ...reply, bodyVersion });
     expect(ok.status).toBe(200);
     expect(ok.value).toMatchObject({ data: { intent: "report", reported: true } });
     const [row] = await db.select().from(translationReports);
     expect(row).toMatchObject({ entryId: replyId2, lang: "th", field: "body", reporterId: ids.somchai, status: "open" });
     // One click without a location or explanation can submit a report. A second click by the same member creates no row. Title reports apply only to topic titles.
-    expect((await report("somchai", { entryId: String(topicId2), lang: "th", field: "title", excerpt: "", note: "" })).status).toBe(200);
-    expect((await report("somchai", { entryId: String(topicId2), lang: "th", field: "title", excerpt: "", note: "" })).value).toMatchObject({ data: { intent: "report", reported: true } });
+    const title = { entryId: String(topicId2), lang: "th", field: "title", titleVersion, excerpt: "", note: "" };
+    expect((await report("somchai", title)).status).toBe(200);
+    expect((await report("somchai", title)).value).toMatchObject({ data: { intent: "report", reported: true } });
     expect((await report("somchai", { entryId: String(replyId2), lang: "th", field: "title", excerpt: "", note: "" })).status).toBe(400);
     // Not an entry in this thread: another thread's entry, a nonexistent ID, or a nonnumeric ID.
     expect((await report("somchai", { entryId: String(topicId), lang: "th", field: "body", excerpt: "x", note: "" })).status).toBe(404);

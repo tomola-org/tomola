@@ -8,13 +8,14 @@ export function markdownQuote(text: string): string {
   return text.replace(/\r\n?/g, "\n").split("\n").map(line => `> ${line}`).join("\n");
 }
 
-// The line that says where a quotation comes from, with a link back to it. A quotation taken from a machine translation says so, because the author of the quoted post
-// did not write those words. The handle is written without "@" so that quoting does not mention (and notify) the quoted member.
+// Capture provenance when inserting the quotation. Omit "@" to avoid mentioning the quoted member.
 // A reply is on one page of the thread (?page=); the address names the page it is on now, or the link would land nowhere from another page.
-export function quoteSource(entry: { kind: string; id: string; handle: string; translated: boolean }, threadId: string | null, page = 1): string | null {
+export function quoteSource(entry: { kind: string; id: string; handle: string; version: string; language: string }, threadId: string | null, page = 1): string | null {
   if (!threadId || !/^\d+$/.test(entry.id) || !entry.handle) return null;
   const topic = entry.kind === "topic";
-  const label = (topic ? m.quote_source_topic : m.quote_source_reply)({ handle: entry.handle }) + (entry.translated ? m.quote_source_machine() : "");
+  const provenance = entry.version === "older" ? m.quote_source_older : entry.version === "human" ? m.quote_source_human :
+    entry.version === "original" ? m.quote_source_original : m.quote_source_machine;
+  const label = (topic ? m.quote_source_topic : m.quote_source_reply)({ handle: entry.handle }) + provenance({ language: entry.language });
   const query = !topic && page > 1 ? `?page=${page}` : "";
   return `— [${label.replace(/[\[\]\\]/g, "\\$&")}](/t/${threadId}${query}#${topic ? "p" : "c"}-${entry.id})`;
 }
@@ -74,7 +75,7 @@ export function attachQuoteReply(root: HTMLElement, setReplyTarget: (id: number)
     const selection = selected();
     const textarea = root.querySelector<HTMLTextAreaElement>('#reply textarea[name="body"]');
     if (!selection || !textarea) return;
-    const source = quoteSource({ kind: selection.body.dataset.quoteKind ?? "", id: selection.body.dataset.quoteEntry ?? "", handle: selection.body.dataset.quoteHandle ?? "", translated: selection.body.dataset.quoteTranslated === "1" },
+    const source = quoteSource({ kind: selection.body.dataset.quoteKind ?? "", id: selection.body.dataset.quoteEntry ?? "", handle: selection.body.dataset.quoteHandle ?? "", version: selection.body.dataset.quoteVersion ?? "original", language: selection.body.dataset.quoteLanguage ?? selection.body.lang },
       /^\/t\/(\d+)(?:\/|$)/.exec(window.location.pathname)?.[1] ?? null, currentPage());
     const quote = markdownQuote(selection.text) + (source ? `\n>\n> ${source}` : "");
     const value = textarea.value + (textarea.value ? "\n\n" : "") + quote + "\n\n";

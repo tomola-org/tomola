@@ -2,12 +2,29 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "./db/client.server";
 import { entries, translations } from "./db/schema";
 import { pickTranslation, SHOWN_KINDS } from "./display";
+import { escapeHtml } from "./html-attribute";
 import { isLang, type Lang, type SourceLang } from "./languages";
+import { setCarriedLang } from "./reading-lang";
 import { loadResponsePostTargets, parseResponsePost, responsePostLine } from "./response-post.server";
 
 type Source = { id: number; lang: string; body: string };
 const key = (id: number, lang: string) => `${id}:${lang}`;
 export const joinResponsePostLine = (line: string, body: string) => body ? `${line}\n\n${body}` : line;
+
+// Decorate only the generated opening after rendering, outside the shared HTML cache.
+// A human translation may have replaced the opening with the writer's own links.
+export function responseLinkDecorator(body: string, carriedLang: string | null) {
+  const response = carriedLang && parseResponsePost(body);
+  if (!response) return;
+  const params = new URLSearchParams();
+  setCarriedLang(params, carriedLang);
+  const path = `/t/${response.topicId}`;
+  const href = escapeHtml(`${path}?${params}`);
+  return (html: string, translatedBody?: string) => {
+    if (translatedBody !== undefined && parseResponsePost(translatedBody)?.topicId !== response.topicId) return html;
+    return html.replace(/^<p>.*?<\/p>/s, opening => opening.replace(`<a href="${path}"`, `<a href="${href}"`));
+  };
+}
 
 // Resolve public targets before reading any title translations. Batching keeps
 // a list or an all-language Markdown export independent of its response count.

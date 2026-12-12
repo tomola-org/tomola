@@ -15,7 +15,7 @@ test("settings guidance, signup descriptions, quote placement and reaction help 
   try {
     await signUp(page, f.invitation, "polish_reader@example.com", { handle: "polish_reader", mainLang: "en" }, async page => {
       const language = page.getByRole("combobox", { name: en.onboarding_home_area, exact: true });
-      await expect(language).toHaveAccessibleDescription(en.onboarding_language_help);
+      await expect(language).toHaveAccessibleDescription(`${en.onboarding_language_help} ${en.home_area_markdown}`);
       const description = page.locator("#onboarding-language-help");
       expect(await description.evaluate(element => element.closest("label") === null)).toBe(true);
       for (const width of [1280, 390]) {
@@ -28,7 +28,8 @@ test("settings guidance, signup descriptions, quote placement and reaction help 
       await page.goto("/settings");
       await waitForClientRoute(page);
       const area = page.locator("#settings-area");
-      await expect(area.getByText(en.settings_area_short_help, { exact: true })).toBeVisible();
+      await expect(area.getByText(en.home_area_markdown)).toBeVisible();
+      await expect(area.locator("#settings-home-area")).toHaveAccessibleDescription(`${en.settings_area_short_help} ${en.home_area_markdown}`);
       await expect(area.getByText(formatMessage(en.settings_area_help, { days: HOME_AREA_CHANGE_DAYS }), { exact: true })).toBeHidden();
       await area.getByText(en.onboarding_language_details, { exact: true }).click();
       await expect(area.getByText(formatMessage(en.settings_area_help, { days: HOME_AREA_CHANGE_DAYS }), { exact: true })).toBeVisible();

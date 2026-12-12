@@ -8,7 +8,7 @@ export async function readQuestionSourceHash(db: Db, questionId: number): Promis
   return row?.sourceHash ?? null;
 }
 
-export async function setCurrentStance(db: Db, userId: string, input: Omit<SetStanceInput, "questionSourceHash">, opts?: { now?: Date }) {
+export async function setCurrentStance(db: Db, userId: string, input: Omit<SetStanceInput, "questionSourceHash" | "questionView">, opts?: { now?: Date }) {
   const questionSourceHash = input.position === null ? null : await readQuestionSourceHash(db, input.questionId);
-  return setStance(db, userId, { ...input, questionSourceHash }, opts);
+  return setStance(db, userId, { ...input, questionSourceHash, questionView: "original" }, opts);
 }

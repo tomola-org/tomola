@@ -121,7 +121,7 @@ describe("public reading configuration and browser boundaries", () => {
       const text = JSON.stringify(outcome.value);
       expect(text).toContain("writer");
       for (const userId of Object.values(h.ids)) expect(text, path).not.toContain(userId);
-      expect(text).not.toMatch(/"distribution"|"position"|"version"|"triggerEntryId"|"state"/);
+      expect(text).not.toMatch(/"distribution"|"position"|"versions?"|"triggerEntryId"|"state"/);
       expect(mod.headers()).toMatchObject({ "Cache-Control": "private", "X-Robots-Tag": "noindex" });
       expect(tags).toContainEqual({ name: "robots", content: "noindex" });
     }

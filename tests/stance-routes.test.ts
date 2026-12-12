@@ -1,9 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { entries, profiles, rateLimits, stanceChanges, stances } from "~/lib/db/schema";
+import { entries, profiles, rateLimits, stanceChanges, stances, translations } from "~/lib/db/schema";
 import { createReply, createTopic, editEntry, softDeleteEntry } from "~/lib/entries.server";
 import { MEMBER_RATE_LIMITS } from "~/lib/rate-limit.server";
-import { pickDistribution, readPeekParam, readStanceMessage, skipRevalidationFor, stanceReturnTo, peekHrefFor, type DistributionView } from "~/lib/stance-ui";
+import { loadEntryDisplays, loadTitleDisplays } from "~/lib/entry-display.server";
+import { questionTitleView, questionView, pickDistribution, readPeekParam, readStanceMessage, skipRevalidationFor, stanceReturnTo, peekHrefFor, type DistributionView } from "~/lib/stance-ui";
 import { readQuestionSourceHash, setCurrentStance } from "./helpers/stances";
 import { setVote } from "~/lib/votes.server";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
@@ -33,7 +34,7 @@ const submitStance = async (as: string | undefined, form: Record<string, string>
   return h.outcome(() => mod.action(h.args(h.request("/stance", { as, form, headers: { ...FETCH, ...opts.headers } }))));
 };
 const send = async (as: string | undefined, form: Record<string, string>, opts?: { headers?: Record<string, string> }) =>
-  submitStance(as, { questionSourceHash: await readQuestionSourceHash(h.db, Number(form.questionId) || 0) ?? "", ...form }, opts);
+  submitStance(as, { questionView: "original", questionSourceHash: await readQuestionSourceHash(h.db, Number(form.questionId) || 0) ?? "", ...form }, opts);
 const body = (r: { value?: unknown }) => (r.value as { data: Record<string, unknown> }).data;
 const rowsOf = (userId: string, q: number) => h.db.select().from(stances).where(and(eq(stances.userId, userId), eq(stances.questionId, q)));
 
@@ -163,6 +164,43 @@ describe("POST /stance (a plain form, without JavaScript)", () => {
 });
 
 describe("POST /stance question version notices", () => {
+  it("checks the displayed title or full translation but permits withdrawal and choices on the original", async () => {
+    await h.signIn("version_english", { homeArea: "en" });
+    const q = await question("週末も開館するべきだ");
+    const [seed] = await h.db.select().from(entries).where(eq(entries.id, q));
+    const entry = { ...seed, lang: "ja" as const, kind: "topic" as const };
+    const language = { displayLang: "en" as const, readLangs: ["en" as const], actionVersions: true };
+    const values = { entryId: q, lang: "en", kind: "primary", engine: "fake", model: "fake",
+      sourceHash: entry.sourceHash, mentionRevision: entry.mentionRevision };
+    await h.db.insert(translations).values([
+      { ...values, field: "title", text: "We should not open on weekends." },
+      { ...values, field: "body", text: "Our weekend schedule." },
+    ]);
+    const titleView = async () => questionTitleView((await loadTitleDisplays(h.db, [entry], language)).get(q)!)!;
+    const detailView = async () => questionView((await loadEntryDisplays(h.db, [entry], language)).get(q)!.translation)!;
+    const choose = (view: string, position = "agree", version = "0") =>
+      send("version_english", { questionId: String(q), questionView: view, position, version });
+    const oldTitle = await titleView();
+    const oldPage = await detailView();
+    await h.db.insert(translations).values({ ...values, field: "title", kind: "human", text: "We should open on weekends." });
+    for (const view of [oldTitle, oldPage, "", oldTitle.replace("en:", "fr:")]) {
+      expect(body(await choose(view))).toMatchObject({ error: "question_changed" });
+    }
+    expect(await rowsOf(h.ids.version_english, q)).toEqual([]);
+    const list = await titleView();
+    const page = await detailView();
+    await h.db.update(translations).set({ text: "A revised schedule." }).where(and(eq(translations.entryId, q), eq(translations.field, "body")));
+    expect(body(await choose(page))).toMatchObject({ error: "question_changed" });
+    expect(body(await choose(list))).toMatchObject({ ok: true, position: "agree" });
+    const fresh = await detailView();
+    await h.db.insert(translations).values({ ...values, lang: "fr", field: "body", text: "Autres horaires." });
+    expect(body(await choose(fresh, "disagree", "1"))).toMatchObject({ ok: true });
+    await h.db.update(translations).set({ text: "Changed in place." }).where(eq(translations.entryId, q));
+    expect(body(await choose(fresh, "agree", "2"))).toMatchObject({ error: "question_changed" });
+    expect(body(await choose(fresh, "none", "2"))).toMatchObject({ ok: true, position: null });
+    expect(body(await choose("original", "neither", "3"))).toMatchObject({ ok: true });
+  });
+
   it("returns a 409 for fetchers and a notice with the current question on document navigation", async () => {
     await h.signIn("version_reader");
     const q = await question();
@@ -187,7 +225,7 @@ describe("POST /stance question version notices", () => {
       topic: { title: "改訂した問い" },
       question: { stance: { message: "question_changed", questionSourceHash: currentHash, stance: { position: null } } },
     });
-    expect(await submitStance("version_reader", { ...fields, questionSourceHash: currentHash! })).toMatchObject({ status: 200 });
+    expect(await submitStance("version_reader", { ...fields, questionView: "original", questionSourceHash: currentHash! })).toMatchObject({ status: 200 });
     expect(await submitStance("version_reader", { ...fields, position: "none", version: "1" })).toMatchObject({ status: 200 });
     expect(await rowsOf(h.ids.version_reader, q)).toEqual([]);
   });

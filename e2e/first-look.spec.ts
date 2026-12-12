@@ -108,6 +108,25 @@ test("reading exit is absent for existing members reviewing participation", asyn
   }
 });
 
+test("consent returns to the original after an in-page switch from the translation", async ({ page }) => {
+  const { questionId } = fixture();
+  await visitMember(page, "firstlook_switch@example.com", `/t/${questionId}?lang=ja&rl=1`);
+  await waitForClientRoute(page);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("同意後の選択");
+  await page.locator(`a[href*="orig=${questionId}#p-${questionId}"]`).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("A choice after consent");
+  expect(new URL(page.url()).searchParams.has("orig")).toBe(false);
+  const choice = page.locator('#stance button[value="agree"]');
+  await choice.click();
+  await expect(page).toHaveURL(/\/settings\/stances\?.*#consent$/);
+  await page.locator('input[name="agree"]').check();
+  await page.locator('#consent button[type="submit"]').click();
+  await expect(page).toHaveURL(url => url.pathname === `/t/${questionId}` && url.hash === "#stance");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("A choice after consent");
+  await expect(choice).toBeFocused();
+  await expect(choice).toHaveAttribute("aria-pressed", "false");
+});
+
 test("consent returns to the intended stance without recording it until another press", async ({ page, browser }) => {
   const { questionId } = fixture();
   await visitMember(page, "firstlook_stance@example.com", `/t/${questionId}`);
