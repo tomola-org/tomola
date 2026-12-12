@@ -27,6 +27,8 @@ export async function action({ request }: Route.ActionArgs) {
   const versionRaw = formString(form, "version");
   const positionRaw = formString(form, "position");
   const triggerRaw = formString(form, "trigger");
+  const [submittedView, ...extraViews] = form.getAll("questionView");
+  const questionView = typeof submittedView === "string" && !extraViews.length ? submittedView : null;
   const [questionSource, ...extraSources] = form.getAll("questionSourceHash");
   const questionSourceHash = typeof questionSource === "string" && extraSources.length === 0 ? questionSource : null;
   const questionId = /^[1-9]\d{0,15}$/.test(questionRaw) ? Number(questionRaw) : NaN;
@@ -55,7 +57,7 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ ok: false, error: "rate_limited" } satisfies StanceResponse, { status: 429, headers: { ...HEADERS, ...rateLimitHeaders(refused) } });
   }
 
-  const res = await setStance(db, user.id, { questionId, position, expectedVersion, questionSourceHash, triggerEntryId });
+  const res = await setStance(db, user.id, { questionId, position, expectedVersion, questionSourceHash, questionView, triggerEntryId });
   if (!res.ok && res.error === "question_changed") {
     if (navigating) throw backWith("question_changed");
     return data({ ok: false, error: "question_changed" } satisfies StanceResponse, { status: 409, headers: HEADERS });
@@ -65,8 +67,10 @@ export async function action({ request }: Route.ActionArgs) {
       const next = new URL(back, "http://tomola.invalid");
       if (next.pathname !== `/t/${questionId}`) {
         const lang = next.searchParams.get("lang");
+        const rl = next.searchParams.get("rl");
         next.search = "";
         if (lang !== null) next.searchParams.set("lang", lang);
+        if (lang !== null && rl !== null) next.searchParams.set("rl", rl);
       }
       for (const key of ["stance_choice", "stance_q", "stance_msg"]) next.searchParams.delete(key);
       next.pathname = `/t/${questionId}`;
@@ -75,7 +79,7 @@ export async function action({ request }: Route.ActionArgs) {
       // The client starts the consent navigation explicitly. The router can
       // drop a fetcher redirect if a background revalidation started later.
       if (!navigating && position !== null) {
-        return data({ ok: false, error: "consent_required", questionId, position, consentHref } satisfies StanceResponse, { status: 409, headers: HEADERS });
+        return data({ ok: false, error: "consent_required", questionId, position, consentHref, questionView: questionView!, questionSourceHash: questionSourceHash! } satisfies StanceResponse, { status: 409, headers: HEADERS });
       }
       // A document submission carries the choice in the POST body.
       throw redirect(consentHref, 307);

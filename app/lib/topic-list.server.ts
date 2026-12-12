@@ -60,7 +60,7 @@ export async function toTopicItems(
 ): Promise<TopicItem[]> {
   const questionIds = topics.filter((t) => t.asksStance).map((t) => t.id);
   const [titles, reactions, ownStances, latestReplies] = await Promise.all([
-    loadTitleDisplays(db, topics, opts, true),
+    loadTitleDisplays(db, topics, { ...opts, actionVersions: !!opts.viewer }, true),
     // Lists show aggregate counts, without reading the viewer's own reactions.
     loadReactions(db, topics.map((t) => ({ id: t.id })), null),
     opts.viewer ? loadOwnStances(db, opts.viewer.userId, questionIds) : Promise.resolve(new Map<number, StanceState>()),

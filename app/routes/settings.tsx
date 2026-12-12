@@ -415,13 +415,13 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
           </FieldSet>
           <section id="settings-area" aria-labelledby="settings-area-heading" className="scroll-mt-4 space-y-2">
             <Field className="min-w-0 w-auto"><FieldLabel id="settings-area-heading" htmlFor="settings-home-area">{m.onboarding_home_area()}</FieldLabel>
-              <NativeSelect id="settings-home-area" name="homeArea" value={displayedArea} disabled={!!nextAreaChange} className="w-full" onChange={event => setAreaChoice(event.target.value)}>
+              <NativeSelect id="settings-home-area" aria-describedby="settings-home-area-help" name="homeArea" value={displayedArea} disabled={!!nextAreaChange} className="w-full" onChange={event => setAreaChoice(event.target.value)}>
                 {areaChoices.map(area => <NativeSelectOption key={area} value={area} lang={area === "other" ? undefined : area}>{areaName(area)}</NativeSelectOption>)}
                 {closedArea && <NativeSelectOption value={closedArea}>{m.lang_not_open({ lang: areaName(closedArea) })}</NativeSelectOption>}
               </NativeSelect>
             </Field>
             {nextAreaChange && <><input type="hidden" name="homeArea" value={homeArea} /><p className="ui-meta text-muted-foreground">{m.settings_area_next({ date: nextAreaChange })}</p></>}
-            <p className="ui-help text-muted-foreground">{m.settings_area_short_help()}</p>
+            <p id="settings-home-area-help" className="ui-help text-muted-foreground">{m.settings_area_short_help()} {m.home_area_markdown()}</p>
             {areaChanged && <>
               <Field orientation="horizontal"><FieldLabel className="flex items-start gap-2"><input type="checkbox" name="confirmHomeArea" value="1" required />{m.settings_area_confirm({ days: HOME_AREA_CHANGE_DAYS })}</FieldLabel></Field>
               {enhanced && <Button type="submit">{m.settings_area_change()}</Button>}

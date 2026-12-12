@@ -27,7 +27,10 @@ function pendingChoice(form: FormData) {
   const raw = formString(form, "questionId");
   const questionId = /^[1-9]\d{0,15}$/.test(raw) ? Number(raw) : NaN;
   const position = formString(form, "position");
-  return Number.isSafeInteger(questionId) && isPosition(position) ? { questionId, position } : null;
+  const questionSourceHash = formString(form, "questionSourceHash");
+  const questionView = formString(form, "questionView");
+  return Number.isSafeInteger(questionId) && isPosition(position) && questionSourceHash.length === 64 && questionView && questionView.length <= 128
+    ? { questionId, position, questionSourceHash, questionView } : null;
 }
 
 // Member's own stance records: chosen questions, chronological change history, and per-question deletion with confirmation. Only the owner may view; read only their rows.
@@ -78,7 +81,7 @@ export async function action({ request }: Route.ActionArgs) {
       const pending = pendingChoice(form);
       const headers = new Headers();
       if (pending && destination.pathname === `/t/${pending.questionId}`) {
-        const cookie = stanceResumeCookie(request, user.id, pending.questionId, pending.position);
+        const cookie = stanceResumeCookie(request, user.id, pending.questionId, pending.position, { context: `${pending.questionSourceHash}:${pending.questionView}` });
         if (cookie) {
           headers.append("Set-Cookie", cookie);
           // The cookie's exact document Path must not be widened to cover the
@@ -137,7 +140,7 @@ export default function SettingsStances({ loaderData, actionData }: Route.Compon
           <input type="hidden" name="intent" value={loaderData.consent ? "revoke-consent" : "consent"} />
           <input type="hidden" name="version" value={policy.stanceConsentVersion} />
           <input type="hidden" name="next" value={loaderData.next} />
-          {pending && <><input type="hidden" name="questionId" value={pending.questionId} /><input type="hidden" name="position" value={pending.position} /></>}
+          {pending && <><input type="hidden" name="questionId" value={pending.questionId} /><input type="hidden" name="position" value={pending.position} /><input type="hidden" name="questionSourceHash" value={pending.questionSourceHash} /><input type="hidden" name="questionView" value={pending.questionView} /></>}
           {!loaderData.consent && <Field orientation="horizontal"><FieldLabel><input type="checkbox" name="agree" value="1" required className="size-4 shrink-0 accent-primary" />{m.stance_consent_agree()}</FieldLabel></Field>}
           <Button type="submit" variant="outline">{loaderData.consent ? m.stance_consent_revoke() : m.stance_consent_continue()}</Button>
           {actionData?.error && actionData.questionId === 0 && <p role="alert">{m.mod_error_confirm()}</p>}

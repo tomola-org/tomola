@@ -2,12 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../app/lib/db/client.server";
-import { entries, jobs, translations, user } from "../app/lib/db/schema";
+import { entries, jobs, profiles, translations, user } from "../app/lib/db/schema";
 import { createTopic, createReply } from "../app/lib/entries.server";
 import { REPLIES_PER_PAGE } from "../app/lib/pagination";
 
 export async function seedTranslationReportResults(db: Db, dir: string) {
   const fixtures: Record<string, { topicId: number; replyId: number; title: string }> = {};
+  await db.update(profiles).set({ displayLang: "fr" }).where(eq(profiles.handle, "zresult_narrow_reader"));
   for (const size of ["wide", "narrow"]) {
     const [author] = await db.select({ id: user.id }).from(user).where(eq(user.email, `zresult_${size}_author@example.com`));
     const title = `Report result ${size}`;

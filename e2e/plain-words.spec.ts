@@ -52,7 +52,10 @@ test("login and unusable invitations explain the next step, and signup returns t
     await page.getByLabel(en.login_code_label, { exact: true }).fill(code);
     await page.getByRole("button", { name: en.login_code_submit, exact: true }).click();
     await expect(page).toHaveURL(url => url.pathname === "/onboarding" && url.searchParams.get("next") === next);
-    await expect(page.getByText(en.onboarding_language_help, { exact: true })).toBeVisible();
+    const guidance = page.locator("#onboarding-language-help");
+    await expect(guidance).toBeVisible();
+    await expect(guidance).toContainText(en.onboarding_language_help);
+    await expect(guidance).toContainText(en.home_area_markdown);
     const languageDetails = page.locator("details", { has: page.locator("summary", { hasText: en.onboarding_language_details }) });
     await expect(languageDetails.getByText(en.onboarding_home_area_help, { exact: true })).toBeHidden();
     await languageDetails.locator("summary").click();

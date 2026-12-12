@@ -153,7 +153,7 @@ describe("a question's stances, by every route a member can read", () => {
     const mod = await import("~/routes/stance");
     const questionSourceHash = await readQuestionSourceHash(h.db, q) ?? "";
     const send = (version: string, position: string) =>
-      h.outcome(() => mod.action(h.args(h.request("/stance", { as: "ja1", form: { questionId: String(q), questionSourceHash, position, version }, headers: { "sec-fetch-dest": "empty" } }))));
+      h.outcome(() => mod.action(h.args(h.request("/stance", { as: "ja1", form: { questionId: String(q), questionView: "original", questionSourceHash, position, version }, headers: { "sec-fetch-dest": "empty" } }))));
     const ok = await send("1", "agree");
     expect((ok.value as { data: unknown }).data).toMatchObject({ ok: true, distribution: { total: 10, counts: { agree: 5, disagree: 3, neither: 2 }, langs: 4 } });
     const stale = await send("0", "disagree");

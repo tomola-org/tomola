@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { and, eq } from "drizzle-orm";
-import { expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { entries, jobs, translations, user, villages } from "~/lib/db/schema";
 import { DELETED_MEMBER_EMAIL, DELETED_MEMBER_ID } from "~/lib/deleted-member";
 import { createReply, createTopic } from "~/lib/entries.server";
@@ -13,16 +13,20 @@ import { LANGS, type Lang } from "~/lib/languages";
 import { createFakeEngine, createFakeJudge } from "~/lib/llm/engines/fake.server";
 import { LlmError } from "~/lib/llm/errors.server";
 import type { TranslationRequest } from "~/lib/llm/types";
+import { renderMarkdownOrPlain } from "~/lib/markdown.server";
 import { loadMdTranslations } from "~/lib/md/translations.server";
 import { mentionTokens } from "~/lib/mentions-md.server";
 import { parseResponsePost, responsePostLine, responsePostPrefill } from "~/lib/response-post.server";
-import { localizeResponseBodies, prepareResponsePostTranslation } from "~/lib/response-line.server";
+import { localizeResponseBodies, prepareResponsePostTranslation, responseLinkDecorator } from "~/lib/response-line.server";
 import { topicShare } from "~/lib/share-preview.server";
 import { exportSite } from "~/lib/site-export.server";
 import { createTranslationReport } from "~/lib/translation-reports.server";
 import { addMember, createTestDb } from "./helpers/db";
+import { jsonMessages } from "./helpers/messages-json";
+import { setTestMessages } from "./stubs/paraglide-messages";
 
-vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
+beforeAll(() => setTestMessages(jsonMessages()));
+afterAll(() => setTestMessages());
 
 it.each(LANGS)("recognizes complete generated paragraphs in %s, including escaped labels and untitled posts", lang => {
   for (const title of [null, "Old [title] \\ *term* &amp; <tag> (@someone)"]) for (const handle of ["zsource", null]) {
@@ -38,6 +42,18 @@ it.each(LANGS)("recognizes complete generated paragraphs in %s, including escape
 
 it("does not recognize the generated wording of a different source language", () => {
   expect(parseResponsePost(responsePostLine(42, "題", "zsource", "ja"), "en")).toBeNull();
+});
+
+it("carries the reading language only on the generated link, preserving hand-written and explicitly localized links", async () => {
+  const line = responsePostLine(42, "題", "zsource", "ja");
+  const rest = "[Another reference](/t/42) [French](/t/42?lang=fr)";
+  const source = `${line}\n\n${rest}`;
+  const decorate = responseLinkDecorator(source, "en&rl=ja")!;
+  const html = decorate(await renderMarkdownOrPlain(source));
+  expect(html.match(/href="[^"]+"/g)).toEqual(['href="/t/42?lang=en&amp;rl=ja"', 'href="/t/42"', 'href="/t/42?lang=fr"']);
+  const manual = await renderMarkdownOrPlain(rest);
+  expect(decorate(manual, rest)).toBe(manual);
+  expect(responseLinkDecorator(line.replace("/t/42", "/t/42?lang=fr"), "en")).toBeUndefined();
 });
 
 async function fixture(title: string | null = "原題", changed = false, departed = false, openingLang: Lang = "ja") {
@@ -83,6 +99,9 @@ it("sends only the remaining body to the fake engine and restores a localized ti
   expect(row.text).toBe(responsePostLine(f.source.id, "Canonical **term** &amp; [title]", "zsource", "en") + "\n\n[en] 応答の本文。");
   expect(row.flags).toEqual([]);
   expect(await mentionTokens(row.text)).toEqual([]);
+  const carried = await loadEntryDisplays(f.db, [f.input], { ...opts, responseLink: responseLinkDecorator(f.body, "en&rl=1") });
+  expect(carried.get(f.input.id)?.translation?.html).toContain(`href="/t/${f.source.id}?lang=en&amp;rl=1"`);
+  // A later request without a language override must still see the undecorated cache.
   const display = (await loadEntryDisplays(f.db, [f.input], opts)).get(f.input.id)!;
   expect(display.shown).toBe("translation");
   expect(display.translation?.html).toContain(`href="/t/${f.source.id}"`);

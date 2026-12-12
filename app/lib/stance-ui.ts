@@ -1,8 +1,22 @@
 import type { Distribution } from "~/lib/distribution.server";
 import type { Position } from "~/lib/stances";
+import type { TitleDisplay, TranslationView } from "./entry-display.server";
 import { pathWithoutNoticeParams } from "~/lib/notice-params";
 
-// Browser-safe, DB-free helpers for StancePanel and hosting screens, also used by home cards.
+// A list submits just the translated title. A detail page may display the
+// original title with a translated body. Older translations allow withdrawal only.
+export function questionTitleView(title: Pick<TitleDisplay, "kind" | "lang" | "version">) {
+  if (!title.kind) return "original";
+  return title.version ? `${title.lang}:${title.version}` : null;
+}
+
+export function questionView(translation: TranslationView | null, titleOnly = false) {
+  if (!translation) return "original";
+  if (translation.stale || !translation.versions) return null;
+  const { title, body } = translation.versions;
+  if (titleOnly) return questionTitleView({ kind: translation.title?.kind ?? null, lang: translation.lang, version: title });
+  return `${translation.lang}:${title ?? "-"}:${body}`;
+}
 
 // UI distribution carries only totals/language counts; asOf is ISO text. The type cannot carry per-area counts.
 export type DistributionView = { questionId: number; total: number; counts: Record<Position, number>; langs: number; asOf: string };
@@ -16,7 +30,7 @@ export function toDistributionView(d: Distribution): DistributionView {
 export type StanceResponse =
   | { ok: true; questionId: number; position: Position | null; version: number; distribution: DistributionView | null; at: string }
   | { ok: false; error: "conflict"; questionId: number; position: Position | null; version: number; distribution: DistributionView | null; at: string }
-  | { ok: false; error: "consent_required"; questionId: number; position: Position; consentHref: string }
+  | { ok: false; error: "consent_required"; questionId: number; position: Position; consentHref: string; questionSourceHash: string; questionView: string }
   | { ok: false; error: "question_changed" | "rate_limited" | "not_found" | "not_a_question" | "hidden" | "bad_request" };
 
 // Which distribution a stance panel shows: the one from the member's latest /stance response (`latest`), or the one the page loader handed over (`loaderDistribution`).

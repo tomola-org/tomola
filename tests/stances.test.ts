@@ -189,7 +189,7 @@ describe("question source versions", () => {
     expect(await editEntry(db, "author", q, { title: "問いの改訂", body: "命題を改訂しました。" }, { kind: "topic" })).toMatchObject({ ok: true, changed: true });
     const current = await questionRow(db, q);
     expect(current.sourceHash).not.toEqual(original.sourceHash);
-    const choice = { questionId: q, position: "agree", expectedVersion: 0 } as const;
+    const choice = { questionId: q, questionView: "original", position: "agree", expectedVersion: 0 } as const;
     for (const questionSourceHash of [original.sourceHash, null, "malformed"]) {
       expect(await setStance(db, "ann", { ...choice, questionSourceHash })).toEqual({ ok: false, error: "question_changed" });
     }
@@ -206,7 +206,7 @@ describe("question source versions", () => {
   it("prioritizes the source version for changes and keeps same-choice resubmissions idempotent", async () => {
     const { db, q } = await world();
     const { sourceHash: questionSourceHash } = await questionRow(db, q);
-    const choice = { questionId: q, position: "agree", expectedVersion: 0, questionSourceHash } as const;
+    const choice = { questionId: q, questionView: "original", position: "agree", expectedVersion: 0, questionSourceHash } as const;
     expect(await setStance(db, "author", choice)).toMatchObject({ ok: true, changed: true });
     expect(await editEntry(db, "author", q, { title: "問いの改訂", body: "命題を改訂しました。" }, { kind: "topic" })).toMatchObject({ ok: true, changed: true });
     expect(await setStance(db, "author", { ...choice, position: "disagree" })).toEqual({ ok: false, error: "question_changed" });
@@ -221,7 +221,7 @@ describe("question source versions", () => {
     expect(await editEntry(db, "author", q, { title: "問いの改訂", body: "命題を改訂しました。" }, { kind: "topic" })).toMatchObject({ ok: true, changed: true });
     expect(await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 0 })).toMatchObject({ ok: true, changed: true });
     const questionSourceHash = submitted === "earlier version" ? original.sourceHash : null;
-    expect(await setStance(db, "ann", { questionId: q, position: null, expectedVersion: 1, questionSourceHash })).toEqual({ ok: true, changed: true, position: null, version: 2 });
+    expect(await setStance(db, "ann", { questionId: q, position: null, expectedVersion: 1, questionSourceHash, questionView: null })).toEqual({ ok: true, changed: true, position: null, version: 2 });
     expect(await stanceRows(db, "ann")).toEqual([]);
     expect(await changeRows(db, "ann")).toMatchObject([{ toPosition: "agree" }, { toPosition: null }]);
   });

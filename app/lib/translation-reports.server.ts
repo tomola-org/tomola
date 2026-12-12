@@ -19,6 +19,7 @@ import { RENDER_VERSION } from "~/lib/markdown.server";
 import { resolveSourceMentions } from "~/lib/mentions.server";
 import { inLanguageScope, type ModScope } from "~/lib/roles.server";
 import { recordRevision } from "~/lib/translation-revisions.server";
+import { matchesTranslationVersion } from "~/lib/translation-version.server";
 import { firstSeenAtForSource } from "~/lib/translation-first-seen.server";
 import { RETRANSLATE_REPORT_JOB, retranslateDedupeKey, TRANSLATE_MAX_ATTEMPTS, type RetranslateReportPayload } from "~/lib/translations.server";
 
@@ -41,7 +42,7 @@ export const RETRY_VISIBLE_AFTER_MS = 30 * 60 * 1000;
 export const MAX_EXCERPT_LENGTH = 1000;
 export const MAX_NOTE_LENGTH = 2000;
 
-export type ReportError = "not_found" | "invalid_lang" | "invalid_field" | "too_long";
+export type ReportError = "not_found" | "invalid_lang" | "invalid_field" | "too_long" | "translation_changed";
 
 const reportSchema = z.object({
   lang: z.enum(LANGS),
@@ -57,16 +58,18 @@ export type CreateReportResult =
   | { ok: false; error: ReportError };
 
 // Report a mistranslation. Any member may report a non-source-language translation of an undeleted, unhidden post (title reports only for topics). Excerpt and note are optional.
-// If this member already has an open report for the same (post, language, field) and the new report has neither excerpt nor note, return success without creating another row.
+// If this member already has an open report for the same (post, language, field, source version) and the new report has neither excerpt nor note, return success without creating another row.
+// Browser submissions always supply version (null for a missing or invalid field). Only direct service calls can omit it.
 // opts.llm: configuration for deciding whether a retry model is available (isRetryConfigured). Tests pass environment variables or engines; otherwise use process.env.
 export async function createTranslationReport(
   db: Db,
   reporterId: string,
-  input: { entryId: number; lang: unknown; field?: unknown; excerpt?: unknown; note?: unknown },
+  input: { entryId: number; lang: unknown; field?: unknown; excerpt?: unknown; note?: unknown; version?: string | null },
   opts: { now?: Date; llm?: LlmOptions } = {},
 ): Promise<CreateReportResult> {
   return db.transaction(async (tx): Promise<CreateReportResult> => {
-    const entry = await lockReviewableEntry(tx, input.entryId);
+    // A retry can replace a translation under a shared entry lock. Exclude it while comparing the displayed version and writing the report.
+    const entry = await lockReviewableEntry(tx, input.entryId, input.version === undefined ? "share" : "update");
     if (!entry) return { ok: false, error: "not_found" };
     const rawField = typeof input.field === "string" && input.field.trim() !== "" ? input.field : input.field === undefined || input.field === null || input.field === "" ? "body" : input.field;
     const parsed = reportSchema.safeParse({ lang: input.lang, field: rawField, excerpt: String(input.excerpt ?? ""), note: String(input.note ?? "") });
@@ -81,7 +84,8 @@ export async function createTranslationReport(
     // moderator item for a language nobody moderates (or, with an old row of a closed language, start a paid automatic re-translation there).
     if (lang === entry.lang || !isEnabledLang(lang)) return { ok: false, error: "invalid_lang" };
     // Only a topic that has a title has a translated title to report (a topic without a title is shown by the translation of its body).
-    if (field === "title" && (entry.kind !== "topic" || entry.title === null)) return { ok: false, error: "invalid_field" };
+    if (field === "title" && (entry.kind !== "topic" || entry.title === null)) return { ok: false, error: entry.kind === "topic" && input.version ? "translation_changed" : "invalid_field" };
+    if (input.version !== undefined && !await matchesTranslationVersion(tx, entry, lang, field, input.version)) return { ok: false, error: "translation_changed" };
     // Posts with no source version have no retry target (moderator).
     const sourceHash = entry.sourceHash;
     const retryConfigured = isRetryConfigured(opts.llm);
@@ -99,6 +103,7 @@ export async function createTranslationReport(
             eq(translationReports.field, field),
             eq(translationReports.reporterId, reporterId),
             eq(translationReports.status, "open"),
+            or(isNull(translationReports.sourceHash), sourceHash === null ? undefined : eq(translationReports.sourceHash, sourceHash)),
           ),
         )
         .limit(1);
@@ -205,13 +210,14 @@ export async function loadOwnTranslationReports(db: Db, reporterId: string, targ
 }
 
 // Adding an explanation updates the one-click report rather than creating another report or retry job.
-export async function updateTranslationReportDetails(db: Db, reporterId: string, id: number, input: { entryId: number; lang: unknown; field: unknown; excerpt: unknown; note: unknown }): Promise<CreateReportResult> {
+export async function updateTranslationReportDetails(db: Db, reporterId: string, id: number, input: { entryId: number; lang: unknown; field: unknown; excerpt: unknown; note: unknown; version?: string | null }): Promise<CreateReportResult> {
   if (!Number.isSafeInteger(id) || id < 1) return { ok: false, error: "not_found" };
   const parsed = reportSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "too_long" };
   return db.transaction(async tx => {
-    const entry = await lockReviewableEntry(tx, input.entryId);
+    const entry = await lockReviewableEntry(tx, input.entryId, input.version === undefined ? "share" : "update");
     if (!entry) return { ok: false, error: "not_found" };
+    if (input.version !== undefined && !await matchesTranslationVersion(tx, entry, parsed.data.lang, parsed.data.field, input.version)) return { ok: false, error: "translation_changed" };
     const [row] = await tx.update(translationReports).set({ excerpt: parsed.data.excerpt, note: parsed.data.note }).where(and(
       eq(translationReports.id, id), eq(translationReports.reporterId, reporterId), eq(translationReports.entryId, input.entryId), eq(translationReports.lang, parsed.data.lang), eq(translationReports.field, parsed.data.field),
       eq(translationReports.status, "open"), or(isNull(translationReports.sourceHash), entry.sourceHash === null ? isNull(translationReports.sourceHash) : eq(translationReports.sourceHash, entry.sourceHash)),

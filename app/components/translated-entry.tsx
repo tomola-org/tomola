@@ -18,11 +18,15 @@ import { useDetailsNavigation } from "~/lib/details-navigation";
 
 const BodyTranslationWait = lazy(() => import("~/components/body-translation-wait"));
 
-// The translation that a report of "wrong translation" is about, for the version shown first: the shown translation, or the translation an older human version is based on. null when the original is shown.
+// The active rendition drives both reporting and the stance form. Never submit
+// the default translation's version for an older human translation.
+function olderTranslation(tr: NonNullable<EntryDisplay["translation"]>) {
+  return { ...tr, stale: true, versions: undefined };
+}
 export function initialReportedTranslation(display: EntryDisplay): EntryDisplay["translation"] {
   const tr = display.translation;
   if (display.shown === "translation" && tr !== null) return tr;
-  if (display.shown === "older" && tr?.older?.html != null) return tr;
+  if (display.shown === "older" && tr?.older?.html != null) return olderTranslation(tr);
   return null;
 }
 
@@ -124,7 +128,7 @@ export function TranslatedEntry({
     options.push({ target: "older", label: reading ? m.reading_show_older() : m.show_older_human(), title: reading ? m.show_older_human() : undefined });
   }
 
-  const reported = showing ?? (showingOlder ? tr : null);
+  const reported = useMemo(() => showing ?? (showingOlder && tr ? olderTranslation(tr) : null), [showing, showingOlder, tr]);
   const readLang = reported?.lang ?? lang;
   const { pathname, search } = location;
   const initialShown = display.shown;
@@ -137,7 +141,7 @@ export function TranslatedEntry({
     }).catch(() => {});
     return () => { active = false; stop?.(); };
   }, [readingMark, pathname, search, readLang, current, initialShown]);
-  useEffect(() => { onReportedChange?.(reported); }, [reported, onReportedChange]);
+  useLayoutEffect(() => { onReportedChange?.(reported); }, [reported, onReportedChange]);
   useEffect(() => {
     const ids = (showing ?? showingOlder)?.unseenIds;
     let active = true;
@@ -156,6 +160,7 @@ export function TranslatedEntry({
           : { text: title, lang, fromBody: false };
   const bodyLang = showing || showingOlder ? (tr as NonNullable<typeof tr>).lang : lang;
   const bodyHtml = showing?.html ?? showingOlder?.html ?? html;
+  const quoteVersion = showingOlder || (showing?.kind === "human" && !showing.versions) ? "older" : showing?.kind ?? "original";
   const originalNotice = readingLanguage && !tr
     ? { source: lang, sourceCode: langCode, target: readingLanguage.choice.current, long: longTranslation }
     : undefined;
@@ -289,8 +294,8 @@ export function TranslatedEntry({
         </Suspense>
       ))}
       {(info || readingActions) && <ReadingToc headings={info?.headings ?? []} lang={bodyLang} bodyRef={bodyRef} {...readingActions?.(bodyLang, details)} />}
-      <div ref={bodyRef} dir="auto" lang={bodyLang} className={reading ? "longread" : "longread longread-compact"} data-reading-body={reading ? "" : undefined} data-quote-entry={quotable ? id : undefined} data-quote-kind={quotable ? kind : undefined} data-quote-handle={quotable ? quoteHandle : undefined} data-quote-translated={quotable && (showing || showingOlder) ? "1" : undefined} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
-      {footer?.(showing ?? (showingOlder ? (tr as NonNullable<typeof tr>) : null))}
+      <div ref={bodyRef} dir="auto" lang={bodyLang} className={reading ? "longread" : "longread longread-compact"} data-reading-body={reading ? "" : undefined} data-quote-entry={quotable ? id : undefined} data-quote-kind={quotable ? kind : undefined} data-quote-handle={quotable ? quoteHandle : undefined} data-quote-version={quotable ? quoteVersion : undefined} data-quote-language={quotable ? languageLabel(bodyLang, langCode) : undefined} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
+      {footer?.(reported)}
     </>
   );
 }

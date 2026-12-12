@@ -16,20 +16,20 @@ function cookie(request: Request, questionId: number, value: string, maxAge: num
 
 // Created only after consent succeeds. Encrypt the choice and bind it to both
 // the member and their authenticated browser session; it never enters a URL.
-export function stanceResumeCookie(request: Request, userId: string, questionId: number, position: Position, { secret = authSecret(), now = Date.now() }: Options = {}): string | null {
+export function stanceResumeCookie(request: Request, userId: string, questionId: number, position: Position, { secret = authSecret(), now = Date.now(), context = "" }: Options & { context?: string } = {}): string | null {
   const session = getSessionCookie(request);
-  if (!session) return null;
+  if (!session || context.length > 200) return null;
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key(secret), iv);
   cipher.setAAD(binding(userId, session));
-  const payload = JSON.stringify([questionId, position, Math.floor(now / 1000) + STANCE_RESUME_TTL_SECONDS]);
+  const payload = JSON.stringify([questionId, position, Math.floor(now / 1000) + STANCE_RESUME_TTL_SECONDS, context]);
   const encrypted = Buffer.concat([cipher.update(payload, "utf8"), cipher.final()]);
   return cookie(request, questionId, Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString("base64url"), STANCE_RESUME_TTL_SECONDS);
 }
 
 // The loader clears even an invalid cookie. A URL, a different session, or an
 // expired/revoked consent cannot produce the completion notice.
-export function consumeStanceResume(request: Request, userId: string | undefined, questionId: number, consented: boolean, { secret = authSecret(), now = Date.now() }: Options = {}): { position: Position | null; headers: Headers } {
+export function consumeStanceResume(request: Request, userId: string | undefined, questionId: number, consented: boolean, { secret = authSecret(), now = Date.now() }: Options = {}): { position: Position | null; context?: string; headers: Headers } {
   const prefix = `${name(request)}=`;
   const supplied = values(request);
   const headers = new Headers();
@@ -46,8 +46,8 @@ export function consumeStanceResume(request: Request, userId: string | undefined
     decipher.setAuthTag(value.subarray(12, 28));
     const payload = JSON.parse(Buffer.concat([decipher.update(value.subarray(28)), decipher.final()]).toString("utf8"));
     const seconds = Math.floor(now / 1000);
-    if (Array.isArray(payload) && payload.length === 3 && payload[0] === questionId && isPosition(payload[1]) && Number.isSafeInteger(payload[2]) && payload[2] > seconds && payload[2] <= seconds + STANCE_RESUME_TTL_SECONDS) {
-      return { position: payload[1], headers };
+    if (Array.isArray(payload) && payload.length === 4 && typeof payload[3] === "string" && payload[0] === questionId && isPosition(payload[1]) && Number.isSafeInteger(payload[2]) && payload[2] > seconds && payload[2] <= seconds + STANCE_RESUME_TTL_SECONDS) {
+      return { position: payload[1], context: payload[3], headers };
     }
   } catch { /* Untrusted, expired, or bound to another session. */ }
   return { position: null, headers };

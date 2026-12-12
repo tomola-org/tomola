@@ -21,6 +21,7 @@ import { m } from "~/paraglide/messages.js";
 export type StancePanelProps = {
   questionId: number;
   questionSourceHash: string | null;
+  questionView: string | null;
   stance: { position: Position | null; version: number };
   distribution: DistributionView | null;
   peekHref: string;
@@ -42,7 +43,7 @@ const LABELS: Record<Position, () => string> = {
   neither: () => m.stance_neither(),
 };
 
-export function StancePanel({ questionId, questionSourceHash, stance, distribution, peekHref, triggerEntryId, compact = false, message = null, resumeChoice = null, returnTo, canChoose }: StancePanelProps) {
+export function StancePanel({ questionId, questionSourceHash, questionView, stance, distribution, peekHref, triggerEntryId, compact = false, message = null, resumeChoice = null, returnTo, canChoose }: StancePanelProps) {
   const fetcher = useFetcher<StanceResponse>({ key: `stance-${questionId}` });
   const submit = useSubmit();
   const { state: navigationState } = useNavigation();
@@ -74,7 +75,7 @@ export function StancePanel({ questionId, questionSourceHash, stance, distributi
     if (!consent || openedConsent.current === consent) return;
     openedConsent.current = consent;
     if (navigationState !== "idle") return;
-    void submit({ questionId: String(consent.questionId), position: consent.position }, { method: "post", action: consent.consentHref });
+    void submit({ questionId: String(consent.questionId), position: consent.position, questionSourceHash: consent.questionSourceHash, questionView: consent.questionView }, { method: "post", action: consent.consentHref });
   }, [consent, navigationState, submit]);
   // Prefer this member's response when it includes this question at a version at least as new as the current one; otherwise use loader values.
   const latest = data && "version" in data && data.questionId === questionId && data.version >= stance.version ? data : null;
@@ -102,12 +103,13 @@ export function StancePanel({ questionId, questionSourceHash, stance, distributi
       withdrawing.current = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "none";
     }}>
       <input type="hidden" name="questionId" value={questionId} />
+      <input type="hidden" name="questionView" value={questionView ?? ""} />
       <input type="hidden" name="questionSourceHash" value={questionSourceHash ?? ""} />
       <input type="hidden" name="version" value={version} />
       {triggerEntryId != null && <input type="hidden" name="trigger" value={triggerEntryId} />}
       <input type="hidden" name="returnTo" value={returnTo} />
       <div ref={group} tabIndex={-1} role="group" aria-label={m.stance_title()} className="flex flex-wrap items-center gap-2">
-        {canChoose ? (
+        {canChoose && !questionView ? <span className="ui-help text-muted-foreground">{m.stance_question_changed()}</span> : canChoose ? (
           <StanceChoices position={position} busy={busy} />
         ) : (
           position === null && <span className="ui-help text-muted-foreground">{m.stance_closed()}</span>

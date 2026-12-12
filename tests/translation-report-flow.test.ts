@@ -103,10 +103,28 @@ const rowOf = async (db: Db, entryId: number, field: "title" | "body", lang = "t
 
 async function shown(db: Db, entryId: number, lang: Lang = "th") {
   const [e] = await db.select().from(entries).where(eq(entries.id, entryId));
-  return (await loadEntryDisplays(db, [{ id: e.id, kind: e.kind as "topic" | "reply", lang: e.lang as Lang, sourceHash: e.sourceHash }], { readLangs: [lang], displayLang: lang })).get(entryId)!;
+  return (await loadEntryDisplays(db, [{ id: e.id, kind: e.kind as "topic" | "reply", lang: e.lang as Lang, sourceHash: e.sourceHash }], { readLangs: [lang], displayLang: lang, actionVersions: true })).get(entryId)!;
 }
 
 describe("a report is one tap, and the first one for a translation is for the automatic retry", () => {
+  it("reserves the retry for a reader who saw the current source and translated text", async () => {
+    const { db, topicId } = await setup();
+    const llm = llmWith(retryEngine([]));
+    const original = (await shown(db, topicId)).translation!.versions!;
+    // The body translation carries over unchanged after a title edit, but the original has a new version.
+    expect(await editEntry(db, "u1", topicId, { title: "直した題", body: "話題の本文です。" })).toMatchObject({ ok: true, changed: true });
+    const revised = (await shown(db, topicId)).translation!.versions!;
+    expect(await report(db, llm, topicId, { version: original.body })).toMatchObject({ ok: false, error: "translation_changed" });
+    const body = await rowOf(db, topicId, "body");
+    await db.update(translations).set({ text: "Corrected in place" }).where(eq(translations.id, body.id));
+    expect(await report(db, llm, topicId, { version: revised.body })).toMatchObject({ ok: false, error: "translation_changed" });
+    expect(await reports(db)).toEqual([]);
+    expect(await retryJobs(db)).toEqual([]);
+    const current = (await shown(db, topicId)).translation!.versions!;
+    expect(await report(db, llm, topicId, { version: current.body })).toMatchObject({ ok: true, route: "retry" });
+    expect(await retryJobs(db)).toHaveLength(1);
+  });
+
   it("accepts localized decimals when saving a French report retry", async () => {
     const { db, topicId } = await setup({ translate: false });
     await editEntry(db, "u1", topicId, { lang: "ja", title: "話題の題", body: "測定値は $2.0$ です。" });

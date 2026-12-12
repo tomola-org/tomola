@@ -19,6 +19,7 @@ import { availabilityKey, loadTranslationAvailability } from "~/lib/translation-
 import { NORMAL_WAIT, translationWaitForAvailability, type TranslationWait } from "./translation-wait";
 import { FLAG_STRUCTURE_MISMATCH } from "~/lib/llm/flags";
 import { localizeResponseBodies } from "./response-line.server";
+import { translationVersion } from "./translation-version.server";
 
 // Decide display per entry by applying app/lib/display.ts rules to DB translation rows. Loaders return both versions; the screen holds both HTML bodies
 // for client-side source/translation toggling.
@@ -38,6 +39,8 @@ export type OlderView = {
   headline: string | null;
 };
 export type TranslationView = {
+  // Available for actions on a published translation of the current text.
+  versions?: { title: string | null; body: string };
   unseenIds?: number[];
   authorTerms?: ReadonlyArray<{ source: string; translation: string }>;
   lang: Lang;
@@ -79,6 +82,9 @@ export type DisplayInput = { id: number; kind: "topic" | "reply"; lang: SourceLa
 export type DisplayOptions = {
   // Topic HTML only: browser translation work and first-display reports.
   browser?: ReadonlySet<number>;
+  responseLink?: (html: string, translatedBody: string) => string;
+  // Only member forms need version data. Keep it out of read-only views.
+  actionVersions?: boolean;
   readLangs: readonly Lang[];
   displayLang: Lang;
   // "full" (the thread page, the default) or "card" (a card of a list): the card uses the card version of the HTML of a translation (translations.card_html ?? translations.html)
@@ -238,7 +244,9 @@ export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[],
         };
       }
       const render = await translationRender(db, rows.body, entry, savedMentions.get(rows.body.id) ?? new Map(), source);
+      const bodyVersion = opts.actionVersions && !card && translationVersion(entry, opts.displayLang, "body", rows.body);
       translation = {
+        ...(bodyVersion ? { versions: { body: bodyVersion, title: translationVersion(entry, opts.displayLang, "title", rows.title) } } : {}),
         ...(browser(entry.id) && !card ? { unseenIds: [rows.body, rows.title].filter((r): r is Picked => !!r).map(r => r.id) } : {}),
         lang: opts.displayLang,
         kind: rows.body.kind,
@@ -255,6 +263,10 @@ export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[],
         older,
         reportNotice: reportNoticeOf(notices.get(reportNoticeKey(entry.id, opts.displayLang)), rows.body.kind),
       };
+      if (entry.kind === "topic" && opts.responseLink) {
+        translation.html = opts.responseLink(translation.html, rows.body.text);
+        if (older?.html && rows.bodyOlder) older.html = opts.responseLink(older.html, rows.bodyOlder.text);
+      }
     }
     const force: Shown | null = opts.forceOriginal?.has(entry.id)
       ? "original"
@@ -287,6 +299,7 @@ export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[],
 // otherwise the translation of the title in the display language; if there is none, the original). The pending state reflects the availability of the body translation.
 // A topic without a title (a short remark) gets the same rule applied to its body, and shows the beginning of the body (headlineFromBody; fromBody: true). text is an empty string for a body with no text (an image without alt text, for example).
 export type TitleDisplay = {
+  version?: string | null;
   wait?: TranslationWait;
   text: string;
   lang: SourceLang;
@@ -302,7 +315,7 @@ export type TitleDisplay = {
   fromBody: boolean;
 };
 
-export type LineTranslation = Pick<Row, "text" | "engine" | "model" | "fallback" | "flags"> & { kind: ShownKind };
+export type LineTranslation = Pick<Row, "text" | "engine" | "model" | "fallback" | "flags" | "sourceHash"> & { kind: ShownKind };
 type PickedLineTranslations = {
   title: LineTranslation | null;
   body: LineTranslation | null;
@@ -400,8 +413,8 @@ export async function loadTitlelessBodies(db: Db, topics: ReadonlyArray<{ id: nu
 export async function loadTitleDisplays(
   db: Db,
   // body need not be given. When it is not, this function reads the bodies of the topics without a title only, in one query (the bodies of topics with a title are not read).
-  topics: ReadonlyArray<Omit<DisplayInput, "kind"> & { title: string | null; body?: string }>,
-  opts: Pick<DisplayOptions, "readLangs" | "displayLang">,
+  topics: ReadonlyArray<Omit<DisplayInput, "kind"> & { title: string | null; body?: string; asksStance?: boolean }>,
+  opts: Pick<DisplayOptions, "readLangs" | "displayLang" | "actionVersions">,
   // Shared selection preserves saved text; only screen callers opt into typography.
   typeset = false,
 ): Promise<Map<number, TitleDisplay>> {
@@ -418,6 +431,7 @@ export async function loadTitleDisplays(
       text: line.text,
       lang: line.lang,
       kind: line.row?.kind ?? null,
+      ...(opts.actionVersions && line.row && topic.asksStance ? { version: translationVersion(topic, opts.displayLang, "title", line.row) } : {}),
       engine: line.row?.engine ?? null,
       fallback: line.row?.fallback ?? false,
       stale: line.row ? isStale(line.row.flags) : false,

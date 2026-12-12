@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTopic } from "~/lib/entries.server";
 import { hitMemberLimit, MEMBER_RATE_LIMITS } from "~/lib/rate-limit.server";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
+import { seedReportTranslation } from "./helpers/translation-report";
 
 // Per-member limits: preview 300/hour, reports 30/hour, invitations 20/day.
 let h: RouteHarness;
@@ -76,9 +77,10 @@ describe("invitations", () => {
 describe("translation reports", () => {
   it("refuses the 31st report in an hour with 429 and the same screen message", async () => {
     const route = await import("~/routes/topic");
+    const bodyVersion = await seedReportTranslation(h.db, Number(topicId), "en", "body");
     const report = () =>
       h.outcome(() =>
-        route.action(h.args(h.request(`/t/${topicId}`, { as: "kim", form: { intent: "report", entryId: topicId, lang: "en", field: "body", excerpt: "x", note: "wrong" } }), { id: topicId })),
+        route.action(h.args(h.request(`/t/${topicId}`, { as: "kim", form: { intent: "report", entryId: topicId, lang: "en", field: "body", bodyVersion, excerpt: "x", note: "wrong" } }), { id: topicId })),
       );
     expect(await report()).toMatchObject({ status: 200, value: { data: { reported: true } } });
     await useUp("translation-report", h.ids.kim, 29);

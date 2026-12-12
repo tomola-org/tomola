@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { profiles, stanceChanges, stances } from "~/lib/db/schema";
-import { createTopic } from "~/lib/entries.server";
+import { createTopic, editEntry } from "~/lib/entries.server";
 import { requireMember, requireWriter } from "~/lib/auth/session.server";
 import { getProfile } from "~/lib/profiles.server";
 import { EXCLUDED_RESIDENCE_COUNTRIES, STANCE_CONSENT_VERSION, TRIAL_CONSENT_VERSION } from "./helpers/operator";
@@ -61,7 +61,7 @@ it("requires separate stance agreement, preserves records on revocation and stil
     const { action } = await import("~/routes/stance");
     const questionSourceHash = await readQuestionSourceHash(h.db, question.id) ?? "";
     const settings = await import("~/routes/settings-stances");
-    const choose = (position: string, version: string, headers?: Record<string, string>) => action(h.args(h.request("/stance", { as: "trial_stance", form: { questionId: String(question.id), questionSourceHash, position, version, returnTo: `/t/${question.id}` }, headers })));
+    const choose = (position: string, version: string, headers?: Record<string, string>) => action(h.args(h.request("/stance", { as: "trial_stance", form: { questionId: String(question.id), questionView: "original", questionSourceHash, position, version, returnTo: `/t/${question.id}` }, headers })));
     const documentConsent = await h.outcome(() => choose("agree", "0", DOCUMENT));
     expect(documentConsent).toMatchObject({ status: 307, location: expect.stringContaining("/settings/stances?") });
     // A script submission gets the same consent step as data and opens it itself.
@@ -95,7 +95,7 @@ it.each(["agree", "disagree", "neither"])("carries the intended %s choice throug
     const { action } = await import("~/routes/stance");
     const questionSourceHash = await readQuestionSourceHash(h.db, question.id) ?? "";
     const settings = await import("~/routes/settings-stances");
-    const fields = { questionId: String(question.id), questionSourceHash, position, version: "0", returnTo: `/t/${question.id}?lang=en#stance` };
+    const fields = { questionId: String(question.id), questionView: "original", questionSourceHash, position, version: "0", returnTo: `/t/${question.id}?lang=en#stance` };
     const redirected = await h.outcome(() => action(h.args(h.request("/stance", { as: "consent_return", form: fields, headers: DOCUMENT }))));
     expect(redirected.status).toBe(307);
     expect(redirected.location).not.toMatch(/stance_(?:choice|q|msg)/);
@@ -108,7 +108,7 @@ it.each(["agree", "disagree", "neither"])("carries the intended %s choice throug
     expect((await getProfile(h.db, h.ids.consent_return))?.stanceConsentAt).toBeNull();
     expect(await h.db.select().from(stances)).toHaveLength(0);
     const consent = await settings.action(h.args(h.request("/settings/stances", { as: "consent_return", form: {
-      intent: "consent", version: String(STANCE_CONSENT_VERSION), agree: "1", next, questionId: String(question.id), position,
+      intent: "consent", version: String(STANCE_CONSENT_VERSION), agree: "1", next, questionId: String(question.id), questionView: "original", questionSourceHash, position,
     } }))).catch(error => error);
     expect(consent).toBeInstanceOf(Response);
     expect(consent.headers.get("Location")).toBe(next);
@@ -135,6 +135,8 @@ it.each(["agree", "disagree", "neither"])("carries the intended %s choice throug
     expect(resumed.response.headers.get("Cache-Control")).toBe("private, no-store");
     expect((await read("consent_return", otherQuestion.id)).page.stanceResume).toBeNull();
     expect((await read("consent_other")).page.stanceResume).toBeNull();
+    expect(await editEntry(h.db, h.ids.consent_return, question.id, { title: "Updated question", body: "Updated during consent." }, { kind: "topic" })).toMatchObject({ ok: true });
+    expect((await read("consent_return")).page).toMatchObject({ stanceResume: null, question: { stance: { message: "question_changed" } } });
     expect((await read("consent_return", question.id, false, `?stance_msg=consented&stance_choice=${position}&stance_q=${question.id}`)).page.stanceResume).toBeNull();
     await h.db.update(profiles).set({ stanceConsentVersion: null, stanceConsentAt: null }).where(eq(profiles.userId, h.ids.consent_return));
     expect((await read("consent_return")).page.stanceResume).toBeNull();
@@ -161,7 +163,7 @@ it.each([
     const { action } = await import("~/routes/stance");
     const questionSourceHash = await readQuestionSourceHash(h.db, question.id) ?? "";
     const result = await h.outcome(() => action(h.args(h.request("/stance", { as: "paging_consent", form: {
-      questionId: String(question.id), questionSourceHash, position: "agree", version: "0", returnTo: source.replace("QUESTION", String(question.id)),
+      questionId: String(question.id), questionView: "original", questionSourceHash, position: "agree", version: "0", returnTo: source.replace("QUESTION", String(question.id)),
     }, headers: DOCUMENT }))));
     expect(result.status).toBe(307);
     expect(new URL(result.location!, "http://localhost").searchParams.get("next")).toBe(`/t/${question.id}${search}#stance`);

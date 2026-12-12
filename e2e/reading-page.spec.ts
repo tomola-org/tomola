@@ -122,6 +122,7 @@ test("long originals and translations stay readable at desktop and phone widths"
       await expect(textarea).toHaveValue(new RegExp(`^A draft to keep\\.\\n\\n> ${escapeRegex(passage)}${source(f.topicId, "p")}\\n\\n$`));
       await expect(textarea).toBeFocused();
       await expect(form.locator('input[name="parentId"]')).toHaveValue("");
+      expect(await textarea.inputValue()).toContain(formatMessage(en.quote_source_machine, { language: en.language_name_en }));
       replyPassage = await selectPassage(page, page.locator(`#c-${f.replyId} [data-quote-entry]`), 100);
       if (requested) {
         await requested;
@@ -140,6 +141,7 @@ test("long originals and translations stay readable at desktop and phone widths"
     await expect(form.getByRole("link", { name: en.reply_target_link, exact: true })).toHaveAttribute("href", new RegExp(`#c-${f.replyId}$`));
     const targetHref = await form.getByRole("link", { name: en.reply_target_link, exact: true }).getAttribute("href");
     expect(new URL(targetHref!, page.url()).search).toBe(new URL(page.url()).search);
+    expect(await textarea.inputValue()).toContain(formatMessage(en.quote_source_original, { language: en.language_name_en }));
     // Quoting the topic again preserves the selected reply target.
     await selectPassage(page, body, 40);
     await page.getByRole("button", { name: en.quote_reply, exact: true }).click();

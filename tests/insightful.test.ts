@@ -132,7 +132,7 @@ describe("Insightful on the question page, in the Markdown twins and in the guid
 
   it("records the post as the trigger when the stance is changed from the link (and the author's area of that post), and records no trigger for a post the member did not press", async () => {
     const send = async (as: string, form: Record<string, string>) =>
-      (await import("~/routes/stance")).action(h.args(h.request("/stance", { as, form: { questionId: String(q), questionSourceHash: await readQuestionSourceHash(h.db, q) ?? "", ...form }, headers: { "sec-fetch-dest": "empty" } }))) as Awaited<Promise<unknown>>;
+      (await import("~/routes/stance")).action(h.args(h.request("/stance", { as, form: { questionId: String(q), questionView: "original", questionSourceHash: await readQuestionSourceHash(h.db, q) ?? "", ...form }, headers: { "sec-fetch-dest": "empty" } }))) as Awaited<Promise<unknown>>;
     // john changes agree -> disagree from the reply of somchai (Thai): the trigger and the trigger area are recorded
     await send("john", { position: "disagree", version: "1", trigger: String(reply) });
     const rows = await h.db.select().from(stanceChanges).where(eq(stanceChanges.userId, h.ids.john)).orderBy(stanceChanges.id);
@@ -182,7 +182,7 @@ describe("Insightful on the question page, in the Markdown twins and in the guid
 
   describe("a trigger is used once (the URL keeps ?review= after the change)", () => {
     const send = async (as: string, form: Record<string, string>, headers: Record<string, string> = { "sec-fetch-dest": "empty" }) =>
-      (await import("~/routes/stance")).action(h.args(h.request("/stance", { as, form: { questionId: String(q), questionSourceHash: await readQuestionSourceHash(h.db, q) ?? "", ...form }, headers }))) as Awaited<Promise<unknown>>;
+      (await import("~/routes/stance")).action(h.args(h.request("/stance", { as, form: { questionId: String(q), questionView: "original", questionSourceHash: await readQuestionSourceHash(h.db, q) ?? "", ...form }, headers }))) as Awaited<Promise<unknown>>;
     const changesOf = async (userId: string) =>
       (await h.db.select().from(stanceChanges).where(eq(stanceChanges.userId, userId)).orderBy(stanceChanges.id)).map((r) => [r.fromPosition, r.toPosition, r.triggerEntryId, r.triggerArea]);
 

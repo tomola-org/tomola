@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { addMember } from "./helpers/db";
 import { createScratchDb, REAL_PG_URL, type ScratchDb } from "./helpers/pg-real";
 import { expectSettlesWithin, holdTx, waitForLockWait } from "./helpers/pg-concurrency";
+import { seedReportTranslation } from "./helpers/translation-report";
 import { entries, translationReports, translations } from "~/lib/db/schema";
 import { createReply, createTopic, softDeleteEntry } from "~/lib/entries.server";
 import { createTranslationReport, resolveReportWithHumanTranslation, updateTranslationReportDetails } from "~/lib/translation-reports.server";
@@ -35,6 +36,20 @@ describe.skipIf(!REAL_PG_URL)("translation review visibility on PostgreSQL", { t
     expect(await expectSettlesWithin<Awaited<typeof pending>>(pending, 10_000, "review after root deletion")).toEqual({ ok: false, error: "not_found" });
     expect(await db.select().from(translationReports).where(eq(translationReports.entryId, reply.id))).toMatchObject([{ id: reportId, status: "open", note: "" }]);
     expect(await db.select().from(translations).where(eq(translations.entryId, reply.id))).toEqual([]);
+  });
+  it("waits for a retry holding a shared entry lock before saving a reader's notes", async () => {
+    const { db, reply, input, reportId } = await world();
+    const version = await seedReportTranslation(db, reply.id, "en", "body");
+    const first = await scratch.open(), second = await scratch.open("report-note"), admin = await scratch.admin();
+    const held = holdTx(first, async tx => {
+      await tx.select({ id: entries.id }).from(entries).where(eq(entries.id, reply.id)).for("share");
+      await tx.update(translations).set({ text: "Replacement translation" }).where(eq(translations.entryId, reply.id));
+    });
+    await held.ready;
+    const pending = updateTranslationReportDetails(second, "report_reader", reportId, { ...input, version, note: "For the previous translation" });
+    try { await waitForLockWait(admin, "report-note"); } finally { await held.commit(); }
+    expect(await expectSettlesWithin(pending, 10_000, "review after retry")).toEqual({ ok: false, error: "translation_changed" });
+    expect(await db.select().from(translationReports).where(eq(translationReports.id, reportId))).toMatchObject([{ note: "" }]);
   });
   it("holds root visibility until a correction commits, before allowing root deletion", async () => {
     const { db, topic, reportId } = await world();

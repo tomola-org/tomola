@@ -8,6 +8,8 @@ import { canSeeHidden, type Viewer } from "~/lib/roles.server";
 import type { Position } from "~/lib/stances";
 import { publicTopicPlace, rootTopic, rootTopicOn } from "~/lib/visibility.server";
 
+import { matchesQuestionView } from "./translation-version.server";
+
 // Stances: register/change/withdraw/delete unnamed one-tap three-way choices on asks_stance topics.
 // Never disclose who chose which stance except to that member. Read only own rows via loadOwnStances/listOwnStanceRecords; others are counted
 // only by distribution.server.ts, returning totals/language counts.
@@ -92,6 +94,7 @@ export type SetStanceInput = {
   // Version displayed by the screen, for stale-screen detection.
   expectedVersion: number;
   questionSourceHash: string | null;
+  questionView: string | null;
   // Trigger post from 「立場を見直す」: loadReviewTrigger validates thread ?review=, then StancePanel passes it to /stance.
   triggerEntryId?: number | null;
 };
@@ -136,7 +139,8 @@ export async function setStance(db: Db, userId: string, input: SetStanceInput, o
     const changed = position !== currentPosition;
     if (
       changed && position !== null &&
-      (!questionSourceHash || questionSourceHash !== question.sourceHash || !/^[0-9a-f]{64}$/.test(questionSourceHash))
+      (!questionSourceHash || questionSourceHash !== question.sourceHash || !/^[0-9a-f]{64}$/.test(questionSourceHash) ||
+        !await matchesQuestionView(tx, { id: questionId, sourceHash: question.sourceHash }, input.questionView))
     ) {
       return { ok: false as const, error: "question_changed" as const };
     }

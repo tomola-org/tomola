@@ -39,7 +39,7 @@ import { DeleteEntryForm } from "~/components/delete-entry-form";
 import { EntryReportForm } from "~/components/entry-report-form";
 import { reasonLabel } from "~/components/reason-label";
 import type { ReportReason } from "~/lib/moderation";
-import { TranslationReportForm } from "~/components/translation-report-form";
+import { TranslationReportChanged, TranslationReportForm } from "~/components/translation-report-form";
 import { getReader, getRequestViewer, getSessionUser, requireMember, requireWriter } from "~/lib/auth/session.server";
 import { getWriter } from "~/lib/members.server";
 import { distributionViewerFor, readDistributions } from "~/lib/distribution.server";
@@ -47,8 +47,9 @@ import { articleReadingDisplay, countReading } from "~/lib/reading-counts.server
 import { isAiCrawler } from "~/lib/reading-sources.server";
 import { signReadingMark, type ReadingDisplay } from "~/lib/reading-mark.server";
 import { displayLangFor, langCarry, readingLanguageChoice, screenReadLangsFor } from "~/lib/display-lang.server";
+import { responseLinkDecorator } from "~/lib/response-line.server";
 import { defaultPostLang } from "~/lib/profiles.server";
-import { parseIdSet } from "~/lib/display";
+import { parseIdSet, toggleSearch } from "~/lib/display";
 import { loadEntryDisplays, type EntryDisplay } from "~/lib/entry-display.server";
 import { headlineFromBody } from "~/lib/headline.server";
 import { formString, readEntryForm } from "~/lib/entry-form.server";
@@ -62,7 +63,7 @@ import { getFollowState } from "~/lib/follows.server";
 import { loadLatestEntryActions, loadOwnOpenReportIds } from "~/lib/moderation.server";
 import { loadAltOrigin, loadObjectionPanel } from "~/lib/objections.server";
 import { loadReasonExcerpts, loadReasonsPanel, type ReasonExcerpt } from "~/lib/reasons.server";
-import { peekHrefFor, readPeekParam, readReviewParam, readStanceMessage, reviewHrefFor, stanceReturnTo, toDistributionView } from "~/lib/stance-ui";
+import { peekHrefFor, questionView, readPeekParam, readReviewParam, readStanceMessage, reviewHrefFor, stanceReturnTo, toDistributionView } from "~/lib/stance-ui";
 import { isStanceTag, POSITIONS, type Position } from "~/lib/stances";
 import { loadOwnStances, loadReviewTrigger } from "~/lib/stances.server";
 import { aiOpenLinks } from "~/lib/open-in-ai.server";
@@ -96,7 +97,7 @@ import { AuthorLink } from "~/components/author-link";
 import { deleteTopicEntry, flagTopicEntry, postTopicReply, reportTopicTranslation, saveReplyDraft, setTopicIntroduction, unsetTopicIntroduction } from "~/lib/topic-actions.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { loadReplyLocations } from "~/lib/reply-locations.server";
-import { lazy, memo, startTransition, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
+import { lazy, memo, startTransition, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import { readingVersions } from "~/lib/reading.server";
 import type { ReplyReadView } from "~/lib/seen-replies";
 import { listRelatedDiscussions } from "~/lib/related-discussions.server";
@@ -189,6 +190,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   const carriedLang = langCarry(request);
   const topicVisible = topic.visibility === "visible";
   const topicReadable = topic.visibility !== "hidden-redacted";
+  const responseLink = topicReadable ? responseLinkDecorator(topic.body, carriedLang) : undefined;
   const asksStance = topicReadable && topic.asksStance;
   const questionVisible = topicVisible && asksStance;
   const showVillage = villagesEnabled() && topicReadable;
@@ -206,6 +208,8 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     shown.map((e) => ({ id: e.id, kind: e.kind, lang: e.lang, langCode: e.langCode, sourceHash: e.sourceHash })),
     {
       browser: new Set(interactive ? shown.filter(e => e.visibility === "visible").map(e => e.id) : []),
+      responseLink,
+      actionVersions: !!user,
       readLangs,
       displayLang,
       forceOriginal: parseIdSet(url.searchParams.getAll("orig")),
@@ -286,6 +290,10 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   })) : null;
   const alternateLang = url.searchParams.get("lang");
   const articleDisplay = displayOf(topic.id);
+  const resumeChanged = resume.position !== null && ![true, false].some(titleOnly => {
+    const view = questionView(initialReportedTranslation(articleDisplay), titleOnly);
+    return view && resume.context === `${topic.sourceHash}:${view}`;
+  });
   // Per-post version controls can override the article inside an edition URL.
   const shownLang = articleDisplay.shown === "original" ? originalLanguageOf(topic) : displayLang;
   const showsCurrentEdition = articleDisplay.shown === "original" ||
@@ -321,7 +329,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
       questionSourceHash: topic.sourceHash,
       distribution: shownDistribution ? toDistributionView(shownDistribution) : null,
       peeked,
-      message: sent && sent.questionId === topic.id ? sent.message : null,
+      message: resumeChanged ? "question_changed" as const : sent && sent.questionId === topic.id ? sent.message : null,
       canChoose: topicVisible,
       triggerEntryId,
     };
@@ -420,7 +428,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
       authorHandle: e.authorHandle,
       authorName: name.name,
       authorNameLatin: name.latin,
-      html: e.html,
+      html: e.kind === "topic" && responseLink ? responseLink(e.html) : e.html,
       createdAt: e.createdAt,
       editedAt: e.editedAt,
       // Reply tag: named stance and reason, or objection, supplied by the author.
@@ -452,7 +460,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     canReply: !!user && topic.visibility === "visible",
     respondWithPost: canWriteReply
       ? { formAction: `/t/new?respond=${topic.id}`, children: m.respond_with_post(), variant: "outline" as const, intent: "respond", formNoValidate: true } : null,
-    stanceResume: resume.position,
+    stanceResume: resumeChanged ? null : resume.position,
     share,
     ...(showVillage ? { village } : {}),
     ...(showContinuation ? { continuation } : {}),
@@ -655,6 +663,7 @@ function flagMessage(error: string | null): string {
 // Keep feedback beside the controls that submitted it, including error responses.
 function ReportResult({ entryId, result }: { entryId: number; result: Route.ComponentProps["actionData"] }) {
   if (!result || (result.intent !== "flag" && result.intent !== "report") || result.entryId !== entryId) return null;
+  if (result.intent === "report" && result.error === "translation_changed") return <TranslationReportChanged result={result} />;
   return (
     <p role="status" className={result.reported ? "text-success" : "text-destructive"}>
       {result.intent === "flag" ? flagMessage(result.error) : result.reported ? m.report_thanks() : result.error === "rate_limited" ? m.error_rate_limited() : m.report_error()}
@@ -674,10 +683,6 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
   const quoteRoot = useRef<HTMLElement>(null);
   // The translation that the topic's "wrong translation" button is about (TranslatedEntry reports it, since the reader can switch to the original); the button is drawn in the end of the article, outside the entry.
   const [topicReported, setTopicReported] = useState(() => topic.placeholder === null ? initialReportedTranslation(topic.display) : null);
-  const reportTopicTranslationChange = useCallback((reported: typeof topicReported) => {
-    if (reported === topicReported) return;
-    startTransition(() => setTopicReported(reported));
-  }, [topicReported]);
   const settleTranslations = (langs: Lang[]) => {
     startTransition(() => setSettled(previous => ({
       id: topic.id,
@@ -827,7 +832,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
                       className={cn(buttonVariants({ variant: "link" }), "touch-action h-auto px-0 font-medium ui-meta")}
                     >{m.reply_to_button()}</Link>}
                     {minor && <span aria-hidden="true" className="-mx-1.5 grow" />}
-                    {reportsTranslation && <TranslationReportForm key={shown.lang} entryId={r.id} lang={shown.lang} kind="reply" reports={r.translationReports} />}
+                    {reportsTranslation && (shown.versions ? <TranslationReportForm versions={shown.versions} key={`${r.id}:${shown.lang}`} entryId={r.id} lang={shown.lang} kind="reply" reports={r.translationReports} /> : <span className="ui-help">{m.report_older_unavailable()}</span>)}
                     {reportsPost && <EntryReportForm entryId={r.id} anchor={`#c-${r.id}`} reported={r.reported || (actionData?.intent === "flag" && actionData.entryId === r.id && actionData.reported)} />}
                     {r.own && <DeleteEntryForm inline entryId={r.id} kind="reply" />}
                     {r.canModerate && <ModerationPanel className="min-w-0 open:basis-full" retainsReply entryId={r.id} hidden={r.hidden} returnTo={`${returnTo}#c-${r.id}`} canDelete={operator} />}
@@ -851,6 +856,9 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
     readingLang={readingLang} {...aiOpen} reader={loaderData.reader} />;
   const asksQuestion = full !== null && question.asksStance;
   const reactions = full && <EntryReactions entryId={full.id} reactions={full.reactions} canVote={!loaderData.reader && !full.own && !full.hidden} anchor={`#p-${full.id}`} loadedAt={loadedAt} reviewHref={full.reviewHref} />;
+  // In-page switches leave the address untouched. Resume consent on the wording actually chosen.
+  const stanceShown = topicReported ? "translation" : "original";
+  const stanceSearch = full && full.display.shown !== stanceShown ? toggleSearch(location.search, full.id, stanceShown) : location.search;
   const reportsTranslation = !loaderData.reader && full !== null && topicReported !== null;
   const reportsPost = !loaderData.reader && full !== null && !full.own && !full.hidden;
   const articleEnd = full && (
@@ -858,7 +866,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
       <div data-article-actions="" className="reply-actions flex flex-wrap items-center gap-x-3 gap-y-1">
         {!asksQuestion && reactions}
         {(reportsTranslation || reportsPost || full.canModerate) && <span aria-hidden="true" className="-mx-1.5 grow" />}
-        {reportsTranslation && <TranslationReportForm key={topicReported.lang} entryId={full.id} lang={topicReported.lang} kind="topic" hasTitle={full.title !== null} reports={full.translationReports} />}
+        {reportsTranslation && (topicReported.versions ? <TranslationReportForm versions={topicReported.versions} key={`${full.id}:${topicReported.lang}`} entryId={full.id} lang={topicReported.lang} kind="topic" hasTitle={full.title !== null} reports={full.translationReports} /> : <span className="ui-help">{m.report_older_unavailable()}</span>)}
         {reportsPost && <EntryReportForm entryId={full.id} anchor={`#p-${full.id}`} reported={full.reported || (actionData?.intent === "flag" && actionData.entryId === full.id && actionData.reported)} />}
         {full.canModerate && <ModerationPanel className="min-w-0 open:basis-full" entryId={full.id} hidden={full.hidden} returnTo={`${returnTo}#p-${full.id}`} canDelete={operator} />}
       </div>
@@ -973,7 +981,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
                   </>} />
                 </>
               )}
-              onReportedChange={reportTopicTranslationChange}
+              onReportedChange={setTopicReported}
               readingMark={loaderData.readingMark}
               footer={translation => <>
                 <ArticleSignature handle={topic.authorHandle} name={topic.authorName} latin={topic.authorNameLatin} reader={loaderData.reader} />
@@ -996,13 +1004,14 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
           <StancePanel
             questionId={topic.id}
             questionSourceHash={question.stance.questionSourceHash}
+            questionView={questionView(topicReported)}
             stance={question.stance.stance}
             distribution={question.stance.distribution}
             peekHref={peekHrefFor(location.pathname, location.search, 1, "stance")}
             triggerEntryId={question.stance.triggerEntryId}
             message={question.stance.message}
             resumeChoice={loaderData.stanceResume}
-            returnTo={stanceReturnTo(location.pathname, location.search, "stance")}
+            returnTo={stanceReturnTo(location.pathname, stanceSearch, "stance")}
             canChoose={question.stance.canChoose}
           />
           {/* Tell authors that their own stance alone does not lock the question; the first stance from another member starts the lock. */}
