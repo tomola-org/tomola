@@ -2,9 +2,13 @@ import { readingStatsSection } from "./reading-stats-view";
 import type { PublicStats } from "~/lib/public-stats.server";
 import { m } from "~/paraglide/messages.js";
 
-type Table = { caption: string; showCaption?: boolean; headers: string[]; rows: string[][] };
+type Preview = { period?: string; value: string };
+type Table = {
+  caption: string; showCaption?: boolean; headers: string[]; rows: string[][];
+  notes?: string[]; preview?: Preview; highlights?: { label: string; value: string }[];
+};
 type TimeNote = { iso: string; label: (time: string) => string };
-export type StatsSection = { id: string; title: string; notes: Array<string | TimeNote>; tables: Table[] };
+export type StatsSection = { id: string; title: string; notes: Array<string | TimeNote>; tables: Table[]; preview?: Preview };
 const count = (value: number | null) => value === null ? m.stats_small() : String(value);
 const rate = (value: number | null, denominator: number | null) => value === null
   ? denominator === 0 ? m.stats_unmeasured() : m.stats_small()
@@ -38,26 +42,42 @@ export function publicStatsSections(stats: PublicStats): StatsSection[] {
   });
   const retention = rateTable(m.stats_retention(), stats.retention, true);
   retention.rows = retention.rows.map((row, index) => stats.retention[index].observed ? row : [row[0], ...Array<string>(4).fill(m.stats_unmeasured())]);
+  const current = <T extends { week: string }>(rows: T[], format: (row: T) => string) => {
+    const row = rows.find(row => row.week === stats.currentWeek);
+    return row && { period: m.stats_this_week(), value: format(row) };
+  };
+  const currentCount = (row: { count: number | null }) => count(row.count);
+  const currentRate = (row: { rate: number | null; denominator: number | null }) => rate(row.rate, row.denominator);
+  const cohort = stats.retention.filter(row => row.observed).at(-1);
   return [
     readingStatsSection(stats.reading, stats.currentWeek),
     { id: "system", title: m.stats_system(), notes: [], tables: [] },
-    { id: "evaluation", title: m.stats_evaluation(), notes: [m.stats_eval_help(), ...(evaluation ? [
+    { id: "evaluation", title: m.stats_evaluation(), preview: evaluation ? undefined : { value: m.stats_unmeasured() },
+      notes: [m.stats_eval_help(), ...(evaluation ? [
       evaluation.finishedAt ? { iso: evaluation.finishedAt, label: (at: string) => evalConfig(evaluation, at) } : evalConfig(evaluation, "—"),
       ...(evaluation.sameProvider ? [m.stats_eval_same_provider()] : []),
       ...(evaluation.configurationChanged ? [m.stats_eval_changed()] : []),
-    ] : [m.stats_unmeasured()])], tables: evaluation ? [evalTable(false), evalTable(true)] : [] },
-    { id: "translations", title: m.stats_translations(), notes: [m.stats_translation_help()], tables: [counts(m.stats_translations(), stats.translations)] },
-    { id: "pairs", title: m.stats_pairs(), notes: [{ iso: stats.languagePairs.from, label: from => m.stats_pairs_help({ from }) }, count(stats.languagePairs.count)], tables: [] },
-    { id: "reports", title: m.stats_reports(), notes: [m.stats_report_help(), { iso: stats.reports[0]?.since ?? stats.generatedAt, label: since => m.stats_signals_since({ since }) }], tables: [{
+    ] : [])], tables: evaluation ? [evalTable(false), evalTable(true)] : [] },
+    { id: "translations", title: m.stats_translations(), preview: current(stats.translations, currentCount),
+      notes: [m.stats_translation_help()], tables: [counts(m.stats_translations(), stats.translations)] },
+    { id: "pairs", title: m.stats_pairs(), preview: { period: m.stats_last_four_weeks(), value: count(stats.languagePairs.count) },
+      notes: [{ iso: stats.languagePairs.from, label: from => m.stats_pairs_help({ from }) }], tables: [] },
+    { id: "reports", title: m.stats_reports(), preview: current(stats.reports, currentCount),
+      notes: [m.stats_report_help(), { iso: stats.reports[0]?.since ?? stats.generatedAt, label: since => m.stats_signals_since({ since }) }], tables: [{
       caption: m.stats_reports(), headers: [m.metrics_col_week(), m.stats_report_count(), m.stats_corrected(), m.stats_eligible(), m.stats_correction_rate()],
       rows: stats.reports.map(row => [week(row.week), count(row.count), count(row.correction.numerator), count(row.correction.denominator), rate(row.correction.rate, row.correction.denominator)]),
     }] },
     { id: "reactions", title: m.stats_reactions(), notes: [], tables: [] },
-    { id: "replies", title: m.stats_replies(), notes: [m.stats_reply_help()], tables: [rateTable(m.stats_replies(), stats.replies)] },
-    { id: "insightful", title: m.stats_insightful(), notes: [m.stats_insightful_help()], tables: [rateTable(m.stats_insightful(), stats.insightful)] },
+    { id: "replies", title: m.stats_replies(), preview: current(stats.replies, currentRate),
+      notes: [m.stats_reply_help()], tables: [rateTable(m.stats_replies(), stats.replies)] },
+    { id: "insightful", title: m.stats_insightful(), preview: current(stats.insightful, currentRate),
+      notes: [m.stats_insightful_help()], tables: [rateTable(m.stats_insightful(), stats.insightful)] },
     { id: "scale", title: m.stats_scale(), notes: [], tables: [] },
-    { id: "active", title: m.stats_active(), notes: [m.stats_active_help()], tables: [counts(m.stats_active(), stats.active, m.metrics_col_people())] },
-    { id: "retention", title: m.stats_retention(), notes: [m.stats_retention_help()], tables: [retention] },
+    { id: "active", title: m.stats_active(), preview: current(stats.active, currentCount),
+      notes: [m.stats_active_help()], tables: [counts(m.stats_active(), stats.active, m.metrics_col_people())] },
+    { id: "retention", title: m.stats_retention(), preview: cohort
+      ? { period: `${m.stats_cohort()} ${cohort.week}`, value: currentRate(cohort) }
+      : { value: m.stats_unmeasured() }, notes: [m.stats_retention_help()], tables: [retention] },
   ];
 }
 
@@ -66,6 +86,7 @@ export function publicStatsMarkdown(stats: PublicStats): string {
   return [`# ${m.stats_title()}`, m.stats_intro(), m.stats_period(), m.stats_updated({ at: stats.generatedAt }), m.stats_privacy(),
     ...publicStatsSections(stats).flatMap(section => [
       `## ${section.title}`, ...section.notes.map(note => md(typeof note === "string" ? note : note.label(note.iso))),
+      ...(!section.tables.length && section.preview ? [md(section.preview.value)] : []),
       ...section.tables.flatMap(table => [
         ...(table.showCaption ? [`### ${table.caption}`] : []),
         [`| ${table.headers.map(md).join(" | ")} |`, `| ${table.headers.map(() => "---").join(" | ")} |`,

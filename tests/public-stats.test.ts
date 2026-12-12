@@ -9,7 +9,7 @@ import { evaluationHistory } from "~/lib/eval/metrics.server";
 import { translationInventory, translationQualitySignals } from "~/lib/eval/signals.server";
 import { collectPublicStats, createPublicStatsReader, PUBLIC_STATS_TTL_MS, publicCount, publicRate, selectPublicStats } from "~/lib/public-stats.server";
 import { readingStatsSection } from "~/lib/reading-stats-view";
-import { publicStatsMarkdown } from "~/lib/public-stats-view";
+import { publicStatsMarkdown, publicStatsSections } from "~/lib/public-stats-view";
 import { observationWeeks, reportStats } from "~/lib/metrics.server";
 import { createTopic } from "~/lib/entries.server";
 import Stats, { loader as htmlLoader } from "~/routes/stats";
@@ -81,6 +81,20 @@ describe("public statistics disclosure", () => {
         expect(output).not.toContain(label);
       }
     }
+  });
+
+  it("previews the current week and the latest observable cohort without revealing small values", () => {
+    const snapshot = sample();
+    snapshot.active[0].count = 19;
+    snapshot.retention[0] = { ...snapshot.retention[0], observed: true, ...publicRate(5, 10, 5) };
+    snapshot.retention[1] = { ...snapshot.retention[1], observed: true, ...publicRate(6, 10, 6) };
+    const sections = publicStatsSections(snapshot);
+    const preview = (id: string) => sections.find(section => section.id === id)?.preview;
+    expect(preview("active")).toEqual({ period: m.stats_this_week(), value: m.stats_small() });
+    expect(preview("pairs")).toEqual({ period: m.stats_last_four_weeks(), value: m.stats_small() });
+    expect(preview("replies")?.value).toBe(m.stats_small());
+    expect(preview("retention")?.period).toContain(snapshot.retention[1].week);
+    expect(preview("retention")?.value).toBe("60.0%");
   });
 
   it("formats screen timestamps with the shared clock while retaining ISO timestamps in Markdown", async () => {
@@ -318,7 +332,10 @@ it("publishes historical totals before the recent weekly tables with direct rate
   const html = await renderInRouter(() => routeElement(Stats, { loaderData: snapshot }), "/stats");
   const markdown = publicStatsMarkdown(snapshot);
   const caption = escapeRegex(summary.caption);
-  expect(html).toMatch(new RegExp(`<h3[^>]*>${caption}</h3>(?:<div[^>]*>)*<table[^>]*><caption class="sr-only">${caption}</caption>`));
+  const totals = html.split("</summary>").find(part => part.includes(summary.caption));
+  expect(totals).toContain("33.3%");
+  expect(totals).toContain(">15<");
+  expect(html).toMatch(new RegExp(`<table[^>]*><caption[^>]*>${caption}</caption>`));
   expect(markdown).toContain(`### ${summary.caption}`);
   expect(markdown.indexOf(`### ${summary.caption}`)).toBeLessThan(markdown.indexOf("33.3%"));
   for (const output of [html, markdown]) expect(output).toContain("2026-07-08");
