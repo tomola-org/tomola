@@ -15,6 +15,7 @@ import { USAGE_POLICY, type UsagePurpose, type UsageRole } from "./usage-policy"
 import type { CompleteRequest, JsonCompleter } from "./completion.server";
 import type { DivergenceJudge, EmbeddingEngine, EmbedRequest, EmbedResult, JudgeRequest, LlmEnv, TranslationEngine, TranslationRequest, TranslationResult } from "./types";
 import { THINKING_HEADROOM } from "./thinking";
+import { logMissingUsage } from "./missing-usage.server";
 
 // UTF-8 bytes bound text tokens conservatively. Include message framing and the
 // largest allowed output (including thinking/configuration fallbacks).
@@ -140,17 +141,23 @@ async function meteredCall<T>(db: Db, opts: Parameters<typeof reserveUsage>[1] &
     return costMicro(opts.engine, opts.model, u.inputTokens, u.outputTokens, opts.env);
   };
   let result: T;
+  let started = false;
   try {
     opts.signal?.throwIfAborted();
     if (before) await before();
+    opts.signal?.throwIfAborted();
+    started = true;
     result = await call();
   } catch (error) {
     if (error instanceof LlmError && error.usage) await record(error.usage);
     else {
+      // An engine failure does not tell us whether the provider billed the request.
+      const localFailure = error instanceof LlmError && (error.code === "config" || error.code === "unavailable");
       try { await releaseReservation(db, reservation); }
       catch (releaseError) {
         console.warn("[llm] reservation release failed; retaining the estimate for expiration", safeErrorText(releaseError));
       }
+      if (started && !localFailure) logMissingUsage(reservation, opts);
     }
     throw error;
   }
