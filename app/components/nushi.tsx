@@ -42,7 +42,7 @@ export function NushiAnswer({ answer: value, hide = false, member = false, back,
     </header>
     {value.sourcesChanged && <p data-nushi-stale className="ui-help text-muted-foreground">{m.nushi_sources_edited()}</p>}
     {refreshForm}
-    {long ? <><p>{value.answer.readings[0]?.text.slice(0, 180)}…</p><details data-nushi-readings className="space-y-3"><summary className="cursor-pointer underline">{m.nushi_more()}</summary>{content}</details></> : <div className="space-y-3">{content}</div>}
+    {long ? <><p data-nushi-excerpt>{value.answer.readings[0]?.text.slice(0, 180)}…</p><details data-nushi-readings className="space-y-3"><summary className="cursor-pointer underline">{m.nushi_more()}</summary>{content}</details></> : <div className="space-y-3">{content}</div>}
     <NushiSources sources={sources} />
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2 ui-meta">
       <p data-nushi-scope className="text-muted-foreground">{m.nushi_answer_scope({ count: value.scope.posts, from: value.scope.from?.slice(0, 10) ?? "—", to: value.scope.to?.slice(0, 10) ?? "—" })}{value.scope.truncated && <> · <span data-nushi-truncated>{m.nushi_truncated()}</span></>}</p>
@@ -55,7 +55,7 @@ export function NushiAnswer({ answer: value, hide = false, member = false, back,
         </div>
       </details>
     </div>
-    {member && <div className="flex flex-wrap items-start gap-3 ui-meta">
+    {member && <div data-nushi-actions className="flex flex-wrap items-start gap-3 ui-meta">
       <a href={`/t/${value.threadId}?nushi_reply=${value.id}#reply`} className="underline">{m.reply_to_button()}</a>
       <NushiReport answerId={value.id} back={back} />
     </div>}

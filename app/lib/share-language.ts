@@ -1,4 +1,12 @@
-import { isLang, type Lang } from "~/lib/languages";
+import { isLang, type Lang, type SourceLang } from "~/lib/languages";
+
+export function topicShareLanguage(readingLang: SourceLang, enabled: readonly Lang[]): Lang {
+  return enabled.find(lang => lang === readingLang) ?? enabled[0];
+}
+
+export function topicShareUrl(topicId: number, lang: Lang, siteOrigin: string): string {
+  return new URL(`/t/${topicId}?lang=${lang}`, siteOrigin).href;
+}
 
 // A preview hint never chooses the screen language or travels to other pages.
 export const SHARE_LANG_PARAM = "sl";

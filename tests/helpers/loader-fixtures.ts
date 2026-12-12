@@ -113,6 +113,7 @@ export const topicData = loaderFixture<TopicData>(() => ({
   latestReplyHref: null, operator: false, ownerId: null, connectDraftLabel: m.connect_draft_link(), defaultLang: "ja",
   displayLang: "en", readingLanguage: { current: "en", enabled: ["ja", "en"], usual: "en" }, translating: [],
   related: { rows: [], omitted: false, hasNext: false, pageCount: 1 },
+  siteOrigin: "http://localhost",
   aiOpen: { mdUrl: "http://localhost/t/1.md", mdPath: "/t/1.md" },
 }));
 

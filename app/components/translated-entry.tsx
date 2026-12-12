@@ -181,6 +181,7 @@ export function TranslatedEntry({
       ref={index === 0 ? switchRef : undefined}
       href={`${toggleSearch(location.search, id, option.target)}#${anchor}`}
       rel="nofollow"
+      data-reading-switch=""
       title={option.title}
       className={reading ? "link-ui underline" : buttonVariants({ variant: "link", className: "h-auto px-0 ui-meta" })}
       onClick={(e) => {

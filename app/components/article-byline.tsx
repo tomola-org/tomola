@@ -7,12 +7,13 @@ import type { PublicVillage } from "~/lib/villages.server";
 
 type Author = { handle: string; name?: string | null; latin?: string | null; reader?: boolean };
 
-export function ArticleByline({ details, more, ...author }: Author & { details: ReactNode; more?: ReactNode }) {
+export function ArticleByline({ details, address, more, ...author }: Author & { details: ReactNode; address?: string; more?: ReactNode }) {
   return <div className="reading-byline" data-reading-byline="">
     <div className="article-author">
       <AuthorLink {...author} byline handleClassName="article-author-handle" />
     </div>
     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 ui-meta text-muted-foreground">{details}</div>
+    {address && <div className="reading-print-address ui-meta text-muted-foreground" dir="ltr">{address}</div>}
     {more}
   </div>;
 }

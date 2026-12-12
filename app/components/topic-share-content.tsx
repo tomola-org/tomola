@@ -1,24 +1,23 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { useRouteLoaderData } from "react-router";
 import { Button } from "~/components/ui/button";
 import { CopyTextButton } from "~/components/copy-text-button";
 import { ReadingActionMenuOwner } from "~/components/reading-action-menu";
 import { LANG_LABELS, type Lang, type SourceLang } from "~/lib/languages";
+import { topicShareLanguage, topicShareUrl } from "~/lib/share-language";
 import { useEnabledLangs } from "~/lib/use-enabled-langs";
 import { m } from "~/paraglide/messages.js";
 
-export default function ShareContent({ id, topicId, readingLang, originalLang, control, floating }: {
-  id: string; topicId: number; readingLang: SourceLang; originalLang: SourceLang; control: RefObject<HTMLDetailsElement | null>; floating: boolean;
+export default function ShareContent({ id, topicId, readingLang, originalLang, siteOrigin, control, floating }: {
+  id: string; topicId: number; readingLang: SourceLang; originalLang: SourceLang; siteOrigin: string; control: RefObject<HTMLDetailsElement | null>; floating: boolean;
 }) {
   const owner = useContext(ReadingActionMenuOwner);
   const enabled = useEnabledLangs();
-  const [lang, setLang] = useState<Lang>(enabled.find(lang => lang === readingLang) ?? enabled[0]);
+  const [lang, setLang] = useState(() => topicShareLanguage(readingLang, enabled));
   const [failed, setFailed] = useState(false);
   const select = useRef<HTMLSelectElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const root = useRouteLoaderData("root") as { siteOrigin?: string } | undefined;
-  const url = new URL(`/t/${topicId}?lang=${lang}`, root?.siteOrigin ?? window.location.origin).href;
+  const url = topicShareUrl(topicId, lang, siteOrigin);
   useLayoutEffect(() => {
     if (!floating) return;
     function position() {

@@ -61,6 +61,7 @@ import { siteOrigin } from "~/lib/http/csrf.server";
 import { HomeTrialBanner } from "~/components/home-trial-banner";
 import { RouteError } from "~/components/route-error";
 import { markdownScopeMiddleware } from "~/lib/markdown-scope-middleware.server";
+import { prepareReadingImagesForPrint } from "~/lib/reading-print";
 
 // securityHeadersMiddleware adds security headers such as CSP with a per-request nonce (app/lib/http/security-headers.server.ts). Keep it outermost to cover every response.
 // paraglide: the display language (cookie, saved member preference, ?lang=, Accept-Language, default; the browser reads <html lang>;
@@ -184,6 +185,7 @@ function NavigationProgress() {
 export default function App() {
   const rootData = useRouteLoaderData<typeof loader>("root");
   const member = useRouteLoaderData<typeof import("~/routes/member-layout").loader>("routes/member-layout");
+  useEffect(prepareReadingImagesForPrint, []);
   return (
     <>
       <PwaRegistration loggedOut={rootData?.loggedOut ?? false} pushEnabled={rootData?.webPush ?? false} memberId={member && "userId" in member ? member.userId : null} />

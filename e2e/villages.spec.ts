@@ -21,7 +21,7 @@ test("article date rows link to shared villages and omit personal and language v
         await page.goto(`/t/${rich}?lang=en&tr=${rich}`);
         await waitForClientRoute(page);
         const byline = page.locator("[data-reading-byline]");
-        const metadataRows = byline.locator(":scope > div:not(.reading-inline-actions)");
+        const metadataRows = byline.locator(":scope > div:not(.reading-inline-actions, .reading-print-address)");
         await expect(metadataRows).toHaveCount(3);
         const dateRow = metadataRows.nth(1);
         const village = dateRow.locator(":scope > a:first-child");

@@ -53,6 +53,7 @@ export const publicOnly = [
   ["villages", ".*"],
   ["village-follow", ".*"],
   ["public-reading", "a public reader opens"],
+  ["print-layout", ".*"],
   ["reading-actions", "public readers find named actions"],
   ["ai-open-return", "public readers receive|checks pause while hidden"],
   ["home-controls", "home and language lists retain"],

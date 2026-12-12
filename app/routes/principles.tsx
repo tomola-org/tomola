@@ -65,7 +65,7 @@ export default function Principles({ loaderData }: Route.ComponentProps) {
     <main className="reading-column space-y-6">
       {/* The languages you can join in stay on one line; the rest are one fold away (open when the page is shown in one of them). */}
       <DocumentLanguages path="/principles" shown={shown} languages={languages} />
-      <p className="ui-meta"><Link to="/languages" className="underline">{m.languages_other()}</Link></p>
+      <p className="reading-control ui-meta"><Link to="/languages" className="underline">{m.languages_other()}</Link></p>
       {shown !== "ja" && (
         <p>
           <Link to="/principles?lang=ja" className="underline">{m.principles_original_link()}</Link>

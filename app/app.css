@@ -4,13 +4,16 @@
 @import "./vendor/longread.css" layer(longread);
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "./reading-math.css";
 @import "@fontsource-variable/source-serif-4/wght.css";
 @import "@fontsource-variable/source-serif-4/wght-italic.css";
 
 @custom-variant dark {
-  &:where(:root[data-color-scheme="dark"], :root[data-color-scheme="dark"] *) { @slot; }
-  @media (prefers-color-scheme: dark) {
-    &:where(:root:not([data-color-scheme="light"]), :root:not([data-color-scheme="light"]) *) { @slot; }
+  @media screen {
+    &:where(:root[data-color-scheme="dark"], :root[data-color-scheme="dark"] *) { @slot; }
+    @media (prefers-color-scheme: dark) {
+      &:where(:root:not([data-color-scheme="light"]), :root:not([data-color-scheme="light"]) *) { @slot; }
+    }
   }
 }
 
@@ -95,20 +98,22 @@
 .site-navigation-header-links { display: contents; }
 /* The side column sits in the left margin beside the centred site frame. The one boundary below decides both the column and the header links it replaces.
    Keep this boundary aligned with the .reading-toc-sidebar media query below. */
-@media (min-width: 64em) {
-  /* When the centred margin is too narrow, push the body right of the column (start 1rem + width 11rem + 1rem gap). */
-  body:has(.site-navigation) { margin-inline: max(13rem, calc((100% - var(--site-width)) / 2)) auto; }
-  .site-navigation {
-    display: block;
-    position: fixed;
-    inset-inline-start: max(1rem, calc(50% - var(--site-width) / 2 - 12rem));
-    top: 7rem;
-    width: 11rem;
-    max-height: calc(100dvh - 8rem);
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
+@media screen {
+  @media (min-width: 64em) {
+    /* When the centred margin is too narrow, push the body right of the column (start 1rem + width 11rem + 1rem gap). */
+    body:has(.site-navigation) { margin-inline: max(13rem, calc((100% - var(--site-width)) / 2)) auto; }
+    .site-navigation {
+      display: block;
+      position: fixed;
+      inset-inline-start: max(1rem, calc(50% - var(--site-width) / 2 - 12rem));
+      top: 7rem;
+      width: 11rem;
+      max-height: calc(100dvh - 8rem);
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+    }
+    .site-navigation-header-links { display: none; }
   }
-  .site-navigation-header-links { display: none; }
 }
 
 @theme inline {
@@ -277,7 +282,9 @@ main:focus {
 
 /* Explicit root preferences override the device without duplicating the palette. */
 :root[data-color-scheme="light"] { color-scheme: light; }
-:root[data-color-scheme="dark"] { color-scheme: dark; }
+@media screen {
+  :root[data-color-scheme="dark"] { color-scheme: dark; }
+}
 
 /* Preserve image colours and give transparent article/figure pixels a light ground.
    Logos and member/village icons live outside the rendered prose. */
@@ -337,7 +344,7 @@ main:focus {
   line-height: 1.45;
   letter-spacing: 0.04em;
 }
-@media (max-width: 640px) {
+@media screen and (max-width: 640px) {
   :root { --reading-title-space: 3rem; }
   .reading-title {
     font-size: 2rem;
@@ -409,10 +416,13 @@ main:focus {
     :lang(hi), :lang(mr), :lang(ne), :lang(bn), :lang(as), :lang(pa), :lang(gu), :lang(or),
     :lang(ta), :lang(te), :lang(kn), :lang(ml), :lang(si)) {
   --longread-size: var(--reading-latin-size);
+  --reading-print-leading: 1.5;
 }
 .longread:not(.longread-compact):is(:lang(ja), :lang(zh), :lang(ko)) {
   --longread-size: var(--reading-cjk-size);
+  --reading-print-leading: 1.7;
 }
+.longread:not(.longread-compact):lang(ja) { --reading-print-leading: 1.75; }
 
 /* Let long links and inline code fill the current CJK line before wrapping. */
 .longread:is(:lang(ja), :lang(zh)) :where(a, :not(pre) > code) { word-break: break-all; }
@@ -506,6 +516,7 @@ main:focus {
   gap: .25rem;
   margin-block: 1rem 4.5rem;
 }
+.reading-print-address { display: none; }
 /* Documents have no byline; keep the same space between the title block and the text. */
 .reading-column:not(.reading-topic) .reading-title { margin-bottom: 4.5rem; }
 .article-author { font-family: var(--font-ui); font-weight: 700; color: var(--reading-ink); }
@@ -567,125 +578,127 @@ body:has(.reading-topic) {
    This fits within 64em: 1017px <= 1024px at a 16px browser default,
    and 1271.25px <= 1280px at 20px. Keep this boundary aligned with the
    .site-navigation media query above; CSS variables cannot appear in media queries. */
-@media (min-width: 64em) {
-  .reading-mobile-fallback { display: none; }
-  body:has(.reading-toc-sidebar) {
-    margin-inline: calc((100% - var(--reading-layout-width)) / 2) auto;
-    /* The frame and rail share the viewport. Keep 8px at its edge and 24px at the rail. */
-    --reading-figure-viewport: calc(100cqi - var(--reading-layout-width) + var(--site-width) - 16px);
-    --reading-figure-rail: calc(var(--reading-cjk-measure) + 2 * (var(--reading-toc-gap) - 24px));
-  }
-  .reading-toc:has(> .reading-toc-folded) {
-    display: none;
-  }
-  body:has(.reading-topic) {
-    padding-block-end: 1.5rem;
-  }
-  .reading-action-menu, .reading-inline-actions {
-    display: none;
-  }
-  /* Start after any publication notices and stop at the article's signature. */
-  .reading-article-content {
-    position: relative;
-  }
-  .reading-topic {
-    --reading-rail-start: calc(4.25rem + 1px + var(--reading-title-space));
-  }
-  body:has(> [data-test-site-notice]) .reading-topic {
-    --reading-rail-start: calc(7rem + 2px + var(--reading-title-space));
-  }
-  .reading-toc-track {
-    display: block;
-    margin-block: 0;
-    padding-block-start: var(--reading-title-space);
-    inline-size: var(--reading-toc-width);
-  }
-  .reading-article-content > .reading-toc-track {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: calc(var(--reading-cjk-measure) + var(--reading-toc-gap));
-    padding-block-start: 0;
-  }
-  /* Public documents render contents before the article. Dense placement puts
-     them in the same row while earlier controls and the footer span whole rows. */
-  .reading-column:has(> .reading-toc-track) {
-    display: grid;
-    grid-template-columns: 100% var(--reading-toc-width);
-    column-gap: calc(var(--reading-toc-gap) + var(--reading-cjk-measure) - var(--reading-measure));
-    grid-auto-flow: row dense;
-  }
-  .reading-column:has(> .reading-toc-track) > * {
-    grid-column: 1 / -1;
-    inline-size: var(--reading-measure);
-  }
-  .reading-column:has(> .reading-toc-track) > article {
-    grid-column: 1;
-    inline-size: auto;
-    margin-block: 0;
-  }
-  .reading-column > .reading-toc-track {
-    grid-column: 2;
-    inline-size: auto;
-  }
-  .reading-toc-sidebar {
-    display: flex;
-    flex-direction: column;
-    position: sticky;
-    inset-block-start: 2rem;
-    inline-size: var(--reading-toc-width);
-    max-height: min(100%, calc(100dvh - 4rem));
-  }
-  .reading-toc-sidebar > nav {
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-  .reading-toc-sidebar > div {
-    flex-shrink: 0;
-  }
-  /* Keep all actions visible at the title, even before the rail reaches its
-     sticky edge. Browsers with scroll timelines grow the panel as space opens. */
-  .reading-topic .reading-toc-sidebar {
-    max-height: min(100%, calc(100dvh - var(--reading-rail-start) - 2rem));
-  }
-  @supports (animation-timeline: scroll(root)) {
+@media screen {
+  @media (min-width: 64em) {
+    .reading-mobile-fallback { display: none; }
+    body:has(.reading-toc-sidebar) {
+      margin-inline: calc((100% - var(--reading-layout-width)) / 2) auto;
+      /* The frame and rail share the viewport. Keep 8px at its edge and 24px at the rail. */
+      --reading-figure-viewport: calc(100cqi - var(--reading-layout-width) + var(--site-width) - 16px);
+      --reading-figure-rail: calc(var(--reading-cjk-measure) + 2 * (var(--reading-toc-gap) - 24px));
+    }
+    .reading-toc:has(> .reading-toc-folded) {
+      display: none;
+    }
+    body:has(.reading-topic) {
+      padding-block-end: 1.5rem;
+    }
+    .reading-action-menu, .reading-inline-actions {
+      display: none;
+    }
+    /* Start after any publication notices and stop at the article's signature. */
+    .reading-article-content {
+      position: relative;
+    }
+    .reading-topic {
+      --reading-rail-start: calc(4.25rem + 1px + var(--reading-title-space));
+    }
+    body:has(> [data-test-site-notice]) .reading-topic {
+      --reading-rail-start: calc(7rem + 2px + var(--reading-title-space));
+    }
+    .reading-toc-track {
+      display: block;
+      margin-block: 0;
+      padding-block-start: var(--reading-title-space);
+      inline-size: var(--reading-toc-width);
+    }
+    .reading-article-content > .reading-toc-track {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: calc(var(--reading-cjk-measure) + var(--reading-toc-gap));
+      padding-block-start: 0;
+    }
+    /* Public documents render contents before the article. Dense placement puts
+       them in the same row while earlier controls and the footer span whole rows. */
+    .reading-column:has(> .reading-toc-track) {
+      display: grid;
+      grid-template-columns: 100% var(--reading-toc-width);
+      column-gap: calc(var(--reading-toc-gap) + var(--reading-cjk-measure) - var(--reading-measure));
+      grid-auto-flow: row dense;
+    }
+    .reading-column:has(> .reading-toc-track) > * {
+      grid-column: 1 / -1;
+      inline-size: var(--reading-measure);
+    }
+    .reading-column:has(> .reading-toc-track) > article {
+      grid-column: 1;
+      inline-size: auto;
+      margin-block: 0;
+    }
+    .reading-column > .reading-toc-track {
+      grid-column: 2;
+      inline-size: auto;
+    }
+    .reading-toc-sidebar {
+      display: flex;
+      flex-direction: column;
+      position: sticky;
+      inset-block-start: 2rem;
+      inline-size: var(--reading-toc-width);
+      max-height: min(100%, calc(100dvh - 4rem));
+    }
+    .reading-toc-sidebar > nav {
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .reading-toc-sidebar > div {
+      flex-shrink: 0;
+    }
+    /* Keep all actions visible at the title, even before the rail reaches its
+       sticky edge. Browsers with scroll timelines grow the panel as space opens. */
     .reading-topic .reading-toc-sidebar {
-      animation: reading-rail-fit linear both;
-      animation-timeline: scroll(root);
-      animation-range: 0px calc(var(--reading-rail-start) - 2rem);
+      max-height: min(100%, calc(100dvh - var(--reading-rail-start) - 2rem));
     }
-    @keyframes reading-rail-fit {
-      from { max-height: min(100%, calc(100dvh - var(--reading-rail-start) - 2rem)); }
-      to { max-height: min(100%, calc(100dvh - 4rem)); }
+    @supports (animation-timeline: scroll(root)) {
+      .reading-topic .reading-toc-sidebar {
+        animation: reading-rail-fit linear both;
+        animation-timeline: scroll(root);
+        animation-range: 0px calc(var(--reading-rail-start) - 2rem);
+      }
+      @keyframes reading-rail-fit {
+        from { max-height: min(100%, calc(100dvh - var(--reading-rail-start) - 2rem)); }
+        to { max-height: min(100%, calc(100dvh - 4rem)); }
+      }
+    }
+    /* The interface keeps its direction; only the reading layout follows the document. */
+    body:has(.reading-toc-sidebar):has(.reading-column > article[dir="rtl"], .reading-column > article > .longread:dir(rtl), .reading-column > article > .reading-article-content > .longread:dir(rtl)) {
+      margin-inline: auto calc((100% - var(--reading-layout-width)) / 2);
+    }
+    .reading-article-content:has(> .longread:dir(rtl)) > .reading-toc-track {
+      inset-inline-start: auto;
+      inset-inline-end: calc(var(--reading-cjk-measure) + var(--reading-toc-gap));
+    }
+    .reading-column:has(> .reading-toc-track):has(> article[dir="rtl"]) {
+      direction: rtl;
+      /* Changing grid direction must not swap the reading column's auto margin. */
+      margin-left: auto;
+      margin-right: 0;
+    }
+    .reading-column:has(> .reading-toc-track):has(> article[dir="rtl"]) > :not(article) {
+      direction: ltr;
     }
   }
-  /* The interface keeps its direction; only the reading layout follows the document. */
-  body:has(.reading-toc-sidebar):has(.reading-column > article[dir="rtl"], .reading-column > article > .longread:dir(rtl), .reading-column > article > .reading-article-content > .longread:dir(rtl)) {
-    margin-inline: auto calc((100% - var(--reading-layout-width)) / 2);
-  }
-  .reading-article-content:has(> .longread:dir(rtl)) > .reading-toc-track {
-    inset-inline-start: auto;
-    inset-inline-end: calc(var(--reading-cjk-measure) + var(--reading-toc-gap));
-  }
-  .reading-column:has(> .reading-toc-track):has(> article[dir="rtl"]) {
-    direction: rtl;
-    /* Changing grid direction must not swap the reading column's auto margin. */
-    margin-left: auto;
-    margin-right: 0;
-  }
-  .reading-column:has(> .reading-toc-track):has(> article[dir="rtl"]) > :not(article) {
-    direction: ltr;
-  }
-}
 
-/* A centered 45.5625rem site frame leaves room for a 4rem gap and 14rem rail
-   on either side at 81.5625rem (45.5625 + 2 × (4 + 14)), so the boundary is 82em:
-   1312px at a 16px browser default, or 1640px at 20px. CSS variables cannot
-   appear in media queries. Below this boundary the frame and rail stay centered together. */
-@media (min-width: 82em) {
-  body:has(.reading-toc-sidebar),
-  body:has(.reading-toc-sidebar):has(.reading-column > article[dir="rtl"], .reading-column > article > .longread:dir(rtl), .reading-column > article > .reading-article-content > .longread:dir(rtl)) {
-    margin-inline: auto;
+  /* A centered 45.5625rem site frame leaves room for a 4rem gap and 14rem rail
+     on either side at 81.5625rem (45.5625 + 2 × (4 + 14)), so the boundary is 82em:
+     1312px at a 16px browser default, or 1640px at 20px. CSS variables cannot
+     appear in media queries. Below this boundary the frame and rail stay centered together. */
+  @media (min-width: 82em) {
+    body:has(.reading-toc-sidebar),
+    body:has(.reading-toc-sidebar):has(.reading-column > article[dir="rtl"], .reading-column > article > .longread:dir(rtl), .reading-column > article > .reading-article-content > .longread:dir(rtl)) {
+      margin-inline: auto;
+    }
   }
 }
 
@@ -1087,4 +1100,65 @@ form[action="/save"] button[aria-pressed="true"] svg { fill: currentColor; }
   form:has(> [data-write-actions]:not([data-write-actions-compact])) [data-rich-toolbar-slot] {
     inset-block-start: var(--write-actions-height, 4rem);
   }
+}
+
+@media print {
+  @page { margin: 20mm; }
+
+  :root { color-scheme: light; }
+  :root:has(main.reading-column .longread) {
+    /* Scale the existing type and measures from 12.75pt to 11pt CJK running text. */
+    font-size: calc(100% * 11 / 12.75);
+  }
+
+  body.site-frame { margin-inline: auto; }
+  body:has(main.reading-column .longread) {
+    max-inline-size: none;
+    padding: 0;
+  }
+  .site-header { display: block; min-block-size: 0; }
+  .site-header > :not(.logo),
+  .site-header[inert],
+  .site-navigation,
+  body > footer,
+  body > [role="progressbar"],
+  .reading-action-menu { display: none; }
+
+  main.reading-column { margin-inline: auto; }
+  .reading-column :is(nav, .reading-toc, .reading-toc-track, .reading-control):not(.longread *),
+  .reading-column > footer,
+  .reading-topic :is(
+    #reply, #related, #stance, [data-reply-summary],
+    [data-article-actions], [data-article-views], [data-reply-actions], [data-reading-switch],
+    [data-nushi-excerpt], [data-nushi-actions],
+    .reading-inline-actions, .reading-mobile-fallback,
+    form, button, details:not([data-reply-tail], [data-nushi-readings], [data-nushi-quotes])
+  ):not(.longread *),
+  body:has(.reading-column) :is([data-reading-action-owner], [data-topic-share], .fixed):not(.longread *) {
+    display: none;
+  }
+  .reading-topic [data-article-details] > a:not([data-article-updated]),
+  .reading-topic :is([data-reply-tail], [data-nushi-readings], [data-nushi-quotes]) > summary { display: none; }
+  .reading-topic :is([data-reply-tail], [data-nushi-readings], [data-nushi-quotes])::details-content { content-visibility: visible; }
+
+  .reading-title { margin-block-start: 1.5rem; }
+  .reading-column:not(.reading-topic) .reading-title,
+  .reading-byline { margin-block-end: 2rem; }
+  .reading-print-address { display: block; overflow-wrap: anywhere; }
+  .reading-discussion::before { display: none; }
+  .reading-topic #replies:has(> [data-reply-list]:empty) { display: none; }
+
+  .reading-column :is(h1, h2, h3, h4, h5, h6, [id^="reply-meta-"]) { break-after: avoid; }
+  /* Undo the vendor's narrow-screen text sizing. Keep the leading of notes and tables. */
+  .reading-column .longread :where(p, li, blockquote, dt, dd) { font-size: inherit; line-height: inherit; }
+  .reading-column .longread :where(p, li, blockquote, dt, dd):not(:where([data-footnotes] *, [role="doc-endnotes"] *, table *)) {
+    line-height: var(--reading-print-leading, inherit);
+  }
+  .reading-column .longread :is(figure, img, table, pre, blockquote, .katex-display, .video-card) { break-inside: avoid; }
+  .reading-column .longread img { max-inline-size: 100%; }
+  .reading-column .longread :is(pre, table, .katex-display) { overflow: visible; }
+  .reading-column .longread pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .reading-column .longread table { display: table; overflow-wrap: anywhere; }
+  .reading-column .longread .video-card { display: block; text-decoration: underline; }
+  .reading-column .longread .video-card-picture { display: none; }
 }

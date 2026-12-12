@@ -5,6 +5,7 @@ import { readNushiAnswer, threadNushi, canRefreshNushi } from "~/lib/nushi.serve
 import { nushiPreferences, nushiTopicDisabled } from "~/lib/nushi-settings.server";
 import { nushiEnabled } from "~/lib/nushi-config.server";
 import { getDb } from "~/lib/db/client.server";
+import { siteOrigin } from "~/lib/http/csrf.server";
 import { authoredTermsFor } from "~/lib/translation-terms.server";
 import { entries, nushiRequests } from "~/lib/db/schema";
 import { eq } from "drizzle-orm";
@@ -107,7 +108,8 @@ import { TopicContinuation } from "~/components/topic-continuation";
 
 import { publicReading, readingHeaders } from "~/lib/public-reading.server";
 import { topicShare } from "~/lib/share-preview.server";
-import { SHARE_LANG_PARAM } from "~/lib/share-language";
+import { SHARE_LANG_PARAM, topicShareLanguage, topicShareUrl } from "~/lib/share-language";
+import { useEnabledLangs } from "~/lib/use-enabled-langs";
 import { indexingOriginFor, searchIndexingOrigin } from "~/lib/search-indexing-config.server";
 import { indexablePage, normalizeIndexLanguage, setDocumentIndexing } from "~/lib/search-indexing.server";
 import { indexingMeta } from "~/lib/search-indexing";
@@ -524,6 +526,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     readingLanguage: readingLanguageChoice(request, profile),
     translating,
     related,
+    siteOrigin: siteOrigin(),
     // Token-free Markdown URL. Members request a delegated key on click; public readers open this URL directly.
     // UI and Markdown pagination both count deleted replies, so use the same page number.
     // Tag-filtered reply pages do not align with unfiltered Markdown pagination; link to page one.
@@ -634,7 +637,7 @@ function EntryMeta({
       { key: "posted", content: <span>{m.history_posted()} <LocalTime iso={createdAt.toISOString()} style="stamp" /></span> },
       editedAt && { key: "updated", content: <Link to={historyTo} className="underline">{m.history_updated()} <LocalTime iso={editedAt.toISOString()} style="stamp" /></Link> },
       !!controls && { key: "controls", content: controls },
-      !!editTo && { key: "actions", content: <div className="inline-flex items-center gap-1 whitespace-nowrap align-middle">
+      !!editTo && { key: "actions", content: <div className="reading-control inline-flex items-center gap-1 whitespace-nowrap align-middle">
         {editTo && <Link to={editTo} className="underline">{m.edit()}</Link>}
       </div> },
     ]} />
@@ -672,8 +675,9 @@ function ReportResult({ entryId, result }: { entryId: number; result: Route.Comp
 }
 
 export default function Topic({ loaderData, actionData }: Route.ComponentProps) {
-  const { topic, replies, defaultLang, page, hasNextPage, aiOpen, operator, question, stanceTag, writeTag, langParam, loadedAt, follow, canReply } = loaderData;
+  const { topic, replies, defaultLang, page, hasNextPage, aiOpen, siteOrigin, operator, question, stanceTag, writeTag, langParam, loadedAt, follow, canReply } = loaderData;
   const location = useLocation();
+  const enabled = useEnabledLangs();
   const motionHistory = useMemo(() => ({ topicId: topic.id, entries: new Map<number, Set<string>>() }), [topic.id]);
   const returnTo = pathWithoutNoticeParams(location.pathname, location.search);
   const [replyTarget, setReplyTarget] = useState(loaderData.replyTarget);
@@ -853,7 +857,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
 
   const full = topic.placeholder === null ? topic : null;
   const inlineActions = (readingLang: SourceLang) => full && <InlineTopicActions topicId={full.id} originalLang={full.lang}
-    readingLang={readingLang} {...aiOpen} reader={loaderData.reader} />;
+    readingLang={readingLang} siteOrigin={siteOrigin} {...aiOpen} reader={loaderData.reader} />;
   const asksQuestion = full !== null && question.asksStance;
   const reactions = full && <EntryReactions entryId={full.id} reactions={full.reactions} canVote={!loaderData.reader && !full.own && !full.hidden} anchor={`#p-${full.id}`} loadedAt={loadedAt} reviewHref={full.reviewHref} />;
   // In-page switches leave the address untouched. Resume consent on the wording actually chosen.
@@ -871,7 +875,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
         {full.canModerate && <ModerationPanel className="min-w-0 open:basis-full" entryId={full.id} hidden={full.hidden} returnTo={`${returnTo}#p-${full.id}`} canDelete={operator} />}
       </div>
       <div data-article-details="" className="relative flex flex-wrap items-center gap-x-4 gap-y-2 ui-meta text-muted-foreground">
-        {full.editedAt && <Link to={`/t/${full.id}/history`} className="link-ui underline">{m.history_updated()} <LocalTime iso={full.editedAt.toISOString()} style="stamp" /></Link>}
+        {full.editedAt && <Link data-article-updated="" to={`/t/${full.id}/history`} className="link-ui underline">{m.history_updated()} <LocalTime iso={full.editedAt.toISOString()} style="stamp" /></Link>}
         {full.canEdit && <Link to={`/t/${full.id}/edit`} className="link-ui underline">{m.edit()}</Link>}
         {full.own && <>
           <DeleteEntryForm inline entryId={full.id} kind="topic" />
@@ -930,7 +934,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
               readingLanguage={{ choice: loaderData.readingLanguage, translating: new Set(translating) }}
               readingActions={(readingLang, details) => {
                 const actions = <TopicActions topicId={topic.id} originalLang={topic.lang} readingLang={readingLang}
-                  details={details}
+                  details={details} siteOrigin={siteOrigin}
                   {...aiOpen} reader={loaderData.reader} saved={loaderData.saved} returnTo={returnTo} canReply={canReply} />;
                 return { actions, actionMenu: <ReadingActionMenu>{actions}</ReadingActionMenu> };
               }}
@@ -962,13 +966,14 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
               meta={(info, controls, view, languageMenu) => (
                 <>
                 <ShareCardAddress topicId={topic.id} originalLang={topic.lang} readingLang={view.lang} />
-                <ArticleByline handle={topic.authorHandle} name={topic.authorName} latin={topic.authorNameLatin} reader={loaderData.reader} details={<>
+                <ArticleByline handle={topic.authorHandle} name={topic.authorName} latin={topic.authorNameLatin} reader={loaderData.reader}
+                  address={topicShareUrl(topic.id, topicShareLanguage(view.lang, enabled), siteOrigin)} details={<>
                     <ArticleVillageLink village={loaderData.village} />
                     <LocalTime iso={topic.createdAt.toISOString()} style="date" />
                     {info && info.minutes >= 3 && <span data-reading-time="">{m.reading_minutes({ minutes: info.minutes })}</span>}
                     {languageMenu}
                     {topic.own && <>
-                      {topic.canEdit && <Link to={`/t/${topic.id}/edit`} className="link-ui underline">{m.edit()}</Link>}
+                      {topic.canEdit && <Link to={`/t/${topic.id}/edit`} className="reading-control link-ui underline">{m.edit()}</Link>}
                       <DeleteEntryForm inline entryId={topic.id} kind="topic" />
                     </>}
                     <noscript className="reading-mobile-fallback"><a href={aiOpen.mdPath} className="link-ui underline">{m.open_in_ai_noscript()}</a></noscript>
@@ -989,14 +994,14 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
               </>}
             />
             </div>
-            {asksQuestion ? reactions : articleEnd}
+            {asksQuestion ? <div data-article-actions="">{reactions}</div> : articleEnd}
           </>
         )}
       </article>
-      {loaderData.aiMaterialLinks.map(link => <p className="ui-meta" key={link.href}><Link to={link.href} className="underline">{link.label}</Link></p>)}
+      {loaderData.aiMaterialLinks.map(link => <p className={cn("ui-meta", link.href.endsWith("/edit") && "reading-control")} key={link.href}><Link to={link.href} className="underline">{link.label}</Link></p>)}
       {renderNushi(loaderData.nushi.entries[topic.id])}
       {renderNushi(loaderData.nushi.controls)}
-      {loaderData.askAi && <p className="ui-meta"><Link to={loaderData.askAi.href} className="underline">{loaderData.askAi.label}</Link></p>}
+      {loaderData.askAi && <p className="reading-control ui-meta"><Link to={loaderData.askAi.href} className="underline">{loaderData.askAi.label}</Link></p>}
       {loaderData.reader && question.asksStance && <p className="ui-help text-muted-foreground">{m.public_reading_stances()}</p>}
       {question.asksStance && question.stance && topic.placeholder === null && (
         <section id="stance" className="space-y-2 rounded border p-3">

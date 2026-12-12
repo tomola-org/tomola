@@ -6,7 +6,7 @@ import { m } from "~/paraglide/messages.js";
 
 const ShareContent = lazy(() => import("./topic-share-content"));
 
-export function TopicShare({ topicId, readingLang, originalLang, floating = false, reserveSpace = false }: { topicId: number; readingLang: SourceLang; originalLang: SourceLang; floating?: boolean; reserveSpace?: boolean }) {
+export function TopicShare({ topicId, readingLang, originalLang, siteOrigin, floating = false, reserveSpace = false }: { topicId: number; readingLang: SourceLang; originalLang: SourceLang; siteOrigin: string; floating?: boolean; reserveSpace?: boolean }) {
   const control = useRef<HTMLDetailsElement>(null);
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -14,7 +14,7 @@ export function TopicShare({ topicId, readingLang, originalLang, floating = fals
   useEffect(() => setMounted(true), []);
   if (!mounted && !reserveSpace) return null;
   const content = open && <Suspense fallback={null}>
-    <ShareContent key={readingLang} id={id} topicId={topicId} readingLang={readingLang} originalLang={originalLang} control={control} floating={floating} />
+    <ShareContent key={readingLang} id={id} topicId={topicId} readingLang={readingLang} originalLang={originalLang} siteOrigin={siteOrigin} control={control} floating={floating} />
   </Suspense>;
   return <>
     <details ref={control} inert={!mounted} className={mounted ? "relative" : "relative invisible"} onToggle={event => setOpen(event.currentTarget.open)}>

@@ -101,7 +101,7 @@ async function readDocuments(contentDir: string, langs: readonly Lang[]): Promis
 }
 
 function page(title: string, lang: Lang, file: string, body: string, nav: string): string {
-  return `<!doctype html>\n<html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>${h(title)} · tomola</title><link rel="stylesheet" href="${relativeFile(file, "assets/site.css")}"><link rel="stylesheet" href="${relativeFile(file, "assets/katex.min.css")}"></head><body><nav>${nav}</nav><main>${body}</main></body></html>\n`;
+  return `<!doctype html>\n<html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>${h(title)} · tomola</title><link rel="stylesheet" href="${relativeFile(file, "assets/site.css")}"><link rel="stylesheet" href="${relativeFile(file, "assets/katex.min.css")}"></head><body><nav>${nav}</nav><main class="longread">${body}</main></body></html>\n`;
 }
 
 function choose(snapshot: Snapshot, post: Post, rows: readonly Translation[], field: "title" | "body", lang: Lang, render = false) {
@@ -196,7 +196,8 @@ export async function exportSite(db: Db, options: SiteExportOptions) {
     await fs.writeFile(path.join(staging, file), text); files++; bytes += typeof text === "string" ? Buffer.byteLength(text) : text.byteLength;
   };
   try {
-    await write("assets/site.css", EXPORT_CSS);
+    const readingMath = await fs.readFile(new URL("../reading-math.css", import.meta.url), "utf8");
+    await write("assets/site.css", `${EXPORT_CSS}\n${readingMath}`);
     for (const image of snapshot.images) if (image.bytes) await write(imageFiles.get(image.id)!, image.bytes);
     const katexDir = options.katexDir ?? defaultKatexDir;
     await write("assets/katex.min.css", await fs.readFile(path.join(katexDir, "katex.min.css"), "utf8"));

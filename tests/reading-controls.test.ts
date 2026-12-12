@@ -15,11 +15,11 @@ beforeEach(() => setTestMessages(jsonMessages()));
 afterEach(() => setTestMessages());
 
 it("does not expose an empty share control before client activation", () => {
-  expect(renderToStaticMarkup(createElement(TopicShare, { topicId: 1, readingLang: "en", originalLang: "ja" }))).toBe("");
+  expect(renderToStaticMarkup(createElement(TopicShare, { topicId: 1, readingLang: "en", originalLang: "ja", siteOrigin: "https://example.test" }))).toBe("");
 });
 
 it("keeps the reserved share control inert before client activation", () => {
-  const html = renderToStaticMarkup(createElement(TopicShare, { topicId: 1, readingLang: "en", originalLang: "ja", reserveSpace: true }));
+  const html = renderToStaticMarkup(createElement(TopicShare, { topicId: 1, readingLang: "en", originalLang: "ja", siteOrigin: "https://example.test", reserveSpace: true }));
   expect(html).toMatch(/<details\b[^>]*\sinert=""/);
 });
 

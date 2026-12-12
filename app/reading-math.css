@@ -1,0 +1,2 @@
+/* Load outside cascade layers so the separately loaded KaTeX stylesheet cannot reset the size. */
+.longread .katex { font-size: 1.1em; }
