@@ -12,8 +12,14 @@ test("community numbers and their Markdown twin follow reading access on narrow 
   await expect(page.locator('footer a[href="/stats"]')).toHaveCount(publicReading ? 1 : 0);
   await useMember(page, "stats_reader@example.com", "/stats");
   await expect(page.getByRole("heading", { level: 1, name: en.stats_title })).toBeVisible();
-  for (const title of [en.stats_reading_title, en.stats_system, en.stats_evaluation, en.stats_reactions, en.stats_scale, en.stats_active, en.stats_retention]) {
+  for (const title of [en.stats_reading_title, en.stats_weekly_reads, en.stats_translation_title, en.stats_translations, en.stats_pairs,
+    en.stats_mistranslation_correction, en.stats_reactions, en.stats_replies, en.stats_insightful, en.stats_scale, en.stats_active, en.stats_retention]) {
     await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  }
+  for (const name of [en.stats_translations, en.stats_active]) {
+    const weeks = page.getByRole("list", { name, exact: true });
+    await expect(weeks).toBeVisible();
+    await expect(weeks.getByRole("listitem")).toHaveCount(8);
   }
   // Public documents are the same HTML for everyone, so a closed site shows the entry on member pages only.
   if (publicReading) await expect(page.locator('footer a[href="/stats"]')).toHaveText(en.stats_title);
@@ -29,7 +35,7 @@ test("community numbers and their Markdown twin follow reading access on narrow 
   await expect(collected).toBeVisible();
   expect(await collected.textContent()).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
   const sources = page.getByRole("table", { name: en.stats_reading_sources });
-  const toggle = page.locator("summary").filter({ hasText: en.stats_reading_sources });
+  const toggle = page.getByRole("region", { name: en.stats_reading_title, exact: true }).locator("summary");
   await expect(sources).toBeHidden();
   await toggle.focus();
   await page.keyboard.press("Enter");
@@ -38,6 +44,9 @@ test("community numbers and their Markdown twin follow reading access on narrow 
   expect(await sources.evaluate(table => table.scrollWidth - table.clientWidth)).toBeLessThanOrEqual(0);
   await toggle.click();
   await expect(sources).toBeHidden();
+  await page.getByRole("region", { name: en.stats_translation_title, exact: true }).locator("summary").click();
+  await expect(page.getByRole("heading", { name: en.stats_evaluation, exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: en.stats_reports, exact: true })).toBeVisible();
   for (const title of [en.stats_reading_title, en.stats_title, en.stats_evaluation, en.stats_reactions, en.stats_scale]) expect(markdown).toContain(title);
   for (const text of [en.metrics_ai_title, en.metrics_dir_title, en.metrics_via_title, en.quality_eval_fake]) expect(markdown).not.toContain(text);
   await page.goto("/");

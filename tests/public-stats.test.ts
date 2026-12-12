@@ -9,7 +9,7 @@ import { evaluationHistory } from "~/lib/eval/metrics.server";
 import { translationInventory, translationQualitySignals } from "~/lib/eval/signals.server";
 import { collectPublicStats, createPublicStatsReader, PUBLIC_STATS_TTL_MS, publicCount, publicRate, selectPublicStats } from "~/lib/public-stats.server";
 import { readingStatsSection } from "~/lib/reading-stats-view";
-import { publicStatsMarkdown, publicStatsSections } from "~/lib/public-stats-view";
+import { publicStatsMarkdown, publicStatsView } from "~/lib/public-stats-view";
 import { observationWeeks, reportStats } from "~/lib/metrics.server";
 import { createTopic } from "~/lib/entries.server";
 import Stats, { loader as htmlLoader } from "~/routes/stats";
@@ -87,13 +87,17 @@ describe("public statistics disclosure", () => {
     const snapshot = sample();
     snapshot.active[0].count = 19;
     snapshot.retention[0] = { ...snapshot.retention[0], observed: true, ...publicRate(5, 10, 5) };
-    snapshot.retention[1] = { ...snapshot.retention[1], observed: true, ...publicRate(6, 10, 6) };
-    const sections = publicStatsSections(snapshot);
+    snapshot.retention[2] = { ...snapshot.retention[2], observed: true, ...publicRate(6, 10, 6) };
+    snapshot.reports.at(-1)!.correction = publicRate(5, 8);
+    const sections = publicStatsView(snapshot).groups.flatMap(group => group.sections);
     const preview = (id: string) => sections.find(section => section.id === id)?.preview;
-    expect(preview("active")).toEqual({ period: m.stats_this_week(), value: m.stats_small() });
-    expect(preview("pairs")).toEqual({ period: m.stats_last_four_weeks(), value: m.stats_small() });
+    expect(preview("active")).toMatchObject({ period: m.stats_this_week(), value: m.stats_small() });
+    expect(preview("pairs")).toMatchObject({ period: m.stats_last_four_weeks(), value: m.stats_small() });
     expect(preview("replies")?.value).toBe(m.stats_small());
-    expect(preview("retention")?.period).toContain(snapshot.retention[1].week);
+    expect(preview("reports")?.value).toBe("62.5%");
+    expect(preview("reports")?.trend?.points.at(-1)?.value).toBe(0.625);
+    expect(preview("retention")?.trend?.points.map(point => point.value)).toEqual([0.5, "unmeasured", 0.6]);
+    expect(preview("retention")?.period).toContain(snapshot.retention[2].week);
     expect(preview("retention")?.value).toBe("60.0%");
   });
 
@@ -300,10 +304,13 @@ it("suppresses reading buckets and rates and selects no operator language pairs"
 it.each(["en", "ja"] as const)("distinguishes measured empty reading weeks from unmeasured weeks in %s", locale => {
   setTestLocale(locale);
   const empty = { total: 0, translated: 0, sources: [{ source: "search" as const, count: 0 }], methods: [{ method: "mcp" as const, count: 0 }], pairs: [] };
-  const snapshot = sample({ since: "2026-11-02", weeks: [
-    { ...empty, week: "2026-10-26", observed: false }, { ...empty, week: "2026-11-02", observed: true },
+  const snapshot = sample({ since: "2026-10-26", weeks: [
+    { ...empty, week: "2026-10-19", observed: false }, { ...empty, week: "2026-10-26", observed: true },
+    { ...empty, week: "2026-11-02", observed: true, total: 2 },
   ] });
   const section = readingStatsSection(snapshot.reading, "2026-11-02");
+  const trend = publicStatsView(snapshot).reading.preview?.trend;
+  expect(trend?.points.map(point => point.value)).toEqual(["unmeasured", 0, "small"]);
   expect(section.tables[1].rows[0].slice(1)).toEqual([m.stats_unmeasured(), m.stats_unmeasured()]);
   expect(section.tables[1].rows[1].slice(1)).toEqual(["0", "—"]);
   expect(section.tables[2].rows[1].slice(1)).toEqual(["—"]);
@@ -332,7 +339,7 @@ it("publishes historical totals before the recent weekly tables with direct rate
   const html = await renderInRouter(() => routeElement(Stats, { loaderData: snapshot }), "/stats");
   const markdown = publicStatsMarkdown(snapshot);
   const caption = escapeRegex(summary.caption);
-  const totals = html.split("</summary>").find(part => part.includes(summary.caption));
+  const totals = html.split("</dl>").find(part => part.includes(summary.caption));
   expect(totals).toContain("33.3%");
   expect(totals).toContain(">15<");
   expect(html).toMatch(new RegExp(`<table[^>]*><caption[^>]*>${caption}</caption>`));
