@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import type { Db, Tx } from "./db/client.server";
 import { drafts, draftTranslationReports, draftTranslationRetryUses, jobs, translationReports, translationRevisions } from "./db/schema";
 import { draftTranslationFingerprint, draftTranslationStatus, draftTranslationTarget, topicDraftForTranslation, type DraftTranslationRow, type TranslationDraft } from "./draft-translations.server";
@@ -19,10 +19,21 @@ export function draftReportFingerprint(id: number, lang: Lang, fingerprint: Fing
     eq(draftTranslationReports.sourceHash, fingerprint.sourceHash), eq(draftTranslationReports.termsHash, fingerprint.termsHash));
 }
 
-export async function loadDraftTranslationReports(db: Db, id: number, lang: Lang, fingerprint: Fingerprint): Promise<DraftTranslationReport[]> {
-  const rows = await db.select({ report: draftTranslationReports, jobStatus: jobs.status }).from(draftTranslationReports)
-    .leftJoin(jobs, eq(jobs.id, draftTranslationReports.retryJobId)).where(draftReportFingerprint(id, lang, fingerprint));
-  return rows.map(({ report, jobStatus }) => report.state === "pending" && jobStatus !== "queued" && jobStatus !== "running"
+const retryActive = inArray(jobs.status, ["queued", "running"]);
+
+export async function hasPendingDraftReport(db: Db, id: number, lang: Lang, fingerprint: Fingerprint) {
+  const [report] = await db.select({ id: draftTranslationReports.id }).from(draftTranslationReports)
+    .innerJoin(jobs, eq(jobs.id, draftTranslationReports.retryJobId))
+    .where(and(draftReportFingerprint(id, lang, fingerprint), eq(draftTranslationReports.state, "pending"), retryActive)).limit(1);
+  return !!report;
+}
+
+export async function loadDraftTranslationReports(db: Db, id: number, targets: (Fingerprint & { lang: Lang })[]): Promise<DraftTranslationReport[]> {
+  if (!targets.length) return [];
+  const rows = await db.select({ report: draftTranslationReports, active: retryActive }).from(draftTranslationReports)
+    .leftJoin(jobs, eq(jobs.id, draftTranslationReports.retryJobId))
+    .where(or(...targets.map(target => draftReportFingerprint(id, target.lang, target))));
+  return rows.map(({ report, active }) => report.state === "pending" && !active
     ? { ...report, state: "open", failed: true } : report);
 }
 

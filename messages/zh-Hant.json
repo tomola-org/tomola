@@ -2596,6 +2596,7 @@
   "draft_terms_public": "讀者可在發佈頁面查看你指定的譯法。發佈後無法修改。",
   "draft_terms_shadowed": "採用內文中註明的寫法。",
   "draft_terms_limit": "已超過上限。",
+  "draft_terms_conflict": "變更未儲存。請查看目前的譯詞清單，然後再試一次。",
   "draft_terms_invalid": "請在一行內輸入純文字。",
   "draft_terms_length": "原文中的詞或譯法過長。",
   "author_translation_terms": "作者指定的譯法",

@@ -7,7 +7,8 @@ export type AuthoredTerm = { lang: string; source: string; translation: string }
 type Source = { lang: string; title?: string | null; body: string; translationTerms?: readonly AuthoredTerm[] | null };
 
 export type TermState = "used" | "absent" | "written" | "over_limit";
-export type TermInputError = "invalid_term" | "term_too_long" | "term_absent" | "term_limit";
+export type TermInputError = "invalid_term" | "term_too_long" | "term_absent" | "term_limit" | "term_conflict";
+export type TermChange = { source: string; translation: string | null; expected: string | null | undefined };
 export type TermRow = AuthoredTerm & { state: TermState };
 
 export function authoredTranslationTerms(source: Source, to: Lang, declarationBody: string, env?: LlmEnv) {
@@ -37,17 +38,18 @@ function termText(raw: string, max: number): { value: string } | { error: TermIn
   return { value };
 }
 
-export function changeAuthoredTerm(source: Source, lang: Lang, declarationBody: string, rawSource: string, rawTranslation: string | null, env?: LlmEnv): { terms: AuthoredTerm[] } | { error: TermInputError } {
+export function changeAuthoredTerm(source: Source, lang: Lang, declarationBody: string, change: TermChange, env?: LlmEnv): { terms: AuthoredTerm[] } | { error: TermInputError } {
   const terms = [...(source.translationTerms ?? [])];
-  const normalized = rawSource.normalize("NFC").trim();
+  const normalized = change.source.normalize("NFC").trim();
   const index = terms.findIndex(term => term.lang === lang && term.source.normalize("NFC") === normalized);
-  if (rawTranslation === null) {
+  if ((terms[index]?.translation ?? null) !== change.expected) return { error: "term_conflict" };
+  if (change.translation === null) {
     if (index !== -1) terms.splice(index, 1);
     return { terms };
   }
-  const original = termText(rawSource, AUTHOR_TERM_SOURCE_MAX);
+  const original = termText(change.source, AUTHOR_TERM_SOURCE_MAX);
   if ("error" in original) return original;
-  const translated = termText(rawTranslation, AUTHOR_TERM_TRANSLATION_MAX);
+  const translated = termText(change.translation, AUTHOR_TERM_TRANSLATION_MAX);
   if ("error" in translated) return translated;
   const term = { lang, source: original.value, translation: translated.value };
   if (index < 0) terms.push(term);

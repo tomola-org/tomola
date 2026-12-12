@@ -3312,6 +3312,7 @@
   "draft_terms_public": "Les lecteurs pourront voir vos choix sur la page publiée. Vous ne pourrez plus les modifier après publication.",
   "draft_terms_shadowed": "La graphie indiquée dans le texte est utilisée.",
   "draft_terms_limit": "La limite est dépassée.",
+  "draft_terms_conflict": "Votre modification n’a pas été enregistrée. Vérifiez la liste actuelle des termes et réessayez.",
   "draft_terms_invalid": "Saisissez le terme sur une seule ligne, en texte brut.",
   "draft_terms_length": "Le terme ou sa traduction est trop long.",
   "author_translation_terms": "Termes choisis par l’auteur",

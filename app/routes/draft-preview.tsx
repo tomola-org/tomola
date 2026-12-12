@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { Route } from "./+types/draft-preview";
 import { ArticleByline, ArticleSignature, ArticleVillageLink } from "~/components/article-byline";
 import { DraftTranslationControls, DraftTranslationMenu, type DraftTranslationRequestFeedback } from "~/components/draft-translation-controls";
-import { DraftTranslationTerms, type TermFeedback } from "~/components/draft-translation-terms";
+import { DraftTranslationTerms, termBaselineField, type TermFeedback } from "~/components/draft-translation-terms";
 import { DraftTranslationReports } from "~/components/draft-translation-reports";
 import { changeDraftTranslationReport } from "~/lib/draft-translation-reports.server";
 import { RouteError } from "~/components/route-error";
@@ -111,11 +111,14 @@ export async function action(args: Route.ActionArgs) {
       const form = await args.request.formData();
       const source = String(form.get("source") ?? "");
       const translation = intent === "set-term" ? String(form.get("term") ?? "") : null;
-      const result = await updateDraftTranslationTerm(db, user.id, id, lang, { source, translation });
+      const baseline = form.get(termBaselineField(source)) ?? form.get("expected");
+      // An empty baseline means the term was absent. Older forms sent no baseline.
+      const expected = typeof baseline === "string" ? baseline || null : undefined;
+      const result = await updateDraftTranslationTerm(db, user.id, id, lang, { source, translation, expected });
       if (result.status === "not_found") throw data("Not found", { status: 404, headers: headers() });
       if (result.status !== "saved") {
         const termFeedback: TermFeedback = { ...result, source: source.slice(0, 4096), translation: translation?.slice(0, 4096) ?? "" };
-        return data({ termFeedback }, { status: result.status === "limited" ? 429 : 400, headers: headers() });
+        return data({ termFeedback }, { status: result.status === "limited" ? 429 : result.status === "term_conflict" ? 409 : 400, headers: headers() });
       }
       url.searchParams.delete("translationAction");
       url.searchParams.set("terms", "open");
@@ -154,6 +157,7 @@ export async function action(args: Route.ActionArgs) {
 }
 
 export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) {
+  if (actionResult?.termFeedback?.status === "term_conflict") return true;
   return actionResult?.error ? false : defaultShouldRevalidate;
 }
 

@@ -3200,6 +3200,7 @@
   "draft_terms_public": "Pembaca dapat melihat terjemahan istilah yang Anda tetapkan di halaman yang diterbitkan. Anda tidak dapat mengubahnya setelah terbit.",
   "draft_terms_shadowed": "Ejaan yang tercantum dalam isi tulisan digunakan.",
   "draft_terms_limit": "Melebihi batas.",
+  "draft_terms_conflict": "Perubahan Anda belum tersimpan. Periksa daftar istilah saat ini lalu coba lagi.",
   "draft_terms_invalid": "Masukkan istilah dalam satu baris teks biasa.",
   "draft_terms_length": "Istilah asli atau terjemahannya terlalu panjang.",
   "author_translation_terms": "Terjemahan istilah yang ditetapkan penulis",

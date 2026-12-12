@@ -9,6 +9,8 @@ import { m } from "~/paraglide/messages.js";
 
 export type TermFeedback = { status: TermInputError | "limited"; source: string; translation: string; resetAt?: string };
 
+export const termBaselineField = (source: string) => `expected:${source.normalize("NFC").trim()}`;
+
 export function DraftTranslationTerms({ lang, sourceLang, rows, declarations, feedback }: {
   lang: Lang; sourceLang: SourceLang; rows: TermRow[]; declarations: string[]; feedback?: TermFeedback;
 }) {
@@ -21,6 +23,7 @@ export function DraftTranslationTerms({ lang, sourceLang, rows, declarations, fe
     term_too_long: m.draft_terms_length,
     term_absent: m.draft_terms_absent,
     term_limit: m.draft_terms_limit,
+    term_conflict: m.draft_terms_conflict,
     limited: m.error_rate_limited,
   };
   return <details id="draft-translation-terms" open={query.get("terms") === "open" || !!feedback || undefined} className="min-w-0 w-full ui-help">
@@ -33,11 +36,14 @@ export function DraftTranslationTerms({ lang, sourceLang, rows, declarations, fe
           {row.state !== "used" && <span className="ui-meta text-muted-foreground">{stateLabels[row.state]()}</span>}
           <Form method="post" action={action("remove-term")} preventScrollReset>
             <input name="source" type="hidden" value={row.source} />
+            <input name="expected" type="hidden" value={row.translation} />
             <Button type="submit" size="xs" variant="ghost" aria-label={`${m.draft_terms_remove()} ${row.source}`}>{m.draft_terms_remove()}</Button>
           </Form>
         </li>)}
       </ul>}
       <Form method="post" action={action("set-term")} className="space-y-2" preventScrollReset>
+        <input name="expected" type="hidden" value="" />
+        {rows.map(row => <input key={row.source} name={termBaselineField(row.source)} type="hidden" value={row.translation} />)}
         <div className="flex flex-wrap items-end gap-2">
           <label className="min-w-0 grow basis-36">{m.draft_terms_source()}
             <input name="source" lang={sourceLang} required defaultValue={feedback?.source} className="mt-1 w-full rounded border bg-background px-2 py-1 text-foreground" />

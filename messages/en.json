@@ -3256,6 +3256,7 @@
   "draft_terms_public": "Readers can see the terms you set on the published page. You cannot change them after publishing.",
   "draft_terms_shadowed": "The spelling written in the text is used.",
   "draft_terms_limit": "Over the limit.",
+  "draft_terms_conflict": "Your change was not saved. Check the current list of terms and try again.",
   "draft_terms_invalid": "Enter a term on one line, using plain text.",
   "draft_terms_length": "The term or its translation is too long.",
   "author_translation_terms": "Terms set by the author",

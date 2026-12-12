@@ -3200,6 +3200,7 @@
   "draft_terms_public": "Người đọc có thể xem cách dịch bạn đã chỉ định trên trang đã đăng. Bạn không thể sửa sau khi đăng.",
   "draft_terms_shadowed": "Cách viết đã nêu trong nội dung sẽ được dùng.",
   "draft_terms_limit": "Vượt quá giới hạn.",
+  "draft_terms_conflict": "Thay đổi chưa được lưu. Hãy kiểm tra danh sách thuật ngữ hiện tại rồi thử lại.",
   "draft_terms_invalid": "Hãy nhập từ trên một dòng bằng văn bản thuần túy.",
   "draft_terms_length": "Từ gốc hoặc cách dịch quá dài.",
   "author_translation_terms": "Cách dịch do tác giả chỉ định",

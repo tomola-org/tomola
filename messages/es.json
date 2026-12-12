@@ -3312,6 +3312,7 @@
   "draft_terms_public": "Los lectores podrán ver los términos que fijes en la página publicada. Una vez publicados, no podrás cambiarlos.",
   "draft_terms_shadowed": "Se usa la grafía indicada en el texto.",
   "draft_terms_limit": "Supera el límite.",
+  "draft_terms_conflict": "No se guardó el cambio. Revisa la lista actual de términos y vuelve a intentarlo.",
   "draft_terms_invalid": "Escribe el término en una sola línea de texto sin formato.",
   "draft_terms_length": "El término original o su traducción es demasiado largo.",
   "author_translation_terms": "Términos fijados por el autor",

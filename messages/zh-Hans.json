@@ -2596,6 +2596,7 @@
   "draft_terms_public": "读者可在发布页面查看你指定的译法。发布后无法修改。",
   "draft_terms_shadowed": "采用正文中注明的写法。",
   "draft_terms_limit": "已超过上限。",
+  "draft_terms_conflict": "更改未保存。请查看当前的译词列表，然后重试。",
   "draft_terms_invalid": "请在一行内输入纯文本。",
   "draft_terms_length": "原文中的词或译法过长。",
   "author_translation_terms": "作者指定的译法",

@@ -1,6 +1,6 @@
-import { carryDraftTranslationReports, loadDraftTranslationReports } from "./draft-translation-reports.server";
+import { carryDraftTranslationReports, hasPendingDraftReport, loadDraftTranslationReports, type DraftTranslationReport } from "./draft-translation-reports.server";
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
-import { changeAuthoredTerm } from "./authored-translation-terms.server";
+import { changeAuthoredTerm, type TermChange } from "./authored-translation-terms.server";
 import { bodyWithinLimits } from "./body-length";
 import type { Db, Tx } from "./db/client.server";
 import { drafts, draftTranslations, jobs, rateLimits, translations } from "./db/schema";
@@ -24,6 +24,8 @@ const draftTranslationRateKey = (authorId: string, windowSeconds: number) => `me
 export const DRAFT_TRANSLATION_BUDGET_ERROR = "Draft translation budget unavailable";
 export type DraftTranslationRow = typeof draftTranslations.$inferSelect;
 export type TranslationDraft = typeof drafts.$inferSelect;
+type DraftSource = Pick<TranslationDraft, "kind" | "lang" | "title" | "body" | "translationTerms">;
+type Fingerprint = Pick<DraftTranslationRow, "sourceHash" | "termsHash">;
 
 export const topicDraftForTranslation = (draftId: number, authorId?: string) => and(
   eq(drafts.id, draftId), eq(drafts.kind, "topic"), authorId === undefined ? undefined : eq(drafts.authorId, authorId),
@@ -34,28 +36,43 @@ export function draftTranslationSource(draft: TranslationDraft) {
   return { ...draft, id: 0, title: titleOrNull(draft.title), lang: draft.lang as SourceLang };
 }
 
-export function draftTranslationFingerprint(draft: TranslationDraft, lang: Lang, env?: LlmOptions["env"]) {
+function termsHash(draft: DraftSource, lang: Lang, env?: LlmOptions["env"]) {
   const lines = authoredTermsFor(draft, lang, env).lines;
-  return { sourceHash: sourceHash(draft.title, draft.body, draft.lang), termsHash: sourceHash(null, JSON.stringify(lines)) };
+  return sourceHash(null, JSON.stringify(lines));
 }
 
-export function draftTranslationTarget(draft: TranslationDraft, value: unknown, env?: LlmOptions["env"]): Lang | null {
+export function draftTranslationFingerprint(draft: DraftSource, lang: Lang, env?: LlmOptions["env"]): Fingerprint {
+  return { sourceHash: sourceHash(draft.title, draft.body, draft.lang), termsHash: termsHash(draft, lang, env) };
+}
+
+export function draftTranslationTarget(draft: Pick<DraftSource, "lang">, value: unknown, env?: LlmOptions["env"]): Lang | null {
   return typeof value === "string" && isEnabledLang(value, env) && draft.lang !== value ? value : null;
 }
 
-const responseTarget = (draft: TranslationDraft) => parseResponsePost(draft.body)?.topicId ?? null;
-const dedupeKey = (id: number, lang: Lang, fingerprint: ReturnType<typeof draftTranslationFingerprint>) =>
+const dedupeKey = (id: number, lang: Lang, fingerprint: Fingerprint) =>
   `draft-translation:${id}:${lang}:${fingerprint.sourceHash}:${fingerprint.termsHash}`;
 
-function matchingJob(id: number, lang: Lang, fingerprint: ReturnType<typeof draftTranslationFingerprint>) {
+function matchingJob(id: number, lang: Lang, fingerprint: Fingerprint) {
   return and(eq(jobs.kind, DRAFT_TRANSLATE_JOB), eq(jobs.dedupeKey, dedupeKey(id, lang, fingerprint)));
 }
 
-async function rowsFor(db: Db, draftId: number, lang: Lang) {
-  return db.select().from(draftTranslations).where(and(eq(draftTranslations.draftId, draftId), eq(draftTranslations.lang, lang)));
+const translationFor = (id: number, lang: Lang) => and(eq(draftTranslations.draftId, id), eq(draftTranslations.lang, lang));
+
+const statusFields = {
+  field: draftTranslations.field, generation: draftTranslations.generation, flags: draftTranslations.flags,
+  sourceHash: draftTranslations.sourceHash, termsHash: draftTranslations.termsHash,
+};
+type StatusRow = Pick<DraftTranslationRow, keyof typeof statusFields>;
+type JobState = Pick<typeof jobs.$inferSelect, "status" | "lastError">;
+const jobPending = (job?: JobState) => job?.status === "queued" || job?.status === "running";
+
+async function latestDraftJobs(db: Db, keys: string[]) {
+  const rows = await db.selectDistinctOn([jobs.dedupeKey], { key: jobs.dedupeKey, status: jobs.status, lastError: jobs.lastError })
+    .from(jobs).where(and(eq(jobs.kind, DRAFT_TRANSLATE_JOB), inArray(jobs.dedupeKey, keys))).orderBy(jobs.dedupeKey, desc(jobs.id));
+  return new Map(rows.map(row => [row.key, row]));
 }
 
-function usablePair(rows: DraftTranslationRow[], titled: boolean) {
+function usablePair<T extends StatusRow>(rows: T[], titled: boolean) {
   const body = rows.find(row => row.field === "body");
   if (!body || !isUsablePrimary(body, body.sourceHash)) return null;
   const title = rows.find(row => row.field === "title" && row.generation === body.generation);
@@ -63,24 +80,47 @@ function usablePair(rows: DraftTranslationRow[], titled: boolean) {
   return { body, title: titled ? title ?? null : null };
 }
 
-function currentPair(draft: TranslationDraft, lang: Lang, rows: DraftTranslationRow[], env?: LlmOptions["env"]) {
-  const fingerprint = draftTranslationFingerprint(draft, lang, env);
-  return usablePair(rows.filter(row => row.sourceHash === fingerprint.sourceHash && row.termsHash === fingerprint.termsHash), !!titleOrNull(draft.title));
+function currentPair<T extends StatusRow>(rows: T[], fingerprint: Fingerprint, titled: boolean) {
+  return usablePair(rows.filter(row => row.sourceHash === fingerprint.sourceHash && row.termsHash === fingerprint.termsHash), titled);
+}
+
+function translationState<T extends StatusRow>(rows: T[], fingerprint: Fingerprint, titled: boolean, job?: JobState) {
+  const current = currentPair(rows, fingerprint, titled);
+  const older = !current ? usablePair(rows, rows.some(row => row.field === "title")) : null;
+  const failure = job?.status === "failed";
+  const budget = failure && job.lastError?.includes(DRAFT_TRANSLATION_BUDGET_ERROR);
+  const state = jobPending(job) ? "pending" : current ? "current" : budget ? "budget" : failure ? "failed" : older ? "older" : "missing";
+  return { state, current, older } as const;
+}
+
+function canCarry(status: ReturnType<typeof translationState<DraftTranslationRow>>, reports: DraftTranslationReport[], responseTo: number | null) {
+  return status.state === "current" && !!status.current && !reports.some(report => report.state === "pending")
+    && status.current.body.responseTo === responseTo && (!status.current.title || status.current.title.responseTo === responseTo);
 }
 
 export async function draftTranslationStatus(db: Db, draft: TranslationDraft, lang: Lang) {
   const fingerprint = draftTranslationFingerprint(draft, lang);
-  const rows = await rowsFor(db, draft.id, lang);
-  const [job] = await db.select({ status: jobs.status, lastError: jobs.lastError }).from(jobs)
-    .where(matchingJob(draft.id, lang, fingerprint)).orderBy(desc(jobs.id)).limit(1);
-  const reports = await loadDraftTranslationReports(db, draft.id, lang, fingerprint);
-  const current = currentPair(draft, lang, rows);
-  const older = !current ? usablePair(rows, rows.some(row => row.field === "title")) : null;
-  const pending = job?.status === "queued" || job?.status === "running";
-  const failure = job?.status === "failed";
-  const budget = failure && job.lastError?.includes(DRAFT_TRANSLATION_BUDGET_ERROR);
-  const state = pending ? "pending" : current ? "current" : budget ? "budget" : failure ? "failed" : older ? "older" : "missing";
-  return { state, current, older, reports, canCarry: !!current && !pending && !reports.some(report => report.state === "pending") && current.body.responseTo === responseTarget(draft) && (!current.title || current.title.responseTo === responseTarget(draft)) } as const;
+  const key = dedupeKey(draft.id, lang, fingerprint);
+  const latest = await latestDraftJobs(db, [key]);
+  const rows = await db.select().from(draftTranslations).where(translationFor(draft.id, lang));
+  const reports = await loadDraftTranslationReports(db, draft.id, [{ lang, ...fingerprint }]);
+  const status = translationState(rows, fingerprint, !!titleOrNull(draft.title), latest.get(key));
+  return { ...status, reports, canCarry: canCarry(status, reports, parseResponsePost(draft.body)?.topicId ?? null) };
+}
+
+export async function draftTranslationProgress(db: Db, id: number, authorId: string, target: unknown) {
+  // Only the original and its terms are needed to identify the current translation.
+  const [draft] = await db.select({ kind: drafts.kind, lang: drafts.lang, title: drafts.title, body: drafts.body, translationTerms: drafts.translationTerms })
+    .from(drafts).where(topicDraftForTranslation(id, authorId));
+  const lang = draft && draftTranslationTarget(draft, target);
+  if (!draft || !lang) return null;
+  const fingerprint = draftTranslationFingerprint(draft, lang);
+  const key = dedupeKey(id, lang, fingerprint);
+  const latest = await latestDraftJobs(db, [key]);
+  const job = latest.get(key);
+  if (jobPending(job) || await hasPendingDraftReport(db, id, lang, fingerprint)) return "pending";
+  const rows = await db.select(statusFields).from(draftTranslations).where(translationFor(id, lang));
+  return translationState(rows, fingerprint, !!titleOrNull(draft.title), job).state;
 }
 
 export async function estimateDraftTranslation(db: Db, draft: TranslationDraft, lang: Lang, opts: LlmOptions) {
@@ -118,8 +158,9 @@ export async function requestDraftTranslation(db: Db, authorId: string, id: numb
       if (!draft) return { status: "not_found" } as const;
       const lang = draftTranslationTarget(draft, target, opts.env);
       if (!lang) return { status: "invalid_language" } as const;
-      if (currentPair(draft, lang, await rowsFor(tx, id, lang), opts.env)) return { status: "ready" } as const;
       const fingerprint = draftTranslationFingerprint(draft, lang, opts.env);
+      const rows = await tx.select(statusFields).from(draftTranslations).where(translationFor(id, lang));
+      if (currentPair(rows, fingerprint, !!titleOrNull(draft.title))) return { status: "ready" } as const;
       const [pending] = await tx.select({ id: jobs.id }).from(jobs).where(and(
         matchingJob(id, lang, fingerprint), inArray(jobs.status, ["queued", "running"]),
       ));
@@ -149,7 +190,7 @@ export async function requestDraftTranslation(db: Db, authorId: string, id: numb
 }
 
 export async function updateDraftTranslationTerm(db: Db, authorId: string, id: number, target: unknown,
-  input: { source: string; translation: string | null }, opts: { env?: LlmOptions["env"]; now?: Date } = {}) {
+  input: TermChange, opts: { env?: LlmOptions["env"]; now?: Date } = {}) {
   return db.transaction(async tx => {
     const [draft] = await tx.select().from(drafts).where(topicDraftForTranslation(id, authorId)).for("update");
     if (!draft) return { status: "not_found" } as const;
@@ -157,7 +198,7 @@ export async function updateDraftTranslationTerm(db: Db, authorId: string, id: n
     if (!lang) return { status: "not_found" } as const;
     const rate = await hitMemberLimit(tx, "draft-translation-terms", authorId, opts.now);
     if (!rate.allowed) return { status: "limited", resetAt: rate.resetAt.toISOString() } as const;
-    const result = changeAuthoredTerm(draft, lang, postTerminologyBodies(draft).body, input.source, input.translation, opts.env);
+    const result = changeAuthoredTerm(draft, lang, postTerminologyBodies(draft).body, input, opts.env);
     if ("error" in result) return { status: result.error } as const;
     if (JSON.stringify(draft.translationTerms ?? []) !== JSON.stringify(result.terms)) {
       await tx.update(drafts).set({ translationTerms: result.terms.length ? result.terms : null,
@@ -182,20 +223,33 @@ export async function saveDraftTranslation(db: Db, draft: TranslationDraft, rows
 // Publication has already locked the draft and the new entry is not yet visible.
 export async function carryDraftTranslations(tx: Tx, draft: TranslationDraft, entry: { id: number; title: string | null; body: string; lang: string; sourceHash: string }): Promise<Lang[]> {
   if (sourceHash(draft.title, draft.body, draft.lang) !== entry.sourceHash) return [];
-  const saved = await tx.selectDistinct({ lang: draftTranslations.lang }).from(draftTranslations).where(eq(draftTranslations.draftId, draft.id));
+  const enabled = enabledTargetLangs(entry.lang);
+  const saved = await tx.select().from(draftTranslations)
+    .where(and(eq(draftTranslations.draftId, draft.id), inArray(draftTranslations.lang, enabled)));
+  if (!saved.length) return [];
+  const responseTo = parseResponsePost(draft.body)?.topicId ?? null;
+  if (responseTo !== (parseResponsePost(entry.body)?.topicId ?? null)) return [];
+  const targets = enabled.filter(lang => saved.some(row => row.lang === lang)).map(lang => ({
+    lang, sourceHash: entry.sourceHash, termsHash: termsHash(draft, lang),
+  }));
+  const latest = await latestDraftJobs(tx, targets.map(target => dedupeKey(draft.id, target.lang, target)));
+  const allReports = await loadDraftTranslationReports(tx, draft.id, targets);
+  const titled = !!titleOrNull(draft.title);
   const carried: Lang[] = [];
-  for (const lang of enabledTargetLangs(entry.lang).filter(target => saved.some(row => row.lang === target))) {
-    const status = await draftTranslationStatus(tx, draft, lang);
-    if (!status.canCarry || !status.current || status.current.body.responseTo !== (parseResponsePost(entry.body)?.topicId ?? null)) continue;
+  for (const target of targets) {
+    const { lang } = target;
+    const status = translationState(saved.filter(row => row.lang === lang), target, titled, latest.get(dedupeKey(draft.id, lang, target)));
+    const reports = allReports.filter(report => report.lang === lang);
+    if (!status.current || !canCarry(status, reports, responseTo)) continue;
     const { body, title } = status.current;
     const rows = title ? [body, title] : [body];
     await tx.insert(translations).values(rows.map(row => ({
       entryId: entry.id, field: row.field, lang, kind: "primary", text: row.text, sourceHash: row.sourceHash,
       mentionRevision: 0, engine: row.engine, model: row.model, promptVersion: row.promptVersion,
       glossaryVersion: row.glossaryVersion, flags: row.flags, fallback: row.fallback,
-      createdAt: new Date(status.reports.find(report => report.field === row.field)?.previous?.updatedAt ?? row.updatedAt), updatedAt: row.updatedAt,
+      createdAt: new Date(reports.find(report => report.field === row.field)?.previous?.updatedAt ?? row.updatedAt), updatedAt: row.updatedAt,
     })));
-    await carryDraftTranslationReports(tx, draft, entry.id, rows, status.reports);
+    await carryDraftTranslationReports(tx, draft, entry.id, rows, reports);
     carried.push(lang);
   }
   return carried;

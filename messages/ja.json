@@ -2450,6 +2450,7 @@
   "draft_terms_public": "指定した訳語は、公開した頁でだれでも読めます。公開した後は変えられません。",
   "draft_terms_shadowed": "本文の指定が使われます。",
   "draft_terms_limit": "上限を超えています。",
+  "draft_terms_conflict": "訳語の変更を保存できませんでした。現在の一覧を確認してから、もう一度操作してください。",
   "draft_terms_invalid": "記法を使わず、1行で入力してください。",
   "draft_terms_length": "原文の語か訳語が長すぎます。",
   "author_translation_terms": "著者が指定した訳語",

@@ -5,7 +5,7 @@ import { drafts, draftTranslationRetryUses, draftTranslations, entries, jobs, ll
 import { createDraft, deleteDraft, publishDraft, updateDraft } from "~/lib/drafts.server";
 import { changeDraftTranslationReport } from "~/lib/draft-translation-reports.server";
 import { createTranslationReport, withinRetryCaps } from "~/lib/translation-reports.server";
-import { draftTranslationResetAt, draftTranslationStatus, requestDraftTranslation, updateDraftTranslationTerm } from "~/lib/draft-translations.server";
+import { draftTranslationProgress, draftTranslationResetAt, draftTranslationStatus, requestDraftTranslation, updateDraftTranslationTerm } from "~/lib/draft-translations.server";
 import { createTopic, editEntry } from "~/lib/entries.server";
 import { postTranslationTermsFor } from "~/lib/translation-terms.server";
 import { createTranslationHandlers } from "~/lib/jobs/translation-jobs.server";
@@ -25,8 +25,8 @@ const now = new Date("2031-01-01T00:05:00Z");
 const source = { kind: "topic", title: "A title", body: "A private draft about a fern.", lang: "en" } as const;
 const work = (db: Db) => db.select().from(jobs).where(eq(jobs.kind, "translate_draft"));
 
-async function setup(input: Parameters<typeof draft>[1] = source) {
-  const db = await createTestDb();
+async function setup(input: Parameters<typeof draft>[1] = source, dbOptions?: Parameters<typeof createTestDb>[0]) {
+  const db = await createTestDb(dbOptions);
   await addMember(db, "author", "author");
   await addMember(db, "other", "other");
   return { db, id: await draft(db, input) };
@@ -266,8 +266,8 @@ describe("draft preview translation POSTs", () => {
 });
 
 describe("author terms on drafts", () => {
-  const set = (db: Db, id: number, source: string, translation: string | null, target = "fr") =>
-    updateDraftTranslationTerm(db, "author", id, target, { source, translation }, { env, now });
+  const set = (db: Db, id: number, source: string, translation: string | null, target = "fr", expected: string | null = null) =>
+    updateDraftTranslationTerm(db, "author", id, target, { source, translation, expected }, { env, now });
   const saved = async (db: Db, id: number) => (await db.select().from(drafts).where(eq(drafts.id, id)))[0];
 
   it("rejects invalid terms and combines the per-language limit with body declarations", async () => {
@@ -297,11 +297,11 @@ describe("author terms on drafts", () => {
     expect(requests.filter(req => req.to === "fr").map(req => req.terminology?.author)).toEqual([["fern (French: fougère)"], ["fern (French: fougère)"]]);
     expect(requests.filter(req => req.to === "ja").map(req => req.terminology?.author)).toEqual([["fern (Japanese: シダ)"], ["fern (Japanese: シダ)"]]);
     expect(await saved(db, id)).toMatchObject({ version: 3 });
-    expect(await set(db, id, "fern", "fougère commune")).toEqual({ status: "saved" });
+    expect(await set(db, id, "fern", "fougère commune", "fr", "fougère")).toEqual({ status: "saved" });
     expect((await status(db, id)).state).toBe("older");
     expect((await status(db, id, "ja")).state).toBe("current");
     expect(await work(db)).toHaveLength(2);
-    expect(await set(db, id, "\tfern ", " fougère\t")).toEqual({ status: "saved" });
+    expect(await set(db, id, "\tfern ", " fougère\t", "fr", "fougère commune")).toEqual({ status: "saved" });
     expect((await status(db, id)).state).toBe("current");
     expect(await saved(db, id)).toMatchObject({ version: 5, translationTerms: [
       { lang: "fr", source: "fern", translation: "fougère" }, { lang: "ja", source: "fern", translation: "シダ" },
@@ -328,8 +328,29 @@ describe("author terms on drafts", () => {
     const missing = await saved(db, id);
     expect(missing.translationTerms).toEqual([{ lang: "fr", source: "café", translation: "café" }]);
     expect((await postTranslationTermsFor(db, missing, "fr")).terminology).toBeUndefined();
-    expect(await set(db, id, "café", null)).toEqual({ status: "saved" });
+    expect(await set(db, id, "café", null, "fr", "café")).toEqual({ status: "saved" });
     expect((await saved(db, id)).translationTerms).toBeNull();
+  });
+
+  it("protects the term seen by each tab while allowing changes to other terms and languages", async () => {
+    const { db, id } = await setup({ ...source, body: "A fern beside a café." });
+    expect(await set(db, id, "café", "café")).toEqual({ status: "saved" });
+    expect(await set(db, id, "café", "bistrot", "fr", "café")).toEqual({ status: "saved" });
+    const staleSource = " cafe\u0301 ";
+    for (const translation of [null, "établissement"]) {
+      expect(await set(db, id, staleSource, translation, "fr", "café")).toEqual({ status: "term_conflict" });
+    }
+    expect(await set(db, id, "café", "établissement")).toEqual({ status: "term_conflict" });
+    expect(await updateDraftTranslationTerm(db, "author", id, "fr", { source: "café", translation: null, expected: undefined }, { env, now }))
+      .toEqual({ status: "term_conflict" });
+    expect(await set(db, id, "fern", "fougère")).toEqual({ status: "saved" });
+    expect(await set(db, id, "café", "喫茶店", "ja")).toEqual({ status: "saved" });
+    expect((await saved(db, id)).translationTerms).toHaveLength(3);
+    expect(await set(db, id, staleSource, null, "fr", "bistrot")).toEqual({ status: "saved" });
+    expect(await set(db, id, "café", "établissement", "fr", "bistrot")).toEqual({ status: "term_conflict" });
+    expect((await saved(db, id)).translationTerms).toEqual([
+      { lang: "fr", source: "fern", translation: "fougère" }, { lang: "ja", source: "café", translation: "喫茶店" },
+    ]);
   });
 
   it("does not let an older job replace the newer generation after terms change back", async () => {
@@ -347,10 +368,10 @@ describe("author terms on drafts", () => {
     });
     try {
       await running;
-      await set(db, id, "fern", "B");
+      await set(db, id, "fern", "B", "fr", "A");
       await request(db, id);
       await run(db);
-      await set(db, id, "fern", "A");
+      await set(db, id, "fern", "A", "fr", "B");
     } finally {
       resume();
       await slow;
@@ -380,6 +401,28 @@ describe("reports on a draft translation", () => {
     await run(db);
     return { db, id };
   }
+
+  it("polls without translation or report bodies and carries eligible languages together", async () => {
+    const queries: string[] = [];
+    const { db, id } = await setup(source, { logger: { logQuery(query) { queries.push(query); } } });
+    for (const lang of ["ja", "fr", "ko"]) await request(db, id, lang);
+    await run(db);
+    await changeDraftTranslationReport(db, "author", id, "fr", first, opts);
+    await changeDraftTranslationReport(db, "author", id, "ja", first, { now, env: { ...env, TRANSLATION_RETRY_MODEL: "" } });
+    queries.length = 0;
+    expect(await draftTranslationProgress(db, id, "author", "fr")).toBe("pending");
+    expect(await draftTranslationProgress(db, id, "author", "ja")).toBe("current");
+    expect(await draftTranslationProgress(db, id, "other", "fr")).toBeNull();
+    const progressReads = queries.filter(query => query.includes('from "draft_translations"') || query.includes('from "draft_translation_reports"'));
+    expect(progressReads.join("\n")).not.toMatch(/"(text|excerpt|note|previous)"/);
+    queries.length = 0;
+    const published = await publishDraft(db, "author", id, { now });
+    expect(published.ok).toBe(true);
+    expect(queries.filter(query => query.startsWith("select") && query.includes('from "draft_translations"')).length).toBeLessThanOrEqual(1);
+    expect(queries.filter(query => query.startsWith("select") && query.includes('from "draft_translation_reports"')).length).toBeLessThanOrEqual(1);
+    expect((await db.select().from(translations)).map(row => row.lang).sort()).toEqual(["ja", "ja", "ko", "ko"]);
+    expect(await db.select().from(translationReports)).toMatchObject([{ lang: "ja", status: "open" }]);
+  });
 
   it("retries only the reported field, preserves its earlier text and spends a single published retry slot", async () => {
     const { db, id } = await ready();
@@ -427,8 +470,9 @@ describe("reports on a draft translation", () => {
 
   it("keeps the spent slot without a correction when the same terms are translated again", async () => {
     const { db, id } = await setup();
-    for (const [index, translation] of ["fougère", "ptéridophyte", "fougère"].entries()) {
-      expect(await updateDraftTranslationTerm(db, "author", id, "fr", { source: "fern", translation }, opts)).toEqual({ status: "saved" });
+    const spellings = ["fougère", "ptéridophyte", "fougère"];
+    for (const [index, translation] of spellings.entries()) {
+      expect(await updateDraftTranslationTerm(db, "author", id, "fr", { source: "fern", translation, expected: spellings[index - 1] ?? null }, opts)).toEqual({ status: "saved" });
       expect(await request(db, id)).toEqual({ status: "queued" });
       expect(await run(db)).toMatchObject({ done: 1 });
       if (index === 0) {

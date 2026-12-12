@@ -175,6 +175,18 @@ test("a native form can request and refresh a draft translation", async ({ brows
     await terms.locator('input[name="term"]').fill("feuille");
     await terms.getByRole("button", { name: m.draft_terms_set, exact: true }).click();
     await expect(terms.getByText("feuille", { exact: true })).toBeVisible();
+    const stale = await context.newPage();
+    await stale.goto(page.url());
+    const previous = stale.locator("#draft-translation-terms");
+    await expect(previous.getByText("feuille", { exact: true })).toBeVisible();
+    await terms.getByRole("textbox", { name: m.draft_terms_source }).fill("leaf");
+    await terms.locator('input[name="term"]').fill("feuille verte");
+    await terms.getByRole("button", { name: m.draft_terms_set, exact: true }).click();
+    await expect(terms.getByText("feuille verte", { exact: true })).toBeVisible();
+    await previous.getByRole("button", { name: `${m.draft_terms_remove} leaf`, exact: true }).click();
+    await expect(previous.getByRole("alert")).toHaveText(m.draft_terms_conflict);
+    await expect(previous.getByText("feuille verte", { exact: true })).toBeVisible();
+    await stale.close();
     await page.getByRole("button", { name: m.draft_translation_request, exact: true }).click();
     await expect.poll(async () => (await (await page.request.get(`${preview}/translation?translation=fr`)).json()).state).toBe("current");
     const refresh = page.getByRole("link", { name: m.draft_translation_refresh, exact: true });
