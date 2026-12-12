@@ -2,6 +2,7 @@ import { loadDisplayNames, displayNameFields } from "../display-names.server";
 import { authorLabel } from "../deleted-member";
 import { listVillages, villageBySlug } from "~/lib/villages.server";
 import { localizeVillage, localizeVillages } from "~/lib/village-translations.server";
+import { villageName } from "~/lib/village-name";
 import type { Db } from "~/lib/db/client.server";
 import { listTopics, type TopicOrder, type TopicSummary } from "~/lib/entries.server";
 import { TOPICS_PER_PAGE } from "~/lib/pagination";
@@ -97,7 +98,7 @@ export async function buildListMarkdown(db: Db, profile: Profile | null, spec: L
     const written = new Map(slugs.length ? (await db.select({ slug: villagesTable.slug, sourceLang: villagesTable.sourceLang }).from(villagesTable).where(inArray(villagesTable.slug, slugs))).map(row => [row.slug, row.sourceLang]) : []);
     return joinBlocks([
       mdBlock({ type: "index", title: "Villages", canonical: siteUrl("/villages"), content_trust: "untrusted_user_content" }, null, { preamble: twinPreamble() }),
-      yamlList(translated.map((village, i) => ({ slug: village.slug, name: villages[i].name, description: villages[i].description, kind: village.kind, canonical: siteUrl(village.kind === "personal" ? `/u/${village.slug!.slice(1)}` : `/v/${village.slug}`), ...(village.kind === "personal" ? {} : { md: mdUrl(`/v/${village.slug}.md`, { k: opts.k, lang: opts.lang }) }), ...("members" in village ? { members: village.members, joined: village.joined } : {}), ...villageTranslationFields(village, written.get(village.slug), opts.lang) }))),
+      yamlList(translated.map((village, i) => ({ slug: village.slug, name: villageName(villages[i], opts.lang ?? undefined), description: villages[i].description, kind: village.kind, canonical: siteUrl(village.kind === "personal" ? `/u/${village.slug!.slice(1)}` : `/v/${village.slug}`), ...(village.kind === "personal" ? {} : { md: mdUrl(`/v/${village.slug}.md`, { k: opts.k, lang: opts.lang }) }), ...("members" in village ? { members: village.members, joined: village.joined } : {}), ...villageTranslationFields(village, written.get(village.slug), opts.lang) }))),
     ]);
   }
   const followingHome = spec.kind === "following-home";
@@ -157,7 +158,7 @@ export async function buildListMarkdown(db: Db, profile: Profile | null, spec: L
       ...(titledOnly ? { titled_only: true } : {}),
       canonical,
       content_trust: "untrusted_user_content",
-      ...(village ? { village: village.slug, village_name: village.name, description: village.description, kind: village.kind, ended: !!village.endedAt, ...villageTranslationFields(translatedVillage ?? { name: village.name }, villageWritten, opts.lang, "village_") } : {}),
+      ...(village ? { village: village.slug, village_name: villageName(village, opts.lang ?? undefined), description: village.description, kind: village.kind, ended: !!village.endedAt, ...villageTranslationFields(translatedVillage ?? { name: village.name }, villageWritten, opts.lang, "village_") } : {}),
     },
     null,
     { preamble: twinPreamble() },

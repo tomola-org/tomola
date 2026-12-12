@@ -1,6 +1,10 @@
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
+import { parse } from "yaml";
 import { addMember, createTestDb } from "./helpers/db";
+import { parseBlocks } from "./helpers/md";
+import { jsonMessages } from "./helpers/messages-json";
+import { setTestMessages } from "./stubs/paraglide-messages";
 import { quietLogger } from "./helpers/logger";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { jobs, llmUsage, profiles, villageMembers, villageTranslations, villages } from "~/lib/db/schema";
@@ -21,6 +25,7 @@ import { hitMemberLimit } from "~/lib/rate-limit.server";
 import { villageNameLang } from "~/lib/village-translation-view";
 import { changeVillageMembership, ensureLanguageVillages, listJoinedVillages, listVillages, postingVillages } from "~/lib/villages.server";
 import { buildListMarkdown } from "~/lib/md/lists.server";
+import { localizedLanguageLabel } from "~/lib/language-label";
 import { translatedVillageDescription, translatedVillageName } from "~/lib/villages";
 import { loader as villageLoader } from "~/routes/village";
 import { loader as villagesLoader } from "~/routes/villages";
@@ -308,6 +313,22 @@ describe("what a reader sees", () => {
     const posting = await postingVillages(db, "vt_author", undefined, { reader: { displayLang: "fr", readLangs: [] } });
     expect(posting.choices.map(choice => choice.slug)).toContain("ja");
     expect((await listJoinedVillages(db, "vt_author")).map(v => v.slug)).toContain("kyoto");
+  });
+
+  it("uses localized labels for language villages in both Markdown indexes", async ({ onTestFinished }) => {
+    setTestMessages(jsonMessages());
+    onTestFinished(() => setTestMessages());
+    const { db } = await world();
+    const english = await village(db, "en");
+    const opts = { page: 1, lang: "ja", k: null } as const;
+    const [directory] = parseBlocks(await buildListMarkdown(db, null, { kind: "villages" }, opts));
+    const row = parse(directory.body).find((item: { slug: string }) => item.slug === "en");
+    expect(row.name).toBeTruthy();
+    expect(row.name).toContain(localizedLanguageLabel("en", "ja"));
+    expect(row).not.toHaveProperty("name_translation");
+    const [topics] = parseBlocks(await buildListMarkdown(db, null, { kind: "village", slug: "en", villageId: english.id }, opts));
+    expect(topics.fm.village_name).toBe(row.name);
+    expect(topics.fm).not.toHaveProperty("village_name_translation");
   });
 
   it("adds the machine translation beside the original in the Markdown list when a language is asked for", async () => {
