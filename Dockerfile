@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Multi-stage production image for tomola. Complete deployment acceptance checks in docs/deploy.md before inviting members.
 # Stages:
-#   base: Node 26.14.0 and pnpm via Corepack, matching package.json's packageManager version.
+#   base: Node 26.15.0 and pnpm via Corepack, matching package.json's packageManager version.
 #   build: installs development dependencies too, then `pnpm build` (React Router server/client builds, Paraglide messages and the Markdown worker).
 #   prod-deps: production dependencies only. tsx is a production dependency for entrypoint migrations and pnpm invite.
 #   runtime: production dependencies, build output, migrations and operational scripts only. docker-entrypoint.sh runs as non-root user node.
@@ -10,8 +10,8 @@
 # Permissions: code and node_modules remain root-owned (no --chown). Runtime user node can read but not write them, preventing code replacement even if the app is compromised.
 # No writable directory needed: data goes to DATABASE_URL PostgreSQL, temporary files to /tmp. If a writable location becomes necessary, give node ownership only of that location.
 
-ARG NODE_VERSION=26.14.0
-ARG NODE_IMAGE_DIGEST=sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
+ARG NODE_VERSION=26.15.0
+ARG NODE_IMAGE_DIGEST=sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 ARG PNPM_VERSION=12.26.0
 ARG COREPACK_VERSION=0.36.0
 
