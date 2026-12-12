@@ -62,10 +62,17 @@ export async function publicNushiVoice(db: Db, villageId: string, env: LlmEnv = 
   return { text: voice.text, history: rows.map(({ villageId: _, ...row }) => ({ ...row, text: row.hidden ? "" : row.text })) };
 }
 
-export async function nushiVoiceLink(db: Db, villageId: string, eventId: number | null, env: LlmEnv = process.env) {
-  if (!nushiVoiceEnabled(env) || !eventId) return;
-  const [row] = await db.select({ slug: villages.slug, kind: villages.kind, handle: profiles.handle }).from(villages)
-    .leftJoin(profiles, eq(profiles.userId, villages.ownerId)).where(eq(villages.id, villageId));
-  const slug = row?.kind === "personal" ? row.handle && `@${row.handle}` : row?.slug;
-  return slug ? nushiVoiceHref(slug, eventId) : undefined;
+type VoiceReference = { villageId: string; voiceEventId: number | null };
+
+export async function nushiVoiceLinks(db: Db, references: VoiceReference[], env: LlmEnv = process.env) {
+  const ids = [...new Set(references.filter(row => row.voiceEventId).map(row => row.villageId))];
+  const rows = nushiVoiceEnabled(env) && ids.length
+    ? await db.select({ id: villages.id, slug: villages.slug, kind: villages.kind, handle: profiles.handle }).from(villages)
+      .leftJoin(profiles, eq(profiles.userId, villages.ownerId)).where(inArray(villages.id, ids))
+    : [];
+  const slugs = new Map(rows.map(row => [row.id, row.kind === "personal" ? row.handle && `@${row.handle}` : row.slug]));
+  return ({ villageId, voiceEventId }: VoiceReference) => {
+    const slug = slugs.get(villageId);
+    return slug && voiceEventId ? nushiVoiceHref(slug, voiceEventId) : undefined;
+  };
 }

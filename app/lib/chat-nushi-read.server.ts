@@ -1,4 +1,4 @@
-import { nushiVoiceLink } from "./nushi-voice.server";
+import { nushiVoiceLinks } from "./nushi-voice.server";
 import { alias } from "drizzle-orm/pg-core";
 import { chatParts } from "./village-chat";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -26,14 +26,14 @@ export async function presentChatNushi(db: Db, userId: string, messages: ChatMes
   const departed = await db.select({ id: chatNushiRequests.answerMessageId, handle: profiles.handle }).from(chatNushiSources)
     .innerJoin(chatNushiRequests, eq(chatNushiRequests.id, chatNushiSources.requestId)).leftJoin(profiles, eq(profiles.userId, chatNushiSources.authorId))
     .where(and(inArray(chatNushiRequests.answerMessageId, ids), sql`not exists (select 1 from ${villageMembers} where ${villageMembers.villageId} = ${chatNushiRequests.villageId} and ${villageMembers.userId} = ${chatNushiSources.authorId})`));
-  const voiceLinks = new Map(await Promise.all(rows.filter(row => row.voiceEventId).map(async row => [row.id, await nushiVoiceLink(db, row.villageId, row.voiceEventId)] as const)));
+  const voiceLink = await nushiVoiceLinks(db, rows);
   return withCalls.map(message => {
     if (message.deleted || !message.nushi) return message;
     const row = rows.find(row => row.id === message.id);
     const hidden = message.hidden || !!preference?.hide || !row || !!row.answer.hiddenAt || !!row.answer.deletedAt;
     const shape = row?.answer.nushiShape;
     const sources = !hidden && shape?.citationRanges?.length && shape.scopeStart !== undefined ? { citationRanges: shape.citationRanges, scopeStart: shape.scopeStart, bodyLength: row!.answer.body.length, readingChars: shape.ranges.reduce((length, [from, to]) => length + to - from, 0) } : undefined;
-    const voiceHref = !hidden && row ? voiceLinks.get(row.id) : undefined;
+    const voiceHref = !hidden && row ? voiceLink(row) : undefined;
     return { ...message, hidden, parts: hidden ? [] : chatParts(row!.answer.body), translation: hidden ? null : message.translation, reply: hidden ? null : message.reply, nushi: { ...(voiceHref ? { voiceHref } : {}), caller: row?.handle ?? null, edited: !!row?.editedAt, sources, truncated: !hidden && shape?.scope?.truncated === true, departed: hidden ? [] : [...new Set(departed.filter(source => source.id === message.id).flatMap(source => source.handle ? [source.handle] : []))] } };
   });
 }

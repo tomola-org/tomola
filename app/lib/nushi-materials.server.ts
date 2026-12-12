@@ -208,38 +208,60 @@ export async function snapshotsCurrent(db: Db, snapshots: readonly NushiSnapshot
   return snapshots.every(source => rows.some(({ entry }) => entry.id === source.id && snapshotHash(entry) === source.sourceHash && entry.mentionRevision === source.revision && entry.authorId === source.authorId));
 }
 
-// Published answers may retain passages that remain in public edit history.
-// Generation still requires snapshotsCurrent, including exact revision checks.
-export async function publishedSnapshots(db: Db, snapshots: readonly NushiSnapshot[], villageId: string, warningEntryIds: ReadonlySet<number>) {
-  const ids = snapshots.map(source => source.id);
-  const rows = ids.length ? await db.select({ entry: entries }).from(entries).innerJoin(rootTopic, rootTopicOn())
-    .where(and(inArray(entries.id, ids), eq(rootTopic.villageId, villageId), visibleWithTopic())) : [];
-  const current = new Map(rows.map(({ entry }) => [entry.id, entry]));
-  const unmatched: NushiSnapshot[] = [];
-  let changed = false;
-  for (const source of snapshots) {
-    const entry = current.get(source.id);
-    if (!entry || entry.authorId !== source.authorId) return null;
-    const hash = snapshotHash(entry);
-    if (hash === source.sourceHash || (source.textHash && textHash(entry) === source.textHash)) {
-      changed ||= warningEntryIds.has(source.id) && (entry.mentionRevision !== source.revision || hash !== source.sourceHash);
-      continue;
-    }
-    unmatched.push(source);
-    changed ||= warningEntryIds.has(source.id);
-  }
-  // Fetch only the retained versions needed to establish continued readability.
-  const history = unmatched.length ? await db.select({ entryId: entryRevisions.entryId, mentionRevision: entryRevisions.mentionRevision, title: entryRevisions.title, body: entryRevisions.body }).from(entryRevisions)
-    .where(and(or(...unmatched.map(source => and(eq(entryRevisions.entryId, source.id), eq(entryRevisions.mentionRevision, source.revision)))), isNull(entryRevisions.deletedAt))) : [];
-  for (const source of unmatched) {
-    if (!history.some(revision => revision.entryId === source.id && revision.mentionRevision === source.revision && (!source.textHash || textHash(revision) === source.textHash))) return null;
-  }
-  return { changed };
-}
+type PublishedSource = {
+  label: { id: number; author: string; authorHref: string | null; date: string; left: boolean };
+  available: boolean;
+  changed: boolean;
+};
 
-export async function nushiSourceLabels(db: Db, answerId: number) {
-  // Membership is shown at read time; it is not a claim that a former member agrees now.
-  const rows = await db.select({ source: nushiSources, publicId: profiles.publicId, present: sql<boolean>`not exists (select 1 from ${villageDepartures} where ${villageDepartures.villageId} = ${nushiRequests.villageId} and ${villageDepartures.userId} = ${nushiSources.authorId}) or exists (select 1 from ${villageMembers} where ${villageMembers.villageId} = ${nushiRequests.villageId} and ${villageMembers.userId} = ${nushiSources.authorId})` })
-    .from(nushiSources).leftJoin(profiles, eq(profiles.userId, nushiSources.authorId)).innerJoin(nushiAnswers, eq(nushiAnswers.id, nushiSources.answerId)).innerJoin(nushiRequests, eq(nushiRequests.id, nushiAnswers.requestId)).where(eq(nushiSources.answerId, answerId));
-  return rows.map(({ source, present, publicId }) => ({ id: source.entryId, author: source.author, authorHref: publicId ? `/u/id/${publicId}` : null, date: source.createdAt.toISOString(), left: !present }));
+const revisionKey = (id: number, revision: number, hash?: string | null) => `${id}:${revision}:${hash ?? ""}`;
+
+// Published answers may retain passages that are still in public edit history.
+// Read a shared entry once, but check each answer's own village, author and revision.
+export async function publishedNushiSources(db: Db, answerIds: number[]) {
+  const byAnswer = new Map<number, PublishedSource[]>();
+  if (!answerIds.length) return byAnswer;
+  const sources = await db.select({
+    source: nushiSources, villageId: nushiRequests.villageId, publicId: profiles.publicId,
+    present: sql<boolean>`not exists (select 1 from ${villageDepartures} where ${villageDepartures.villageId} = ${nushiRequests.villageId} and ${villageDepartures.userId} = ${nushiSources.authorId}) or exists (select 1 from ${villageMembers} where ${villageMembers.villageId} = ${nushiRequests.villageId} and ${villageMembers.userId} = ${nushiSources.authorId})`,
+  }).from(nushiSources).leftJoin(profiles, eq(profiles.userId, nushiSources.authorId))
+    .innerJoin(nushiAnswers, eq(nushiAnswers.id, nushiSources.answerId)).innerJoin(nushiRequests, eq(nushiRequests.id, nushiAnswers.requestId))
+    .where(inArray(nushiSources.answerId, answerIds)).orderBy(asc(nushiSources.answerId), asc(nushiSources.entryId));
+  if (!sources.length) return byAnswer;
+
+  const entriesInScope = await db.select({
+    id: entries.id, authorId: entries.authorId, revision: entries.mentionRevision, villageId: rootTopic.villageId,
+    title: entries.title, body: entries.body, lang: entries.lang, langCode: entries.langCode,
+  }).from(entries).innerJoin(rootTopic, rootTopicOn()).where(and(
+    inArray(entries.id, [...new Set(sources.map(row => row.source.entryId))]),
+    inArray(rootTopic.villageId, [...new Set(sources.map(row => row.villageId))]), visibleWithTopic(),
+  ));
+  const current = new Map(entriesInScope.map(entry => [entry.id, { entry, hash: snapshotHash(entry), textHash: undefined as string | undefined }]));
+  const unmatched: Array<{ source: typeof nushiSources.$inferSelect; view: PublishedSource }> = [];
+  for (const { source, villageId, publicId, present } of sources) {
+    const view: PublishedSource = {
+      label: { id: source.entryId, author: source.author, authorHref: publicId ? `/u/id/${publicId}` : null, date: source.createdAt.toISOString(), left: !present },
+      available: false, changed: false,
+    };
+    const group = byAnswer.get(source.answerId);
+    if (group) group.push(view);
+    else byAnswer.set(source.answerId, [view]);
+
+    const saved = current.get(source.entryId);
+    if (!saved || saved.entry.authorId !== source.authorId || saved.entry.villageId !== villageId) continue;
+    view.changed = saved.hash !== source.sourceHash || saved.entry.revision !== source.revision;
+    view.available = saved.hash === source.sourceHash || !!source.textHash && (saved.textHash ??= textHash(saved.entry)) === source.textHash;
+    if (!view.available) unmatched.push({ source, view });
+  }
+
+  if (unmatched.length) {
+    const versions = new Map(unmatched.map(({ source }) => [revisionKey(source.entryId, source.revision), source]));
+    const requested = [...versions.values()].map(source => and(eq(entryRevisions.entryId, source.entryId), eq(entryRevisions.mentionRevision, source.revision)));
+    const history = await db.select({ entryId: entryRevisions.entryId, revision: entryRevisions.mentionRevision, title: entryRevisions.title, body: entryRevisions.body })
+      .from(entryRevisions).where(and(or(...requested), isNull(entryRevisions.deletedAt)));
+    // Older snapshots identify their source by revision alone.
+    const retained = new Set(history.flatMap(row => [revisionKey(row.entryId, row.revision), revisionKey(row.entryId, row.revision, textHash(row))]));
+    for (const { source, view } of unmatched) view.available = retained.has(revisionKey(source.entryId, source.revision, source.textHash));
+  }
+  return byAnswer;
 }

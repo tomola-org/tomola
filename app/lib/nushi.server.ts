@@ -1,14 +1,14 @@
-import { readNushiVoice, nushiVoiceCurrent, nushiVoiceLink, type NushiVoice } from "./nushi-voice.server";
+import { readNushiVoice, nushiVoiceCurrent, nushiVoiceLinks, type NushiVoice } from "./nushi-voice.server";
 import { getWriter } from "./members.server";
 import { chatNushiEnabled } from "./chat-nushi-config.server";
 import { enabledTargetLangs } from "./enabled-langs.server";
 import { notificationEmailDedupeKey, enqueueImmediateEmails } from "./notifications.server";
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import type { Db } from "./db/client.server";
 import { chatNushiRequests, chatNushiReservations, entries, jobs, nushiAnswers, nushiRequests, nushiReservations, nushiSources, nushiTranslations, notifications, profiles, villages } from "./db/schema";
 import { callsNushi } from "./nushi-call.server";
 import { NUSHI_PROMPT_VERSION, nushiEnabled, nushiLimits, nushiModel } from "./nushi-config.server";
-import { nushiCaller, nushiMaterials, nushiPlace, nushiPlaces, nushiSourceLabels, snapshotsCurrent, nushiMaterialIndex, reconstructNushiMaterials, publishedSnapshots, withPostDates, type NushiMaterials } from "./nushi-materials.server";
+import { nushiCaller, nushiMaterials, nushiPlace, nushiPlaces, publishedNushiSources, snapshotsCurrent, nushiMaterialIndex, reconstructNushiMaterials, withPostDates, type NushiMaterials } from "./nushi-materials.server";
 import { questionPrompt } from "./ai-question-answer.server";
 import { logNushiVerificationFailure } from "./nushi-answer.server";
 import { completeNushiAnswer } from "./nushi-completion.server";
@@ -156,44 +156,70 @@ export const createNushiHandlers = () => defineJobHandlers({
   },
 });
 
-// All public representations use this gate; no cached translation bypasses it.
+function answerRows(db: Db, condition: SQL, language?: Lang) {
+  return db.select({
+    answer: nushiAnswers, entryId: nushiRequests.entryId, threadId: nushiRequests.threadId, villageId: nushiRequests.villageId,
+    parentId: entries.parentId, caller: profiles.handle, translation: nushiTranslations,
+  }).from(nushiAnswers).innerJoin(nushiRequests, eq(nushiRequests.id, nushiAnswers.requestId))
+    .leftJoin(entries, eq(entries.id, nushiRequests.entryId))
+    .leftJoin(profiles, eq(profiles.userId, nushiRequests.callerId))
+    .leftJoin(nushiTranslations, language ? and(eq(nushiTranslations.answerId, nushiAnswers.id),
+      eq(nushiTranslations.lang, language), ne(nushiAnswers.lang, language)) : sql`false`)
+    .where(condition).orderBy(asc(nushiAnswers.createdAt), asc(nushiAnswers.id));
+}
+
+// All public representations use the same place and source checks.
+async function presentNushiAnswers(db: Db, rows: Awaited<ReturnType<typeof answerRows>>, place: Awaited<ReturnType<typeof nushiPlace>>, env: LlmEnv) {
+  if (!place) return [];
+  const active = rows.filter(row => !row.answer.hiddenAt);
+  const [sourcesByAnswer, voiceLink] = await Promise.all([
+    publishedNushiSources(db, active.map(row => row.answer.id)),
+    nushiVoiceLinks(db, active.map(row => ({ villageId: row.villageId, voiceEventId: row.answer.voiceEventId })), env),
+  ]);
+  return rows.map(({ answer, entryId, threadId, villageId, parentId, caller, translation }) => {
+    const position = { id: answer.id, entryId, threadId };
+    const marker = (reason: string) => ({ ...position, hidden: true as const, reason, supersededById: answer.supersededById });
+    if (answer.hiddenAt) return marker(answer.hiddenReason ?? "disabled");
+    const sources = sourcesByAnswer.get(answer.id) ?? [];
+    if (sources.some(source => !source.available)) return marker("source_changed");
+    const warningIds = new Set([entryId, threadId, parentId, ...answer.scope.materialIndex.map(material =>
+      Number(/^e-(\d+)-/.exec(material.id)?.[1]))].filter((id): id is number => id !== null && Number.isSafeInteger(id)));
+    const voiceHref = voiceLink({ villageId, voiceEventId: answer.voiceEventId });
+    return {
+      ...position, ...(voiceHref ? { voiceHref } : {}), requestId: answer.requestId, hidden: false as const,
+      sourcesChanged: answer.sourcesChanged || sources.some(source => source.changed && warningIds.has(source.label.id)),
+      answer: translation ? { ...answer.answer, readings: answer.answer.readings.map((reading, index) =>
+        ({ ...reading, text: translation.readings[index] ?? reading.text })) } : answer.answer,
+      lang: translation?.lang ?? answer.lang, langCode: answer.scope.answerLangCode, originalLang: answer.lang,
+      translated: !!translation, translationEngine: translation?.engine ?? null, translationModel: translation?.model ?? null,
+      scope: { posts: answer.scope.posts, from: answer.scope.from, to: answer.scope.to, truncated: answer.scope.truncated },
+      engine: answer.engine, model: answer.model, promptVersion: answer.promptVersion, date: answer.createdAt.toISOString(),
+      caller, personal: place.village.kind === "personal", villageId, villageSlug: place.village.slug, labels: sources.map(source => source.label),
+    };
+  });
+}
+
 export async function readNushiAnswer(db: Db, id: number, language?: Lang, env: LlmEnv = process.env) {
   if (!Number.isSafeInteger(id) || id < 1) return null;
-  const [row] = await db.select({ answer: nushiAnswers, request: nushiRequests }).from(nushiAnswers).innerJoin(nushiRequests, eq(nushiRequests.id, nushiAnswers.requestId)).where(eq(nushiAnswers.id, id));
-  if (!row) return null;
-  const place = await nushiPlace(db, row.request.threadId, env);
-  if (!place) return null;
-  const position = { id, entryId: row.request.entryId, threadId: row.request.threadId };
-  const marker = (reason: string) => ({ ...position, hidden: true as const, reason, supersededById: row.answer.supersededById });
-  if (row.answer.hiddenAt) return marker(row.answer.hiddenReason ?? "disabled");
-  const sources = await db.select().from(nushiSources).where(eq(nushiSources.answerId, id));
-  const [call] = await db.select({ parentId: entries.parentId }).from(entries).where(eq(entries.id, row.request.entryId));
-  const warningEntryIds = new Set([row.request.entryId, row.request.threadId, call?.parentId,
-    ...row.answer.scope.materialIndex.map(material => Number(/^e-(\d+)-/.exec(material.id)?.[1]))].filter((id): id is number => id != null && Number.isSafeInteger(id)));
-  const current = await publishedSnapshots(db, sources.map(source => ({ ...source, id: source.entryId, authorId: source.authorId ?? "" })), row.request.villageId, warningEntryIds);
-  if (!current) return marker("source_changed");
-  const [caller] = row.request.callerId ? await db.select({ handle: profiles.handle }).from(profiles).where(eq(profiles.userId, row.request.callerId)) : [];
-  const [translation] = language && language !== row.answer.lang ? await db.select().from(nushiTranslations).where(and(eq(nushiTranslations.answerId, id), eq(nushiTranslations.lang, language))) : [];
-  const voiceHref = await nushiVoiceLink(db, row.request.villageId, row.answer.voiceEventId, env);
-  return { ...position, ...(voiceHref ? { voiceHref } : {}), requestId: row.request.id, hidden: false as const, sourcesChanged: row.answer.sourcesChanged || current.changed,
-    answer: translation ? { ...row.answer.answer, readings: row.answer.answer.readings.map((reading, index) => ({ ...reading, text: translation.readings[index] ?? reading.text })) } : row.answer.answer,
-    lang: translation?.lang ?? row.answer.lang, langCode: row.answer.scope.answerLangCode, originalLang: row.answer.lang, translated: !!translation, translationEngine: translation?.engine ?? null, translationModel: translation?.model ?? null,
-    scope: { posts: row.answer.scope.posts, from: row.answer.scope.from, to: row.answer.scope.to, truncated: row.answer.scope.truncated }, engine: row.answer.engine, model: row.answer.model, promptVersion: row.answer.promptVersion, date: row.answer.createdAt.toISOString(),
-    caller: caller?.handle ?? null, personal: place.village.kind === "personal", villageId: row.request.villageId, villageSlug: place.village.slug,
-    labels: await nushiSourceLabels(db, id) };
+  const rows = await answerRows(db, eq(nushiAnswers.id, id), language);
+  if (!rows.length) return null;
+  const place = await nushiPlace(db, rows[0].threadId, env);
+  return (await presentNushiAnswers(db, rows, place, env))[0] ?? null;
 }
+
 export async function threadNushi(db: Db, threadId: number, entryIds: number[], language: Lang, requestEntryIds: readonly number[] = entryIds) {
   if (!nushiEnabled()) return { available: false, answers: [], requests: [] };
   const [place, requests] = await Promise.all([
     nushiPlace(db, threadId),
-    db.select().from(nushiRequests).where(and(eq(nushiRequests.threadId, threadId), inArray(nushiRequests.entryId, entryIds))).orderBy(asc(nushiRequests.createdAt), asc(nushiRequests.id)),
+    db.select({ id: nushiRequests.id, entryId: nushiRequests.entryId, state: nushiRequests.state, failure: nushiRequests.failure })
+      .from(nushiRequests).where(and(eq(nushiRequests.threadId, threadId), inArray(nushiRequests.entryId, entryIds)))
+      .orderBy(asc(nushiRequests.createdAt), asc(nushiRequests.id)),
   ]);
   const latest = new Map(requests.map(request => [request.entryId, request.id]));
   const showRequests = new Set(requestEntryIds);
-  const answers = requests.length ? await db.select({ id: nushiAnswers.id }).from(nushiAnswers).where(inArray(nushiAnswers.requestId, requests.map(request => request.id))).orderBy(asc(nushiAnswers.createdAt), asc(nushiAnswers.id)) : [];
-  return { available: place !== null, answers: (await Promise.all(answers.map(answer => readNushiAnswer(db, answer.id, language)))).filter(answer => answer !== null),
-    requests: requests.filter(request => showRequests.has(request.entryId) && request.state !== "answered" && latest.get(request.entryId) === request.id)
-      .map(request => ({ id: request.id, entryId: request.entryId, state: request.state, failure: request.failure })) };
+  const rows = place && requests.length ? await answerRows(db, inArray(nushiAnswers.requestId, requests.map(request => request.id)), language) : [];
+  return { available: place !== null, answers: await presentNushiAnswers(db, rows, place, process.env),
+    requests: requests.filter(request => showRequests.has(request.entryId) && request.state !== "answered" && latest.get(request.entryId) === request.id) };
 }
 
 export async function nushiCounts(db: Db, threadIds: readonly number[]) {

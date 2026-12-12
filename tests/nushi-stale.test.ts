@@ -260,6 +260,35 @@ it("loads history only for mismatched source versions", async () => {
   expect(history[0].params).not.toContain(f.topic);
 });
 
+it("reads a page of answers in batches and applies visibility to each answer", async () => {
+  let queries = 0;
+  const f = await fixture({ logger: { logQuery() { queries++; } } });
+  const entryIds = [f.topic];
+  for (let i = 1; i <= 3; i++) {
+    const reply = await createReply(f.db, "nushi-caller", f.topic, { body: `@nushi orchard question ${i}`, lang: "en" });
+    if (!reply.ok) throw new Error(reply.error);
+    entryIds.push(reply.id);
+    const [request] = await f.db.select().from(nushiRequests).where(eq(nushiRequests.entryId, reply.id));
+    await processNushiRequest(f.db, request.id);
+  }
+  await f.db.insert(nushiTranslations).values({ answerId: f.answer.id, lang: "ja", readings: ["果樹園の計画について。"], engine: "fake", model: "fake" });
+  queries = 0;
+  const first = await threadNushi(f.db, f.topic, [f.topic], "ja");
+  const oneAnswerQueries = queries;
+  expect(first.answers).toMatchObject([{ id: f.answer.id, translated: true }]);
+  queries = 0;
+  const page = await threadNushi(f.db, f.topic, entryIds, "ja");
+  expect(queries).toBe(oneAnswerQueries);
+  expect(page.answers.map(answer => answer.entryId)).toEqual(entryIds);
+  expect(page.answers).toEqual(await Promise.all(page.answers.map(answer => readNushiAnswer(f.db, answer.id, "ja"))));
+
+  await f.db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, entryIds[3]));
+  const updated = await threadNushi(f.db, f.topic, entryIds, "ja");
+  expect(updated.answers.map(answer => answer.hidden)).toEqual([false, false, false, true]);
+  expect(updated.answers[0]).toEqual(first.answers[0]);
+  expect(updated.answers[3]).not.toHaveProperty("answer");
+});
+
 const pg = it.skipIf(!PG_MODE);
 pg("serializes double refresh submissions across PostgreSQL connections", async () => {
   const f = await fixture(); await edit(f);
