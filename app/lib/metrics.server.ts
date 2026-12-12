@@ -289,12 +289,17 @@ async function activityEvents(db: Db, from: Date, to: Date): Promise<ActivityEve
   return [...posts, ...reactions, ...stanceRows];
 }
 
+async function activeMembersByWeek(db: Db, firstWeek: Date, now: Date, weekCount: number) {
+  const events = await activityEvents(db, firstWeek, now);
+  const perWeek = Array.from({ length: weekCount }, () => new Set<string>());
+  for (const { at, userId } of events) perWeek[weekIndexOf(at, firstWeek)]?.add(userId);
+  return perWeek;
+}
+
 // 3. Weekly active members: the members with at least one activity event that week (each member once per week).
 export async function weeklyActiveMembers(db: Db, now: Date, weeks = 8): Promise<Array<{ weekStart: Date; members: number }>> {
   const starts = observationWeeks(now, weeks);
-  const events = await activityEvents(db, starts[0], now);
-  const perWeek = starts.map(() => new Set<string>());
-  for (const e of events) perWeek[weekIndexOf(e.at, starts[0])]?.add(e.userId);
+  const perWeek = await activeMembersByWeek(db, starts[0], now, starts.length);
   return starts.map((weekStart, i) => ({ weekStart, members: perWeek[i].size }));
 }
 
@@ -312,15 +317,13 @@ export async function fourWeekRetention(db: Db, now: Date, cohorts = 8): Promise
   const starts = observationWeeks(now, cohorts);
   const members = await cohortMembers(db, starts[0], now);
   const lag = RETENTION_WEEKS * WEEK_MS;
-  const events = await activityEvents(db, new Date(starts[0].getTime() + lag), now);
-  const activeAt = new Map<string, number[]>();
-  for (const e of events) activeAt.set(e.userId, [...(activeAt.get(e.userId) ?? []), e.at.getTime()]);
-  return starts.map((cohortWeek) => {
+  const active = await activeMembersByWeek(db, new Date(starts[0].getTime() + lag), now, starts.length);
+  return starts.map((cohortWeek, i) => {
     const cohort = members.filter((m) => weekIndexOf(m.startAt, cohortWeek) === 0);
     const from = cohortWeek.getTime() + lag;
     const to = from + WEEK_MS;
     if (to > now.getTime()) return { cohortWeek, ...rateCell(0, 0, 0) };
-    const retained = cohort.filter((m) => (activeAt.get(m.userId) ?? []).some((t) => t >= from && t < to)).length;
+    const retained = cohort.filter((m) => active[i].has(m.userId)).length;
     return { cohortWeek, ...rateCell(retained, cohort.length, cohort.length) };
   });
 }
