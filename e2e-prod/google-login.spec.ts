@@ -146,13 +146,11 @@ test("Google navigation sends no invitation Referer and cancellation preserves e
   await page.goto(`${state().baseURL}/api/auth/callback/google?error=access_denied&state=${authorization!.searchParams.get("state")}`);
   await expect(page).toHaveURL(/\/invite\?google=1&error=access_denied$/);
   const alert = page.getByRole("alert");
-  const invitationHelp = formatMessage(enMessages.google_invitation_email, { email: "g***@example.com" });
-  await expect(alert.getByText(enMessages.google_failed, { exact: true })).toHaveClass(/\btext-destructive\b/);
-  await expect(alert.getByText(invitationHelp, { exact: true })).not.toHaveClass(/\btext-destructive\b/);
-  await expect(alert.getByText(enMessages.google_email_fallback, { exact: true })).not.toHaveClass(/\btext-destructive\b/);
+  const alertMessages = [enMessages.google_failed, enMessages.google_email_fallback];
+  await expect(alert.locator(":scope > *")).toHaveText(alertMessages);
   await expect(email).toBeVisible();
   await expect(google).toBeVisible();
-  const order = [enMessages.google_failed, invitationHelp, enMessages.google_email_fallback, enMessages.invite_submit, enMessages.google_continue];
+  const order = [...alertMessages, enMessages.invite_submit, enMessages.google_continue];
   expect((await page.locator("main p, main button").allTextContents()).filter(text => order.includes(text))).toEqual(order);
   const log = fs.readFileSync(state().serverLog, "utf8");
   expect(log).not.toContain(new URL(invitation).pathname.split("/").at(-1)!);
@@ -304,7 +302,6 @@ test("only explicit Google reauthentication requests fresh authentication", asyn
   await expect(page).toHaveURL(url => url.searchParams.get("error") === "google_reauth" && !url.searchParams.has("error_description"));
   await expect(page.getByRole("heading", { name: enMessages.reauth_title, exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveText(enMessages.google_failed);
-  await expect(page.getByRole("alert")).toHaveClass(/\btext-destructive\b/);
   await expect(page.getByRole("button", { name: enMessages.google_continue, exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: enMessages.reauth_submit, exact: true })).toBeVisible();
 });

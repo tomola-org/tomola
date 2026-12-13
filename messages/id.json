@@ -3048,7 +3048,6 @@
   "google_unverified": "Google belum memverifikasi alamat email ini.",
   "google_unmanaged": "Alamat ini bukan alamat Gmail atau Google Workspace.",
   "google_failed": "Proses masuk dengan Google tidak dapat diselesaikan.",
-  "google_invitation_email": "Gunakan akun Google untuk undangan ke {email}.",
   "google_email_fallback": "Lanjutkan dengan kode email. Jika Anda sudah memiliki akun, masuklah melalui email, lalu hubungkan Google di pengaturan.",
   "google_settings_heading": "Masuk dengan Google",
   "google_settings_help": "Verifikasi identitas Anda sebelum menghubungkan atau memutuskan Google. Anda dapat menggunakan tautan email, kode email, atau kunci akses, atau mengonfirmasi dengan akun Google yang terhubung. Email dan nama tomola Anda tetap sama. Alamat email Google tidak pernah disimpan di akun Anda.",

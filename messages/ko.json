@@ -2988,7 +2988,6 @@
   "google_unverified": "Google에서 이 이메일 주소를 확인하지 않았습니다.",
   "google_unmanaged": "이 주소는 Gmail 또는 Google Workspace 주소가 아닙니다.",
   "google_failed": "Google 로그인을 완료하지 못했습니다.",
-  "google_invitation_email": "{email} 주소로 보낸 초대와 일치하는 Google 계정을 사용하세요.",
   "google_email_fallback": "이메일 코드로 계속하세요. 이미 계정이 있다면 이메일 코드로 로그인한 뒤 설정에서 Google을 연결하세요.",
   "google_settings_heading": "Google 로그인",
   "google_settings_help": "Google 계정을 연결하거나 연결을 해제하기 전에 본인을 확인합니다. 이메일 링크나 코드, 패스키 또는 연결된 Google 계정을 사용할 수 있습니다. tomola 이메일 주소와 이름은 그대로 유지됩니다. Google 이메일 주소는 계정에 저장하지 않습니다.",

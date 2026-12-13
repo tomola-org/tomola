@@ -2457,7 +2457,6 @@
   "google_unverified": "Google 尚未驗證此電子郵件地址。",
   "google_unmanaged": "這個地址並非 Gmail 或 Google Workspace 地址。",
   "google_failed": "未能完成 Google 登入。",
-  "google_invitation_email": "請使用與寄至 {email} 的邀請對應的 Google 帳戶。",
   "google_email_fallback": "請透過電子郵件驗證碼繼續。如果已有帳戶，請先透過電子郵件驗證碼登入，再到設定中連結 Google。",
   "google_settings_heading": "Google 登入",
   "google_settings_help": "連結或解除連結 Google 帳號前，請先驗證身分。你可以使用電子郵件連結、驗證碼、通行密鑰或已連結的 Google 帳號。你的 tomola 電子郵件地址與名稱維持不變。Google 的電子郵件地址不會儲存在帳號中。",

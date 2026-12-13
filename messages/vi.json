@@ -3048,7 +3048,6 @@
   "google_unverified": "Google chưa xác minh địa chỉ email này.",
   "google_unmanaged": "Địa chỉ này không phải là địa chỉ Gmail hoặc Google Workspace.",
   "google_failed": "Không thể hoàn tất đăng nhập bằng Google.",
-  "google_invitation_email": "Hãy dùng tài khoản Google cho lời mời gửi tới {email}.",
   "google_email_fallback": "Tiếp tục bằng mã qua email. Nếu bạn đã có tài khoản, hãy đăng nhập bằng email, sau đó kết nối với Google trong phần cài đặt.",
   "google_settings_heading": "Đăng nhập bằng Google",
   "google_settings_help": "Xác minh danh tính của bạn trước khi kết nối hoặc ngắt kết nối Google. Bạn có thể dùng liên kết qua email, mã qua email hoặc khóa truy cập (passkey), hoặc xác nhận bằng tài khoản Google đã kết nối. Email và tên trên tomola của bạn vẫn giữ nguyên. Địa chỉ email của Google không bao giờ được lưu trữ trong tài khoản của bạn.",

@@ -3103,7 +3103,6 @@
   "google_unverified": "Google has not verified this email address.",
   "google_unmanaged": "This address is not a Gmail or Google Workspace address.",
   "google_failed": "Google sign-in could not be completed.",
-  "google_invitation_email": "Use the Google account for the invitation to {email}.",
   "google_email_fallback": "Continue with an email code. If you already have an account, sign in by email, then connect Google in settings.",
   "google_settings_heading": "Google sign-in",
   "google_settings_help": "Verify your identity before connecting or disconnecting Google. You can use an email link, email code or passkey, or confirm with a connected Google account. Your tomola email and name stay the same. Google’s email address is never stored in your account.",

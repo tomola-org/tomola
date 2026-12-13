@@ -36,7 +36,6 @@ import { trialParticipationRequired } from "~/lib/notice-sources.server";
 import { googleLoginConfig } from "~/lib/auth/google-config.server";
 import { googleBrowserFromRequest } from "~/lib/auth/google-browser";
 import { startGoogleSignIn } from "~/lib/auth/google-flow.server";
-import { maskGoogleInvitationEmail } from "~/lib/auth/google-policy.server";
 import { GoogleLogin, GoogleLoginError } from "~/components/google-login";
 
 // Invitation URLs contain secret tokens. Send only the origin as Referer so
@@ -95,7 +94,7 @@ async function loaderImplementation({ params, request }: Route.LoaderArgs) {
     ? await pendingLoginScreen(db, request, individual?.email) : null;
   return {
     publicReading: publicReading(),
-    ...(googleLoginConfig() ? { google: { browser: googleBrowserFromRequest(request), error: url.searchParams.get("error"), email: individual ? maskGoogleInvitationEmail(individual.email) : null } } : {}),
+    ...(googleLoginConfig() ? { google: { browser: googleBrowserFromRequest(request), error: url.searchParams.get("error") } } : {}),
     trialRequired: trialParticipationRequired(),
     email: individual?.email ?? null,
     shared, signedIn, valid, full: shared && invitation.status === "full",
@@ -243,7 +242,7 @@ export default function Invite({ loaderData, actionData }: Route.ComponentProps)
       </> : <>
         <p><span className="block">{m.entry_intro()}</span><span className="block">{m.invite_about()}</span></p>
         {loaderData.email && <p className="break-words">{m.invite_for({ email: loaderData.email })}</p>}
-        {loaderData.google && <GoogleLoginError {...loaderData.google} />}
+        {loaderData.google && <GoogleLoginError error={loaderData.google.error} />}
         <div className="space-y-4">
           <Form method="post" className="space-y-2">
             {loaderData.shared && <Field><FieldLabel className="block">{m.login_email()}

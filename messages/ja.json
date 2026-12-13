@@ -2311,7 +2311,6 @@
   "google_unverified": "Google でメールアドレスが確認されていません。",
   "google_unmanaged": "このアドレスは Gmail や Google Workspace のアドレスではありません。",
   "google_failed": "Google でのログインを完了できませんでした。",
-  "google_invitation_email": "{email} 宛ての招待と同じ Google アカウントを使ってください。",
   "google_email_fallback": "メールのコードで続けてください。登録済みの場合は、メールのコードでログインして、設定から Google と連携してください。",
   "google_settings_heading": "Google でのログイン",
   "google_settings_help": "Google の連携や解除の前に本人確認をします。メールのリンクやコード、パスキー、連携済みの Google を使えます。tomola のメールアドレスと名前は変わりません。Google のメールアドレスはアカウントに保存しません。",

@@ -3158,7 +3158,6 @@
   "google_unverified": "Google no ha verificado esta dirección de correo electrónico.",
   "google_unmanaged": "Esta dirección no es de Gmail ni de Google Workspace.",
   "google_failed": "No se pudo completar el inicio de sesión con Google.",
-  "google_invitation_email": "Utilice la cuenta de Google correspondiente a la invitación enviada a {email}.",
   "google_email_fallback": "Continúe con un código por correo electrónico. Si ya tiene una cuenta, inicie sesión por correo electrónico y luego conecte Google en los ajustes.",
   "google_settings_heading": "Inicio de sesión con Google",
   "google_settings_help": "Conecte Google después de verificar su identidad con un código por correo electrónico o una clave de acceso. Su correo electrónico y su nombre en tomola no cambiarán. La dirección de correo electrónico de Google no se almacena.",

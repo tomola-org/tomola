@@ -136,8 +136,3 @@ export const validateGoogleUser: NonNullable<NonNullable<BetterAuthOptions["user
   if (expected && (!at || typeof sourceSessionId !== "string")) return { error: "google_reauth" };
   markVerifiedLogin(ctx.context, { method: "google", at, googleSubject: typeof profile.sub === "string" ? profile.sub : undefined, sourceSessionId: typeof sourceSessionId === "string" ? sourceSessionId : undefined });
 };
-
-export function maskGoogleInvitationEmail(email: string): string {
-  const [local, domain] = email.split("@");
-  return `${local.slice(0, 1)}***@${domain}`;
-}

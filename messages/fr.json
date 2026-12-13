@@ -3158,7 +3158,6 @@
   "google_unverified": "Google n’a pas vérifié cette adresse e-mail.",
   "google_unmanaged": "Cette adresse n’est pas une adresse Gmail ou Google Workspace.",
   "google_failed": "La connexion avec Google n’a pas pu être terminée.",
-  "google_invitation_email": "Utilisez le compte Google correspondant à l’invitation envoyée à {email}.",
   "google_email_fallback": "Continuez avec un code reçu par e-mail. Si vous avez déjà un compte, connectez-vous par e-mail, puis associez Google dans les paramètres.",
   "google_settings_heading": "Connexion avec Google",
   "google_settings_help": "Confirmez votre identité avant d’associer ou de dissocier un compte Google. Vous pouvez utiliser un lien ou un code reçu par e-mail, une clé d’accès ou un compte Google déjà associé. Votre adresse e-mail et votre nom sur tomola restent les mêmes. L’adresse e-mail de Google n’est pas enregistrée dans votre compte.",
