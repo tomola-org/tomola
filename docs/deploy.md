@@ -577,6 +577,18 @@ Passkeys are bound to the host name where members registered them. Before enabli
 
 Remove the previous address from `OPERATOR_EMAILS` and apply the change to every serving process. Confirm that the member can open the email change form as an ordinary member. Have them complete the change in Settings, confirm the account now holds the intended address, then add the new address to `OPERATOR_EMAILS` and apply the configuration. Keep access to the server configuration throughout, including when changing the only operator's address.
 
+### Reassigning a member's email address
+
+Retire the previous application processes before allowing email changes or running the reassignment command. Authentication requests on serving processes must share the same address and credential checks.
+
+Verify both the member's identity and the new address through a previously known channel, such as an in-person conversation, phone call or established contact. Record the method and outcome. Keep copies of identity documents out of the record. A reply from the previous inbox is insufficient. The lookup lists all accounts that used an address in the last 30 days and serves only as a lead. Account deletion removes that history.
+
+```sh
+pnpm exec tsx scripts/reassign-email.ts find previous@example.com
+pnpm exec tsx scripts/reassign-email.ts operator@example.com account new@example.com 'Reason for reassignment' 'Verification method and outcome'
+```
+
+Review the dry run and add `--apply` to confirm. The reassignment ends every session, removes passkeys and Google connections, revokes API keys and AI access, and stops push registrations. The member signs in using a code delivered to the new address and sets up their sign-in methods again. An operator can repeat the procedure to correct a mistyped destination after verifying it independently.
 
 ## 8. Database
 

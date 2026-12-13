@@ -1,6 +1,6 @@
 import { eq, lte, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
-import { mcpRevokedToken, oauthRefreshToken, oauthClient } from "~/lib/db/schema";
+import { mcpRevokedToken, oauthRefreshToken, oauthClient, user, verification } from "~/lib/db/schema";
 import { hashMagicLinkToken } from "~/lib/auth/plugins";
 import { authMetadataSources, bindAuthToDatabase } from "~/lib/auth/auth.server";
 import { mcpUnauthorized, tokenDigest, type McpAuth } from "./auth.server";
@@ -8,6 +8,7 @@ import { verifyLocalMcpJwt } from "./jwt.server";
 import { deleteRefreshLineAccessTokens, refreshReplayScope, stopRefreshLine } from "./refresh-revocation.server";
 import { logOAuthFailure, oauthMachineEndpoint, refreshReplayDescription } from "./oauth-log.server";
 import { lineMark } from "./line.server";
+import { oauthCodeBinding } from "~/lib/auth/login-method.server";
 import { isCredentialSessionFresh } from "~/lib/auth/credential-session.server";
 import { stripAccessTokenAuthorizationScheme } from "better-auth/oauth2";
 import { MetadataFetchBusy, withPreparedMetadata } from "./cimd.server";
@@ -102,6 +103,10 @@ async function dispatchOAuthHttp(request: Request, db: Db, auth: McpAuth, baseUR
     let registeredClientId: string | undefined;
     try {
       const result = await withPreparedMetadata(authMetadataSources(auth), bounded.signal, (metadataSources, requirePrepared) => db.transaction(async tx => {
+        if (endpoint === "token") {
+          const owner = await tokenGrantOwner(tx, form, grantType, clientId);
+          if (owner) await tx.select({ id: user.id }).from(user).where(eq(user.id, owner)).for("no key update");
+        }
         // The candidate id selects a mutex, never an authenticated identity. The provider still validates it.
         const [client] = await tx.select({ clientId: oauthClient.clientId }).from(oauthClient).where(eq(oauthClient.clientId, clientId)).for("no key update");
         registeredClientId = client?.clientId;
@@ -148,6 +153,25 @@ async function dispatchOAuthHttp(request: Request, db: Db, auth: McpAuth, baseUR
     }
   }
   return processOAuthHttp(bounded, db, auth, baseURL, auth.handler);
+}
+
+// Look up an owner before taking the client lock, in the same order as
+// complete revocation. The provider authorizes the request from the live rows.
+async function tokenGrantOwner(db: Db, form: FormData, grantType: string | undefined, clientId: string) {
+  if (grantType === "refresh_token") {
+    const token = form.get("refresh_token");
+    if (typeof token !== "string" || !token) return;
+    const [row] = await db.select({ userId: oauthRefreshToken.userId, clientId: oauthRefreshToken.clientId })
+      .from(oauthRefreshToken).where(eq(oauthRefreshToken.token, hashMagicLinkToken(token)));
+    return row?.clientId === clientId ? row.userId : undefined;
+  }
+  if (grantType !== "authorization_code") return;
+  const code = form.get("code");
+  if (typeof code !== "string" || !code) return;
+  const [row] = await db.select({ value: verification.value }).from(verification)
+    .where(eq(verification.identifier, hashMagicLinkToken(code)));
+  const binding = row && oauthCodeBinding(row.value);
+  return binding?.clientId === clientId ? binding.userId : undefined;
 }
 
 export async function mcpAuthorizationServerMetadata(auth: McpAuth, request: Request): Promise<Response> {

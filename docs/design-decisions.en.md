@@ -160,7 +160,7 @@ Machine-facing details should not clutter manual reading, while AI representatio
 
 **Email address changes.** Members confirm their identity within ten minutes of requesting and confirming the change, then enter the code sent to their new address. The active session and linked sign-in methods remain available. Other browser sessions end. A notice goes to the previous address, and a keyed hash of that address is retained for 30 days. Account deletion removes the change history. A suspended departure uses the address held at deletion for the separate registration restriction.
 
-**Recovery.** When a passkey-only member loses all usable keys, an operator verifies identity and records the reason. Recovery revokes existing credentials, sends a notice and permits a short window for enrollment.
+**Recovery.** When a passkey-only member loses all usable keys, an operator verifies identity and records the reason. Recovery revokes existing credentials, sends a notice and permits a short window for enrollment. If a member needs an operator to reassign their email address, the operator verifies identity and the destination independently, records the method and outcome, revokes existing credentials and notifies both addresses.
 
 ## 26 Enforce boundaries on MCP connections and consent
 

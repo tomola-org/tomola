@@ -2496,5 +2496,7 @@
   "email_change_code_body": "確認コードは {code} です。{minutes} 分で有効期限が切れます。心当たりがなければ、何もしなくてかまいません。",
   "email_change_notice_subject": "tomola のメールアドレス変更のお知らせ",
   "email_change_notice_body": "{date} に tomola のアカウントのメールアドレスが変わりました。心当たりがなければ、すぐに運営者（{contact}）にご連絡ください。",
-  "reauth_for_change_email": "メールアドレスを変更するため、本人確認をします。"
+  "reauth_for_change_email": "メールアドレスを変更するため、本人確認をします。",
+  "email_change_reassign_previous": "{date} に運営者が本人確認を行い、tomola アカウントのメールアドレスを付け替えました。以前のログイン方法とアクセスの資格はすべて取り消しました。心当たりがなければ、すぐに運営者（{contact}）にご連絡ください。",
+  "email_change_reassign_new": "{date} に運営者が本人確認を行い、このアドレスを tomola アカウントに登録しました。以前のログイン方法とアクセスの資格はすべて取り消しました。このアドレスに届くコードでログインし、パスキーなどを設定し直してください。心当たりがなければ、すぐに運営者（{contact}）にご連絡ください。"
 }

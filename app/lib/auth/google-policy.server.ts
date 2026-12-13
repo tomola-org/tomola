@@ -47,7 +47,7 @@ export async function prepareGoogleFlow(ctx: BeforeContext, enabled: boolean, re
     await addOAuthServerContext({ linkSessionId: current.session.id });
   }
   const reauth = googleReauthenticationContext.getStore();
-  if (ctx.path === "/sign-in/social") await addOAuthServerContext({ freshLogin: true, ...(reauth ? { reauthUserId: reauth.userId, reauthSessionId: reauth.sessionId } : {}) });
+  if (ctx.path === "/sign-in/social") await addOAuthServerContext({ freshLogin: true, startedAt: Date.now(), ...(reauth ? { reauthUserId: reauth.userId, reauthSessionId: reauth.sessionId } : {}) });
   const invitation = ctx.path === "/sign-in/social" ? googleInvitationContext.getStore() ?? null : null;
   if (invitation) await addOAuthServerContext({ invitationId: invitation.id, invitationKind: invitation.kind });
   const targetPath = new URL(safeLocalPath(ctx.body?.callbackURL), ctx.context.baseURL).pathname;
@@ -134,5 +134,8 @@ export const validateGoogleUser: NonNullable<NonNullable<BetterAuthOptions["user
     ? new Date(Math.min(authenticated + GOOGLE_CLOCK_SKEW_MS, now)) : null;
   const sourceSessionId = state?.serverContext?.reauthSessionId;
   if (expected && (!at || typeof sourceSessionId !== "string")) return { error: "google_reauth" };
-  markVerifiedLogin(ctx.context, { method: "google", at, googleSubject: typeof profile.sub === "string" ? profile.sub : undefined, sourceSessionId: typeof sourceSessionId === "string" ? sourceSessionId : undefined });
+  const startedAt = state?.serverContext?.startedAt;
+  const googleStartedAt = typeof startedAt === "number" ? new Date(startedAt)
+    : state?.expiresAt ? new Date(state.expiresAt - LOGIN_METHOD_FRESH_MS) : undefined;
+  markVerifiedLogin(ctx.context, { method: "google", at, googleStartedAt, googleSubject: typeof profile.sub === "string" ? profile.sub : undefined, sourceSessionId: typeof sourceSessionId === "string" ? sourceSessionId : undefined });
 };

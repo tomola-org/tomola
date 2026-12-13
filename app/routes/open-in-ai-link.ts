@@ -1,5 +1,8 @@
+import { eq } from "drizzle-orm";
+import { profiles } from "~/lib/db/schema";
+import { lockLiveSession } from "~/lib/auth/live-session.server";
 import type { Route } from "./+types/open-in-ai-link";
-import { getSessionUser, requireMember } from "~/lib/auth/session.server";
+import { getSessionUser, loginManagementSession, requireMember } from "~/lib/auth/session.server";
 import { getDb } from "~/lib/db/client.server";
 import { publicReading } from "~/lib/public-reading.server";
 import { signAiOpenMarker } from "~/lib/ai-open-return.server";
@@ -39,7 +42,15 @@ export async function action({ request }: Route.ActionArgs) {
   if (resource === null || supplied.searchParams.has("k")) return Response.json({ error: "invalid_resource" }, { status: 400, headers });
   const delegated = new URL(siteUrl(resource));
   if (member && (!publicReading() || !await canReadMarkdownPublicly(db, resource))) {
-    delegated.searchParams.set("k", signOpenInAiToken({ userId: member.user.id, generation: member.profile.openInAiGeneration, resource }));
+    const userId = member.user.id;
+    const sourceSession = await loginManagementSession(request);
+    const credential = await db.transaction(async tx => {
+      const [profile] = await tx.select({ generation: profiles.openInAiGeneration }).from(profiles).where(eq(profiles.userId, userId)).for("update");
+      if (!profile || !await lockLiveSession(tx, userId, sourceSession)) return null;
+      return signOpenInAiToken({ userId, generation: profile.generation, resource });
+    });
+    if (!credential) return Response.json({ error: "login_required" }, { status: 401, headers });
+    delegated.searchParams.set("k", credential);
   } else {
     if (member && !delegated.searchParams.has("lang")) delegated.searchParams.set("lang", resolveDisplayLang({ profile: member.profile, uiLocale: member.profile.uiLocale, enabled: enabledLangs() }));
     delegated.searchParams.set("o", signAiOpenMarker(delegated.href));

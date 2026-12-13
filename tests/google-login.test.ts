@@ -20,6 +20,9 @@ import { googleBrowserBlocked, googleBrowserFromRequest } from "~/lib/auth/googl
 import { action as inviteAction, loader as inviteLoader } from "~/routes/invite";
 import { action as loginAction, loader as loginLoader } from "~/routes/login";
 import { loginMethodReauthenticationPath } from "~/lib/reauth";
+import { confirmEmailChange, sendEmailChange } from "~/lib/auth/change-email.server";
+import { createMailer } from "~/lib/mail/mail.server";
+import { createMemoryMailbox } from "~/lib/mail/transports.server";
 import { loginReauthentication } from "~/lib/auth/login-reauthentication.server";
 
 vi.hoisted(() => vi.resetModules());
@@ -246,6 +249,26 @@ describe("explicit Google connections", () => {
     expect((await h.auth.handler(h.request("/api/auth/unlink-account", refreshed, { accountId: connection.id }))).status).toBe(200);
     expect(await h.db.select().from(account)).toHaveLength(0);
     expect((await h.emailLogin()).status).toBe(302);
+  });
+
+  it("keeps a linked Google sign-in on the same account after the member changes email", async () => {
+    const h = await setup();
+    await h.invite();
+    const cookie = cookies(await h.emailLogin());
+    const [member] = await h.db.select().from(user);
+    await createProfile(h.db, member.id, { handle: "quiet_email_member", homeArea: "en", readLangs: ["en"] });
+    expect((await h.callback(await h.start(cookie, {}, true))).headers.get("location")).toBe("/settings#settings-google");
+    const current = await h.auth.api.getSession({ headers: new Headers({ cookie }) });
+    const input = { userId: member.id, sessionId: current?.session.id, email: "new-login@example.com" };
+    const mailbox = createMemoryMailbox();
+    expect(await sendEmailChange(h.db, input, () => createMailer(mailbox.transport, "sender@example.com"))).toEqual({ kind: "ok" });
+    const code = mailbox.sent[0]?.text.match(/\b\d{3} \d{3}\b/)?.[0];
+    if (!code) throw new Error("Expected a code in the test mailbox");
+    expect(await confirmEmailChange(h.db, { ...input, code, push: null })).toEqual({ kind: "ok" });
+    const response = await h.callback(await h.start());
+    expect(response.headers.get("location")).toBe("/");
+    const googleSession = await h.auth.api.getSession({ headers: new Headers({ cookie: cookies(response) }) });
+    expect(googleSession?.user).toMatchObject({ id: member.id, email: "new-login@example.com" });
   });
 
   it("checks freshness again when a connection callback returns", async () => {

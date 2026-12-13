@@ -1,11 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { and, eq, gt, gte, inArray, like, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNotNull, like, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { account, emailChanges, profiles, user, verification } from "~/lib/db/schema";
 
 export type LoginMethod = "email_link" | "email_code" | "google" | "passkey" | "unknown";
 type EmailProof = { email: string; issuedAt: Date };
-export type VerifiedLogin = { method: Exclude<LoginMethod, "unknown">; at: Date | null; credentialId?: string; backedUp?: boolean; googleSubject?: string; sourceSessionId?: string; emailProof?: EmailProof };
+export type VerifiedLogin = { method: Exclude<LoginMethod, "unknown">; at: Date | null; credentialId?: string; backedUp?: boolean; googleSubject?: string; googleStartedAt?: Date; sourceSessionId?: string; emailProof?: EmailProof };
 const verified = new WeakMap<object, VerifiedLogin>();
 export const passkeyChallenges = new WeakMap<object, { userId: string; sessionId?: string; createdAt: Date }>();
 export const internalLogin = new AsyncLocalStorage<VerifiedLogin & { userId: string }>();
@@ -74,6 +74,22 @@ export async function emailLoginIsCurrent(db: Db, userId: string, proof: EmailPr
   return !change;
 }
 
+export function oauthCodeBinding(value: string) {
+  try {
+    const record = JSON.parse(value) as { type?: string; userId?: unknown; sessionId?: unknown; query?: { client_id?: unknown } } | null;
+    if (record?.type === "authorization_code" && typeof record.userId === "string" && typeof record.sessionId === "string") {
+      return { userId: record.userId, sessionId: record.sessionId, clientId: record.query?.client_id };
+    }
+  } catch { /* Other verification rows can contain plain text. */ }
+}
+
+export async function googleLoginReassigned(db: Db, userId: string, since: Date | undefined) {
+  if (!since) return false;
+  const [change] = await db.select({ id: emailChanges.id }).from(emailChanges)
+    .where(and(eq(emailChanges.userId, userId), isNotNull(emailChanges.reason), gte(emailChanges.changedAt, since))).limit(1);
+  return !!change;
+}
+
 export const emailChangeIdentifier = (userId: string) => `email-change:${userId}`;
 
 export async function invalidatePendingEmailChange(db: Db, userId: string) {
@@ -87,6 +103,7 @@ export async function invalidateMemberLoginChallenges(db: Db, userId: string) {
     and strpos(${verification.value}, ${`"userData":{"id":${id}}`}) > 0
   ) or (
     strpos(${verification.value}, ${`"reauthUserId":${id}`}) > 0
+    or (strpos(${verification.value}, ${'"type":"authorization_code"'}) > 0 and strpos(${verification.value}, ${`"userId":${id}`}) > 0)
     or (strpos(${verification.value}, ${'"encryptedSessionToken":'}) > 0 and strpos(${verification.value}, ${`"userId":${id}`}) > 0)
   )`);
 }

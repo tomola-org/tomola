@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { lockLiveSession } from "../auth/live-session.server";
 import type { Db } from "../db/client.server";
 import { profiles, pushSubscriptions, session } from "../db/schema";
 import { DAY_MS, RETENTION } from "../retention";
@@ -24,7 +25,7 @@ export async function ownPushSubscriptions(db: Db, userId: string) {
     createdAt: pushSubscriptions.createdAt, stoppedReason: pushSubscriptions.stoppedReason, authorizedUntil: pushSubscriptions.authorizedUntil })
     .from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).orderBy(pushSubscriptions.createdAt);
 }
-export async function registerPush(db: Db, userId: string, identity: BrowserIdentity, input: unknown, agent: string, authorization: { sessionId: string; expiresAt: Date }, now = new Date()) {
+export async function registerPush(db: Db, userId: string, identity: BrowserIdentity, input: unknown, agent: string, authorization: { sessionId: string }, now?: Date) {
   if (!browserIdentity.safeParse(identity).success) throw new PushRegistrationError(400, "invalid");
   const config = pushConfig();
   if (!config) throw new PushRegistrationError(404, "disabled");
@@ -33,16 +34,19 @@ export async function registerPush(db: Db, userId: string, identity: BrowserIden
   return db.transaction(async tx => {
     // Member lock serializes the cap and competing registrations.
     await tx.select({ id: profiles.userId }).from(profiles).where(eq(profiles.userId, userId)).for("update");
+    const checkedAt = now ?? new Date();
+    const live = await lockLiveSession(tx, userId, authorization.sessionId, checkedAt);
     const [old] = await tx.select().from(pushSubscriptions).where(eq(pushSubscriptions.id, identity.id)).for("update");
     if (old && !matches(old, identity)) throw new PushRegistrationError(409, "conflict");
     const [endpoint] = await tx.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, subscription.endpoint));
     if (endpoint && endpoint.id !== identity.id) throw new PushRegistrationError(409, "conflict");
+    if (!live) throw new PushRegistrationError(401, "login");
     const active = await tx.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(and(eq(pushSubscriptions.userId, userId), isNull(pushSubscriptions.stoppedReason), ne(pushSubscriptions.id, identity.id)));
     if (active.length >= 10) throw new PushRegistrationError(409, "limit");
     const same = old?.userId === userId && !old.stoppedReason && old.endpoint === subscription.endpoint && old.p256dh === subscription.keys.p256dh && old.auth === subscription.keys.auth && old.vapidPublicKey === config.publicKey;
     const values = { userId, endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth,
-      vapidPublicKey: config.publicKey, ...deviceLabel(agent), authorizedUntil: authorization.expiresAt, authorizingSessionId: authorization.sessionId, stoppedReason: null, failures: 0,
-      generation: old ? same ? old.generation : old.generation + 1 : 1, createdAt: same ? old.createdAt : now, lastAttemptAt: same ? old.lastAttemptAt : null, lastAcceptedAt: same ? old.lastAcceptedAt : null };
+      vapidPublicKey: config.publicKey, ...deviceLabel(agent), authorizedUntil: live.expiresAt, authorizingSessionId: live.id, stoppedReason: null, failures: 0,
+      generation: old ? same ? old.generation : old.generation + 1 : 1, createdAt: same ? old.createdAt : checkedAt, lastAttemptAt: same ? old.lastAttemptAt : null, lastAcceptedAt: same ? old.lastAcceptedAt : null };
     if (old) await tx.update(pushSubscriptions).set(values).where(eq(pushSubscriptions.id, old.id));
     else await tx.insert(pushSubscriptions).values({ id: identity.id, browserSecretHash: browserHash(identity.secret), ...values });
     return { id: identity.id, generation: values.generation };
@@ -51,15 +55,18 @@ export async function registerPush(db: Db, userId: string, identity: BrowserIden
 
 // Knowing an endpoint is never sufficient to stop or transfer a registration.
 // Only the storage-area capability can reconcile a previous account's row.
-export async function reconcilePush(db: Db, userId: string, identity: BrowserIdentity, authorization: { sessionId: string; expiresAt: Date }) {
+export async function reconcilePush(db: Db, userId: string, identity: BrowserIdentity, authorization: { sessionId: string }) {
   return db.transaction(async tx => {
+    await tx.select({ id: profiles.userId }).from(profiles).where(eq(profiles.userId, userId)).for("update");
+    const live = await lockLiveSession(tx, userId, authorization.sessionId);
+    if (!live) return null;
     const [row] = await tx.select().from(pushSubscriptions).where(eq(pushSubscriptions.id, identity.id)).for("update");
     if (!row || !matches(row, identity)) return null;
     if (row.userId !== userId) {
       if (!row.stoppedReason) await tx.update(pushSubscriptions).set(pushStoppedValues("account_changed")).where(eq(pushSubscriptions.id, row.id));
       return null;
     }
-    if (!row.stoppedReason) await tx.update(pushSubscriptions).set({ authorizedUntil: authorization.expiresAt, authorizingSessionId: authorization.sessionId }).where(eq(pushSubscriptions.id, row.id));
+    if (!row.stoppedReason) await tx.update(pushSubscriptions).set({ authorizedUntil: live.expiresAt, authorizingSessionId: live.id }).where(eq(pushSubscriptions.id, row.id));
     return { id: row.id, generation: row.generation, stoppedReason: row.stoppedReason, vapidPublicKey: row.vapidPublicKey };
   });
 }

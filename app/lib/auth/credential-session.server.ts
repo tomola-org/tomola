@@ -1,7 +1,7 @@
 import { redirect } from "react-router";
 import { eq } from "drizzle-orm";
 import type { Db, Tx } from "~/lib/db/client.server";
-import { profiles } from "~/lib/db/schema";
+import { profiles, user } from "~/lib/db/schema";
 import { safeLocalPath } from "~/lib/display-lang.server";
 import { REAUTH_RETURN_PARAM } from "~/lib/notice-params";
 import { bindAuthToDatabase, getAuth, type Auth } from "./auth.server";
@@ -30,11 +30,11 @@ export function isCredentialSessionFresh(createdAt: unknown, now = Date.now()): 
   return Number.isFinite(created) && created >= now - CREDENTIAL_FRESH_MS;
 }
 
-// Credential creation and complete revocation share the profile mutex. Re-read
-// the session inside it: a request authenticated before revocation may not mint
-// a new credential after the revocation commits.
+// Take the member and profile locks in the same order as complete revocation.
+// Read the session inside both locks before issuing a credential.
 export async function withCredentialSession<T>(db: Db, userId: string, request: Request, returnTo: string, run: (tx: Tx, auth: Auth) => Promise<T>, metadataSources?: MetadataSources): Promise<T> {
   return db.transaction(async tx => {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("no key update");
     const [member] = await tx.select({ id: profiles.userId }).from(profiles).where(eq(profiles.userId, userId)).for("update");
     if (!member) throw redirect("/onboarding");
     const auth = bindAuthToDatabase(await getAuth(), tx, metadataSources);

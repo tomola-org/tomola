@@ -1,4 +1,4 @@
-import { and, eq, gt, is } from "drizzle-orm";
+import { and, eq, is } from "drizzle-orm";
 import { PgTransaction } from "drizzle-orm/pg-core";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { passkey, profiles, pushSubscriptions, session } from "../db/schema";
@@ -11,11 +11,12 @@ import { finishGoogleFlow, googleInvitationRef, prepareGoogleFlow, validateGoogl
 import { getDb, type Db, type Tx } from "~/lib/db/client.server";
 import { sessionAdapter, sessionWriteScope } from "./session-adapter.server";
 import { passkeySessionPlugin } from "./passkey-session.server";
-import { emailLoginIsCurrent, internalLogin, invalidatePendingEmailChange, linkedGoogle, loginEmail, markVerifiedLogin, passkeyChallengeRevoked, passkeyChallenges, verifiedEmailLogin, verifiedLogin } from "./login-method.server";
+import { emailLoginIsCurrent, googleLoginReassigned, internalLogin, invalidatePendingEmailChange, linkedGoogle, loginEmail, markVerifiedLogin, oauthCodeBinding, passkeyChallengeRevoked, passkeyChallenges, verifiedEmailLogin, verifiedLogin } from "./login-method.server";
+import { lockLiveSession } from "./live-session.server";
 import { loginReauthentication } from "./login-reauthentication.server";
 import { enqueuePasskeyNotice } from "./passkeys.server";
 import { lockSigningMember, SigningError } from "~/lib/signing.server";
-import { DAY_MS, RETENTION } from "~/lib/retention";
+import { RETENTION } from "~/lib/retention";
 import { safeErrorText } from "~/lib/error-text.server";
 import { getMailer, type Mailer } from "~/lib/mail/mail.server";
 import { siteUrl } from "~/lib/site-url";
@@ -126,6 +127,13 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
     databaseHooks: {
       verification: {
         create: { before: async (value, context) => {
+          const binding = oauthCodeBinding(value.value);
+          if (binding) {
+            const tx = writes.transaction.getStore();
+            if (!tx) throw new Error("OAuth code creation requires a transaction");
+            await lockSigningMember(tx, binding.userId);
+            if (!await lockLiveSession(tx, binding.userId, binding.sessionId)) throw new APIError("UNAUTHORIZED", { error: "login_required" });
+          }
           if (context?.path === "/passkey/generate-authenticate-options" && context.context.session) {
             return { data: { ...value, value: JSON.stringify({ ...JSON.parse(value.value), sessionId: context.context.session.session.id }) } };
           }
@@ -163,15 +171,13 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
             const [profile] = await tx.select({ passkeyOnly: profiles.passkeyOnly }).from(profiles).where(eq(profiles.userId, value.userId));
             if ((proof.method === "email_link" || proof.method === "email_code") && !await emailLoginIsCurrent(tx, value.userId, proof.emailProof)) throw reject();
             if (profile?.passkeyOnly && proof.method !== "passkey") throw reject();
-            if (proof.method === "google" && !(await linkedGoogle(tx, value.userId, proof.googleSubject))) throw reject();
+            if (proof.method === "google" && (!await linkedGoogle(tx, value.userId, proof.googleSubject)
+              || await googleLoginReassigned(tx, value.userId, proof.googleStartedAt))) throw reject();
             const challenge = proof.credentialId && context ? passkeyChallenges.get(context.context) : undefined;
             if (challenge && ((challenge.userId && challenge.userId !== value.userId) || await passkeyChallengeRevoked(tx, value.userId, challenge.createdAt))) throw reject();
             const sourceSessionId = challenge?.sessionId ?? proof.sourceSessionId;
             if (sourceSessionId) {
-              const now = new Date();
-              const [origin] = await tx.select({ id: session.id }).from(session).where(and(eq(session.id, sourceSessionId), eq(session.userId, value.userId),
-                gt(session.expiresAt, now), gt(session.createdAt, new Date(now.getTime() - RETENTION.sessionAbsoluteDays * DAY_MS)))).for("update");
-              if (!origin) throw reject();
+              if (!await lockLiveSession(tx, value.userId, sourceSessionId)) throw reject();
               creation.sourceSessionId = sourceSessionId;
             }
             if (proof.credentialId) {
@@ -228,6 +234,9 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
         return created;
       });
     });
+    const createVerificationValue = adapter.createVerificationValue;
+    adapter.createVerificationValue = (...args) => oauthCodeBinding(args[0].value)
+      ? writes.run(ctx.adapter, () => createVerificationValue(...args)) : createVerificationValue(...args);
     const createAccount = adapter.createAccount;
     const updateAccount = adapter.updateAccount;
     adapter.createAccount = async (...args) => args[0].providerId === "google" && (await getOAuthState())?.link

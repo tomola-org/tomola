@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { LANGS } from "../languages";
 import { YOUTUBE_ID } from "../youtube-url";
-import { SEND_ACCOUNT_DELETED_JOB, SEND_DIGEST_JOB, SEND_EMAIL_CHANGE_NOTICE_JOB, SEND_MEMBER_DIGEST_JOB, SEND_NOTIFICATION_EMAIL_JOB, SEND_PASSKEY_NOTICE_JOB } from "./mail-kinds";
+import { SEND_ACCOUNT_DELETED_JOB, SEND_DIGEST_JOB, SEND_EMAIL_CHANGE_NOTICE_JOB, SEND_EMAIL_REASSIGNMENT_NOTICE_JOB, SEND_MEMBER_DIGEST_JOB, SEND_NOTIFICATION_EMAIL_JOB, SEND_PASSKEY_NOTICE_JOB } from "./mail-kinds";
 
 const id = z.number().int().positive();
 const lang = z.enum(LANGS);
@@ -41,6 +41,10 @@ export const jobDefinitions = {
   },
   [SEND_EMAIL_CHANGE_NOTICE_JOB]: {
     schema: z.object({ to: z.string().optional(), at: z.string().datetime(), locale: z.string().optional(), kind: z.literal("member") }),
+    priority: 0,
+  },
+  [SEND_EMAIL_REASSIGNMENT_NOTICE_JOB]: {
+    schema: z.object({ to: z.string().optional(), at: z.string().datetime(), locale: z.string().optional(), recipient: z.enum(["previous", "new"]) }),
     priority: 0,
   },
   moderation_spam: { schema: z.strictObject(source.shape), priority: DEFAULT_JOB_PRIORITY },

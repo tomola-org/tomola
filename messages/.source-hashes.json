@@ -2497,7 +2497,9 @@
   "email_change_code_body": "5dadf68b7ed298f7",
   "email_change_notice_subject": "4186e46bc6bc0b45",
   "email_change_notice_body": "6548695c815ea820",
-  "reauth_for_change_email": "f0ff15c64a6bc6a7"
+  "reauth_for_change_email": "f0ff15c64a6bc6a7",
+  "email_change_reassign_previous": "473443ee8a6d2705",
+  "email_change_reassign_new": "3b311009e500208b"
  },
  "fr": {
   "install_guide_intro": "56c1efd040194a82",

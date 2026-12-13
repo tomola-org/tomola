@@ -148,7 +148,7 @@ export function sessionAdapter(db: Db, signupGrants = new Map<string, SignupInvi
         ...wrapped,
         create: query => {
           const tx = scope.transaction.getStore();
-          return tx && tx !== connection && (query.model === "session" || query.model === "account") ? makeAdapter(tx).create(query) : wrapped.create(query);
+          return tx && tx !== connection && (query.model === "session" || query.model === "account" || query.model === "verification") ? makeAdapter(tx).create(query) : wrapped.create(query);
         },
         update: async <R>(query: Parameters<Adapter["update"]>[0]) => {
           if (query.model === "oauthClient") {
