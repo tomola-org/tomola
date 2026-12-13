@@ -5,7 +5,7 @@ import { isKnownAddress,settleMagicLinkMail } from "~/lib/auth/magic-link.server
 import { createProfile } from "~/lib/profiles.server";
 import { createInvitation } from "~/lib/invitations.server";
 import { DELETED_MEMBER_ID } from "~/lib/deleted-member";
-import { user,profiles,session } from "~/lib/db/schema";
+import { user,profiles,session,verification } from "~/lib/db/schema";
 import { createMailer } from "~/lib/mail/mail.server";
 import { createMemoryMailbox } from "~/lib/mail/transports.server";
 import { createTestDb,addMember } from "./helpers/db";
@@ -58,6 +58,21 @@ it("rejects old cookies after their user's address becomes reserved",async()=>{
   await h.db.update(user).set({email:EMAIL}).where(eq(user.id,id));
   expect(await auth.api.getSession({headers:request().headers})).toBeNull();
  } finally {h.restore();}
+});
+
+it("returns unauthorized when an AI authorization code reaches issuance after account deletion", async () => {
+  const db = await createTestDb();
+  const id = "departed-code-owner";
+  await addMember(db, id, "departed_code_owner");
+  await db.update(user).set({ email: EMAIL }).where(eq(user.id, id));
+  const auth = createAuth(db, { baseURL: BASE, secret: SECRET, sendMagicLink: async () => {} });
+  const adapter = (await auth.$context).internalAdapter;
+  await expect(adapter.createVerificationValue({
+    identifier: "retired-oauth-code",
+    value: JSON.stringify({ type: "authorization_code", userId: id, sessionId: "revoked-session" }),
+    expiresAt: new Date(Date.now() + 60_000),
+  })).rejects.toMatchObject({ statusCode: 401, body: { error: "login_required" } });
+  expect(await db.$count(verification, eq(verification.identifier, "retired-oauth-code"))).toBe(0);
 });
 
 it("rejects stored reserved-address magic tokens and code verification, including legacy invitations",async()=>{

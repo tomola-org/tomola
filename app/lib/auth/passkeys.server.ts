@@ -70,7 +70,7 @@ async function registrationApproval(tx: Db, userId: string, challenge: string, n
   return JSON.parse(issued.payload) as RegistrationApproval;
 }
 
-async function registerPasskey(tx: Db, profile: typeof profiles.$inferSelect, challenge: string, response: RegistrationResponseJSON, name: string, now: Date) {
+async function registerPasskey(tx: Tx, profile: typeof profiles.$inferSelect, challenge: string, response: RegistrationResponseJSON, name: string, now: Date) {
   const userId = profile.userId;
   let verification;
   try { verification = await verifyRegistrationResponse({ response, expectedChallenge: challenge, expectedOrigin: signingSite().origin, expectedRPID: signingSite().rpId, requireUserVerification: true, requireUserPresence: true }); }
@@ -83,7 +83,6 @@ async function registerPasskey(tx: Db, profile: typeof profiles.$inferSelect, ch
   await tx.insert(passkey).values({ id, userId, name: name || null, credentialID: info.credential.id, publicKey: Buffer.from(info.credential.publicKey).toString("base64"), counter: info.credential.counter, deviceType: info.credentialDeviceType, backedUp: info.credentialBackedUp, transports: response.response.transports?.join(",") ?? "", createdAt: now, aaguid: info.aaguid });
   await tx.update(profiles).set({ passkeyEnrolledAt: profile.passkeyEnrolledAt ?? now, passkeyRecoveryUntil: null }).where(eq(profiles.userId, userId));
   await tx.update(signingChallenges).set({ usedAt: now }).where(eq(signingChallenges.challenge, challenge));
-  await invalidatePendingEmailChange(tx, userId);
   await enqueuePasskeyNotice(tx, userId, "added", name, now);
   return { ok: true as const, id, credentialId: info.credential.id };
 }
@@ -143,7 +142,6 @@ export async function removeOwnPasskey(tx: Tx, userId: string, id: string, sessi
   await requireLoginReauthentication(tx, userId, sessionId, keys.length === 1 ? "remaining" : undefined);
   const key = keys.find(k => k.id === id)!;
   await tx.delete(passkey).where(and(eq(passkey.id, id), eq(passkey.userId, userId)));
-  await invalidatePendingEmailChange(tx, userId);
   await enqueuePasskeyNotice(tx, userId, "removed", key.name ?? "", new Date());
   return { ok: true as const };
 }
@@ -158,7 +156,6 @@ export async function setPasskeyOnly<T>(db: Db, userId: string, sessionId: strin
     const keys = await tx.select({ backedUp: passkey.backedUp }).from(passkey).where(eq(passkey.userId, userId));
     if (enabled && !hasBackupPasskeys(keys)) throw new SigningError("passkey_backup_required", 409);
     await tx.update(profiles).set({ passkeyOnly: enabled }).where(eq(profiles.userId, userId));
-    await invalidatePendingEmailChange(tx, userId);
     await enqueuePasskeyNotice(tx, userId, enabled ? "passkey_only_enabled" : "passkey_only_disabled", "", checkedAt);
     if (!enabled) return null;
     await tx.delete(session).where(eq(session.userId, userId));
@@ -168,7 +165,8 @@ export async function setPasskeyOnly<T>(db: Db, userId: string, sessionId: strin
 }
 
 type PasskeyNoticeAction = "added" | "removed" | "recovery" | "google_connected" | "google_disconnected" | "passkey_only_enabled" | "passkey_only_disabled";
-export async function enqueuePasskeyNotice(tx: Db, userId: string, action: PasskeyNoticeAction, name: string, at: Date, recoveryId?: number) {
+export async function enqueuePasskeyNotice(tx: Tx, userId: string, action: PasskeyNoticeAction, name: string, at: Date, recoveryId?: number) {
+  await invalidatePendingEmailChange(tx, userId);
   await enqueue(tx, SEND_PASSKEY_NOTICE_JOB, { userId, action, name, at: at.toISOString(), recoveryId }, { dedupeKey: `passkey-notice:${randomUUID()}`, runAt: at });
 }
 
@@ -193,7 +191,6 @@ export function manageMemberLoginMethods(db: Db, operator: OperatorIdentity, use
     if (operation.kind === "unlink-google") {
       const removed = await tx.delete(account).where(and(eq(account.userId, userId), eq(account.providerId, "google"))).returning({ id: account.id });
       if (!removed.length) throw new SigningError("google_not_connected", 404);
-      await invalidatePendingEmailChange(tx, userId);
       await enqueuePasskeyNotice(tx, userId, "google_disconnected", "", at);
       return { removedIds: removed.map(row => row.id), at };
     }
@@ -205,7 +202,6 @@ export function manageMemberLoginMethods(db: Db, operator: OperatorIdentity, use
     if (protectedLogin(profile) && selected.length === keys.length) throw new SigningError("last_passkey", 409);
     const removedIds = selected.map(key => key.id);
     await tx.delete(passkey).where(and(eq(passkey.userId, userId), inArray(passkey.id, removedIds)));
-    await invalidatePendingEmailChange(tx, userId);
     for (const key of selected) await enqueuePasskeyNotice(tx, userId, "removed", key.name ?? "", at);
     return { removedIds, at };
   });

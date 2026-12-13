@@ -1,6 +1,8 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import type { Tx } from "~/lib/db/client.server";
 import { eq } from "drizzle-orm";
+import { sendEmailChange } from "~/lib/auth/change-email.server";
+import { emailChangeIdentifier } from "~/lib/auth/login-method.server";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { signingCredential } from "./helpers/signing";
 import { finishPasskeyRecovery, passkeyRegistrationOptions, recoveryRegistrationOptions, recoverPasskeys, removeOwnPasskey, setPasskeyOnly, verifyPasskeyRegistration } from "~/lib/auth/passkeys.server";
@@ -32,6 +34,12 @@ const remove = (userId: string, id: string, sessionId: string) => h.db.transacti
   return removeOwnPasskey(tx, userId, id, sessionId);
 });
 const notices = async (userId: string) => (await h.db.select().from(jobs).where(eq(jobs.kind, SEND_PASSKEY_NOTICE_JOB))).map(row => row.payload as { userId: string; action: string }).filter(payload => payload.userId === userId).map(payload => payload.action);
+const pendingEmailChanges = (userId: string) => h.db.$count(verification, eq(verification.id, emailChangeIdentifier(userId)));
+async function sendChange(userId: string, sessionId: string, email: string) {
+  const mailbox = createMemoryMailbox();
+  expect(await sendEmailChange(h.db, { userId, sessionId, email }, () => createMailer(mailbox.transport, "sender@example.com"))).toEqual({ kind: "ok" });
+  expect(await pendingEmailChanges(userId)).toBe(1);
+}
 
 describe("passkey lifecycle barriers", () => {
   it("closes Better Auth registration and internal session issuance over HTTP", () => {
@@ -63,7 +71,9 @@ describe("passkey lifecycle barriers", () => {
     if (approved.needsProof) throw new Error("Expected registration");
     await expect(submit()).rejects.toMatchObject({ status: 403 });
     const additional = await signingCredential(h.db, userId, { enroll: false });
+    await sendChange(userId, sessionId, "pending-add@example.com");
     expect(await verifyPasskeyRegistration(h.db, userId, sessionId, approved.challenge, additional.register(approved.options.challenge))).toMatchObject({ ok: true });
+    expect(await pendingEmailChanges(userId)).toBe(0);
     expect(await notices(userId)).toEqual(["added"]);
   });
 
@@ -94,7 +104,9 @@ describe("passkey lifecycle barriers", () => {
     expect(await submit(spare.id)).toMatchObject(reauth);
     expect(await h.db.select().from(passkey).where(eq(passkey.userId, userId))).toHaveLength(2);
     await usePasskeyProof(sessionId);
+    await sendChange(userId, sessionId, "pending-remove@example.com");
     expect(await submit(spare.id)).toMatchObject({ status: 302, location: "/settings?saved=passkey-removed#settings-passkeys" });
+    expect(await pendingEmailChanges(userId)).toBe(0);
     expect(await submit(last.id)).toMatchObject({ status: 409, value: { data: { error: "last_passkey" } } });
     expect(await h.db.select().from(passkey).where(eq(passkey.userId, userId))).toMatchObject([{ id: last.id }]);
     expect(await h.db.select().from(signingChallenges).where(eq(signingChallenges.userId, userId))).toEqual([]);
@@ -140,7 +152,9 @@ describe("passkey lifecycle barriers", () => {
     await usePasskeyProof(sessionId);
     await expect(setPasskeyOnly(h.db, userId, sessionId, true, rotate)).rejects.toMatchObject({ code: "passkey_backup_required" });
     await h.db.update(passkey).set({ backedUp: true }).where(eq(passkey.id, key.id));
+    await sendChange(userId, sessionId, "pending-enable@example.com");
     const headers = await setPasskeyOnly(h.db, userId, sessionId, true, rotate);
+    expect(await pendingEmailChanges(userId)).toBe(0);
     expect(headers?.getSetCookie().some(cookie => cookie.includes("session_token="))).toBe(true);
     const rows = await h.db.select().from(session).where(eq(session.userId, userId));
     expect(rows).toMatchObject([{ loginMethod: "passkey", reauthenticationMethod: "passkey" }]);
@@ -148,7 +162,9 @@ describe("passkey lifecycle barriers", () => {
     expect((await h.db.select().from(verification)).filter(row => row.identifier.endsWith(`:${hashMagicLinkToken(pending)}`))).toEqual([]);
     await expect(adapter.createSession(userId)).rejects.toMatchObject({ statusCode: 401 });
     await expect(setPasskeyOnly(h.db, userId, sessionId, false, rotate)).rejects.toMatchObject({ code: "SESSION_NOT_FRESH" });
+    await sendChange(userId, rows[0].id, "pending-disable@example.com");
     await setPasskeyOnly(h.db, userId, rows[0].id, false, rotate);
+    expect(await pendingEmailChanges(userId)).toBe(0);
     expect((await notices(userId)).sort()).toEqual(["passkey_only_disabled", "passkey_only_enabled"]);
   });
 

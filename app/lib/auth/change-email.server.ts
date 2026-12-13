@@ -1,4 +1,4 @@
-import { createHmac, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, hkdfSync, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { and, eq, ne } from "drizzle-orm";
 import type { Db, Tx } from "~/lib/db/client.server";
 import { emailChanges, profiles, session, user, verification } from "~/lib/db/schema";
@@ -6,7 +6,7 @@ import { isDeletedIdentity } from "~/lib/deleted-member";
 import { parseEmail } from "~/lib/email";
 import { enqueue } from "~/lib/jobs/queue.server";
 import { SEND_EMAIL_CHANGE_NOTICE_JOB } from "~/lib/jobs/mail-kinds";
-import { getMailer, type Mailer } from "~/lib/mail/mail.server";
+import { getMailer, mailDecoyTo, type Mailer } from "~/lib/mail/mail.server";
 import { memberMailLocale } from "~/lib/mail/magic-link.server";
 import { isOperatorEmail } from "~/lib/operators.server";
 import { hitRateLimit, peekRateLimit } from "~/lib/rate-limit.server";
@@ -27,6 +27,7 @@ const daySeconds = DAY_MS / 1000;
 const failures = (userId: string) => ({ key: `email-change:failure:${userId}`, limit: 20, windowSeconds: daySeconds });
 
 export const previousEmailHash = (email: string) => createHmac("sha256", authSecret()).update(`previous-email:${email.trim().toLowerCase()}`).digest("hex");
+const recipientRateHash = (address: string) => createHmac("sha256", authSecret()).update(`email-change-recipient:${address}`).digest("hex");
 
 function codeFor(nonce: string) {
   const key = Buffer.from(hkdfSync("sha256", authSecret(), "", "tomola email change code v1", 32));
@@ -81,7 +82,7 @@ export async function sendEmailChange(db: Db, input: MemberSession & { email: st
       ? previous.challenge.email : input.email;
     const address = parseEmail(rawAddress);
     if (!address) return { kind: isDeletedIdentity(undefined, rawAddress) ? "unavailable" : "invalid" } as const;
-    if (!(await hitRateLimit(tx, { key: `email-change:recipient:${previousEmailHash(address)}`, limit: 3, windowSeconds: 3600, now })).allowed) return { kind: "limited" } as const;
+    if (!(await hitRateLimit(tx, { key: `email-change:recipient:${recipientRateHash(address)}`, limit: 3, windowSeconds: 3600, now })).allowed) return { kind: "limited" } as const;
     if (address === member.email) return { kind: "same" } as const;
     if (isOperatorEmail(address)) return { kind: "unavailable" } as const;
     if (await addressTaken(tx, address)) return { kind: "taken" } as const;
@@ -94,11 +95,12 @@ export async function sendEmailChange(db: Db, input: MemberSession & { email: st
     return { kind: "send", pending, held, locale: memberMailLocale(member.profile.uiLocale, member.profile.homeArea) } as const;
   });
   if (result.kind !== "send") return result;
-  if (result.held) return { kind: "ok" };
   try {
-    const { pending, locale } = result;
-    const code = codeFor(pending.nonce);
-    await mailer().send({ to: pending.email, locale, sensitive: true, subject: m.email_change_code_subject({}, { locale }),
+    const { pending, held, locale } = result;
+    const to = held ? mailDecoyTo() : pending.email;
+    if (!to) throw new Error("MAIL_DECOY_TO is not set");
+    const code = held ? randomInt(1_000_000).toString().padStart(6, "0") : codeFor(pending.nonce);
+    await mailer().send({ to, locale, sensitive: true, subject: m.email_change_code_subject({}, { locale }),
       text: m.email_change_code_body({ code: `${code.slice(0, 3)} ${code.slice(3)}`, minutes: LOGIN_METHOD_FRESH_MS / 60_000 }, { locale }) });
     return { kind: "ok" };
   } catch {

@@ -2,7 +2,8 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { runPasskeyOperatorCli } from "../scripts/recover-passkeys";
 import type { Db } from "~/lib/db/client.server";
-import { account, jobs, passkey, passkeyRecoveryPermits, profiles } from "~/lib/db/schema";
+import { account, jobs, passkey, passkeyRecoveryPermits, profiles, verification } from "~/lib/db/schema";
+import { emailChangeIdentifier } from "~/lib/auth/login-method.server";
 import { SEND_PASSKEY_NOTICE_JOB } from "~/lib/jobs/mail-kinds";
 import { addMember, createTestDb } from "./helpers/db";
 import { signingCredential } from "./helpers/signing";
@@ -12,6 +13,9 @@ const member = "managed-member@example.com";
 const protectedMember = "protected-member@example.com";
 const note = "Member requested a credential change";
 let db: Db;
+const pendingId = emailChangeIdentifier("managed-member");
+const pendingChange = () => db.insert(verification).values({ id: pendingId, identifier: pendingId, value: "{}", expiresAt: new Date(Date.now() + 60_000) });
+const pendingChanges = () => db.$count(verification, eq(verification.id, pendingId));
 beforeAll(async () => {
   db = await createTestDb();
   for (const id of ["passkey-operator", "managed-member", "protected-member"]) await addMember(db, id, id.replaceAll("-", "_"));
@@ -42,15 +46,20 @@ it("lists only the target member's passkey IDs, names and dates for a registered
 
 it("removes the selected passkey after confirmation and can clear all ordinary passkeys", async () => {
   const key = await signingCredential(db, "managed-member");
+  await pendingChange();
   expect(await run("remove-passkey", operator, member, key.id, note)).toMatchObject({ status: 1, opened: false });
   expect(await run("remove-passkey", operator, member, "missing", note, "--confirm")).toMatchObject({ status: 1, errors: ["passkey_not_found"] });
+  expect(await pendingChanges()).toBe(1);
   const removed = await run("remove-passkey", operator, member, key.id, note, "--confirm");
   expect(removed.status).toBe(0);
+  expect(await pendingChanges()).toBe(0);
   expect(JSON.parse(removed.output[0])).toMatchObject({ action: "remove-passkey", operatorId: "passkey-operator", memberId: "managed-member", removedIds: [key.id], reason: note });
   expect(await db.$count(passkey, eq(passkey.id, key.id))).toBe(0);
   const spare = await signingCredential(db, "managed-member");
+  await pendingChange();
   const all = await run("remove-all-passkeys", operator, member, note, "--confirm");
   expect(all.status).toBe(0);
+  expect(await pendingChanges()).toBe(0);
   expect(JSON.parse(all.output[0]).removedIds).toContain(spare.id);
   expect(await db.$count(passkey, eq(passkey.userId, "managed-member"))).toBe(0);
   expect(await run("remove-all-passkeys", operator, member, note, "--confirm")).toMatchObject({ status: 1, errors: ["passkey_not_found"] });
@@ -75,9 +84,11 @@ it("unlinks only the target member's Google connections and queues a notice", as
     { id: "other-google", userId: "protected-member", providerId: "google", accountId: "google-other" },
     { id: "other-provider", userId: "managed-member", providerId: "fixture", accountId: "provider-target" },
   ]);
+  await pendingChange();
   expect(await run("unlink-google", operator, member, note)).toMatchObject({ status: 1, opened: false });
   const result = await run("unlink-google", operator, member, note, "--confirm");
   expect(result.status).toBe(0);
+  expect(await pendingChanges()).toBe(0);
   expect(JSON.parse(result.output[0])).toMatchObject({ action: "unlink-google", removedIds: ["target-google"] });
   expect(await run("unlink-google", operator, member, note, "--confirm")).toMatchObject({ status: 1, errors: ["google_not_connected"] });
   expect((await db.select({ id: account.id }).from(account)).map(row => row.id).sort()).toEqual(["other-google", "other-provider"]);

@@ -48,7 +48,7 @@ import { changeHandle, changeHomeArea, nextHandleChangeAt, nextHomeAreaChangeAt,
 import { HOME_AREA_CHANGE_DAYS } from "~/lib/profile-settings";
 import { enqueuePasskeyNotice, removeOwnPasskey, setPasskeyOnly } from "~/lib/auth/passkeys.server";
 import { lockSigningMember, SigningError, SigningFailureResponse, withMemberWrite } from "~/lib/signing.server";
-import { hasBackupPasskeys, invalidatePendingEmailChange, protectedLogin } from "~/lib/auth/login-method.server";
+import { hasBackupPasskeys, protectedLogin } from "~/lib/auth/login-method.server";
 import { loginReauthentication, requireLoginReauthentication } from "~/lib/auth/login-reauthentication.server";
 import { revokeAllCredentials } from "~/lib/auth/revoke-credentials.server";
 import { LoginMethodSettings } from "~/components/login-method-settings";
@@ -191,7 +191,6 @@ async function settingsAction({ request }: { request: Request }) {
         const [linked] = await tx.select({ id: account.id }).from(account).where(and(eq(account.id, formString(form, "accountId")), eq(account.userId, user.id), eq(account.providerId, "google")));
         if (!linked) throw new Response("Not found", { status: 404 });
         await bindAuthToDatabase(auth, tx).api.unlinkAccount({ request, headers: request.headers, asResponse: false, body: { accountId: linked.id } });
-        await invalidatePendingEmailChange(tx, user.id);
         await enqueuePasskeyNotice(tx, user.id, "google_disconnected", "", new Date());
       });
     } catch (error) {
@@ -547,7 +546,10 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
       <section id="settings-login" aria-labelledby="settings-login-heading" className="scroll-mt-4 space-y-8">
         <h2 id="settings-login-heading" className="text-xl font-semibold">{m.settings_login_heading()}</h2>
         <div className="space-y-2">
-          <p className="break-all">{m.email_change_current()} <strong>{loaderData.currentEmail}</strong></p>
+          <dl>
+            <dt>{m.email_change_current()}</dt>
+            <dd className="break-all font-semibold">{loaderData.currentEmail}</dd>
+          </dl>
           <Link to="/settings/email" className="link-ui">{m.email_change_submit()}</Link>
           {saved === "email-address" && <Alert role="status"><AlertDescription>{m.email_change_done()}</AlertDescription></Alert>}
         </div>

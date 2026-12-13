@@ -97,8 +97,9 @@ export async function invalidatePendingEmailChange(db: Db, userId: string) {
 }
 
 export async function invalidateMemberLoginChallenges(db: Db, userId: string) {
+  await invalidatePendingEmailChange(db, userId);
   const id = JSON.stringify(userId);
-  await db.delete(verification).where(sql`${verification.id} = ${emailChangeIdentifier(userId)} or (
+  await db.delete(verification).where(sql`(
     strpos(${verification.value}, ${'"type":"authentication"'}) > 0
     and strpos(${verification.value}, ${`"userData":{"id":${id}}`}) > 0
   ) or (

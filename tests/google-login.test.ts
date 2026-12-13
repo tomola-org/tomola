@@ -24,6 +24,7 @@ import { confirmEmailChange, sendEmailChange } from "~/lib/auth/change-email.ser
 import { createMailer } from "~/lib/mail/mail.server";
 import { createMemoryMailbox } from "~/lib/mail/transports.server";
 import { loginReauthentication } from "~/lib/auth/login-reauthentication.server";
+import { emailChangeIdentifier } from "~/lib/auth/login-method.server";
 
 vi.hoisted(() => vi.resetModules());
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
@@ -591,10 +592,22 @@ describe("Google application routes and notices", () => {
       expect(new URL(redirect.headers.get("location")!).hostname).toBe("accounts.google.com");
       expect(redirect.headers.get("referrer-policy")).toBe("no-referrer");
       await expect(settingsAction({ request: form("google-unlink", fresh, "someone-elses-account") })).rejects.toMatchObject({ status: 404 });
+      const current = await h.auth.api.getSession({ headers: new Headers({ cookie: fresh }) });
+      const pendingChanges = () => h.db.$count(verification, eq(verification.id, emailChangeIdentifier(member.id)));
+      const sendChange = async (email: string) => {
+        const mailbox = createMemoryMailbox();
+        expect(await sendEmailChange(h.db, { userId: member.id, sessionId: current?.session.id, email },
+          () => createMailer(mailbox.transport, "sender@example.com"))).toEqual({ kind: "ok" });
+        expect(await pendingChanges()).toBe(1);
+      };
+      await sendChange("pending-link@example.com");
       const flow = await h.start(fresh, {}, true);
       expect((await h.callback(flow)).headers.get("location")).toBe("/settings#settings-google");
+      expect(await pendingChanges()).toBe(0);
       const [linked] = await h.db.select().from(account);
+      await sendChange("pending-unlink@example.com");
       await expect(settingsAction({ request: form("google-unlink", fresh, linked.id) })).rejects.toMatchObject({ status: 302 });
+      expect(await pendingChanges()).toBe(0);
       expect((await h.db.select().from(jobs).where(eq(jobs.kind, "send_passkey_notice"))).map(row => (row.payload as { action: string }).action).sort()).toEqual(["google_connected", "google_disconnected"]);
     });
   });

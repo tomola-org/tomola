@@ -1,21 +1,23 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createAuth } from "~/lib/auth/auth.server";
+import { withCredentialSession } from "~/lib/auth/credential-session.server";
 import { deleteAccount } from "~/lib/account-delete.server";
 import { createInvitation } from "~/lib/invitations.server";
 import { confirmEmailChange, sendEmailChange } from "~/lib/auth/change-email.server";
 import { lockEmailAddresses } from "~/lib/auth/email-address.server";
-import { emailChanges, invitations, jobs, profiles, session, user } from "~/lib/db/schema";
+import { apiTokens, emailChanges, invitations, jobs, profiles, session, user } from "~/lib/db/schema";
 import { SEND_EMAIL_CHANGE_NOTICE_JOB } from "~/lib/jobs/mail-kinds";
 import { createMailer } from "~/lib/mail/mail.server";
 import { createMemoryMailbox } from "~/lib/mail/transports.server";
 import type { Db } from "~/lib/db/client.server";
 import { reassignEmail } from "~/lib/auth/reassign-email.server";
 import { registerPush } from "~/lib/push/subscriptions.server";
+import { createApiToken } from "~/lib/tokens.server";
 import { configurePush, identity, pushAuthorization, subscription } from "./helpers/push";
 import { addMember } from "./helpers/db";
 import { deferred } from "./helpers/deferred";
-import { holdTx, waitForLockWait } from "./helpers/pg-concurrency";
+import { expectSettlesWithin, holdTx, waitForLockWait } from "./helpers/pg-concurrency";
 import { createScratchDb, REAL_PG_URL, type ScratchDb } from "./helpers/pg-real";
 
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
@@ -32,11 +34,20 @@ async function requestChange(db: Db, userId: string, email: string) {
   return (from: Db, value = code) => confirmEmailChange(from, { userId, sessionId, code: value, push: null });
 }
 
+async function issueLoginLink(db: Db, email: string) {
+  let token = "";
+  const auth = createAuth(db, { baseURL: "http://localhost:5173", secret: "synthetic-email-race-secret-000000000",
+    sendMagicLink: async mail => { token = mail.token; } });
+  await auth.api.signInMagicLink({ body: { email }, headers: new Headers() });
+  const verify = () => auth.api.magicLinkVerify({ query: { token }, headers: new Headers(), asResponse: true });
+  return { auth, verify };
+}
+
 describe.skipIf(!REAL_PG_URL)("email address changes on separate PostgreSQL connections", { tags: ["postgres"] }, () => {
   let scratch: ScratchDb;
   beforeAll(async () => { scratch = await createScratchDb(); });
   afterAll(async () => { await scratch?.drop(); });
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(async () => { vi.unstubAllEnvs(); await scratch.closeOpened(); });
 
   it("commits only one owner, change record, and notice for a shared destination", async () => {
     const first = await scratch.open("first-email-change"), second = await scratch.open("second-email-change");
@@ -106,6 +117,42 @@ describe.skipIf(!REAL_PG_URL)("email address changes on separate PostgreSQL conn
     }
   });
 
+  it.each(["previous", "destination"])("rejects an already consumed login link for the %s address after a change", async address => {
+    const writer = await scratch.open("email-proof-change"), reader = await scratch.open("email-proof-login");
+    const userId = `quiet-proof-${address}`;
+    const destination = `new-proof-${address}@example.com`;
+    const change = await requestChange(writer, userId, destination);
+    const { auth, verify } = await issueLoginLink(reader, address === "previous" ? `${userId}@example.com` : destination);
+    const adapter = (await auth.$context).internalAdapter;
+    const findUserByEmail = adapter.findUserByEmail.bind(adapter);
+    const reached = deferred(), resume = deferred();
+    // Both links have been consumed here. Keep the old lookup result, or let
+    // the destination lookup see its first owner after the address changes.
+    const pause = vi.spyOn(adapter, "findUserByEmail").mockImplementation(async (...args) => {
+      const found = address === "previous" ? findUserByEmail(...args) : null;
+      if (found) await found;
+      reached.resolve();
+      await resume.promise;
+      return found ?? findUserByEmail(...args);
+    });
+    const attempt = verify();
+    try {
+      await expectSettlesWithin(Promise.race([reached.promise, attempt.then(() => { throw new Error("Login finished before the address lookup"); })]), 5_000, "address lookup");
+      expect(await change(writer)).toEqual({ kind: "ok" });
+      resume.resolve();
+      expect((await attempt).status).toBe(401);
+      expect(await reader.select({ id: session.id }).from(session).where(eq(session.userId, userId))).toEqual([{ id: `${userId}-session` }]);
+      // Fresh proof at the destination can still log in as the same member.
+      const fresh = await issueLoginLink(reader, destination);
+      expect((await fresh.verify()).status).toBe(200);
+      expect(await reader.$count(session, eq(session.userId, userId))).toBe(2);
+    } finally {
+      resume.resolve();
+      pause.mockRestore();
+      await attempt;
+    }
+  });
+
   it("rechecks a suspended departure hold after waiting for deletion to commit", async () => {
     const writer = await scratch.open("suspended-departure"), reader = await scratch.open("waiting-email-change");
     const admin = await scratch.admin();
@@ -149,6 +196,45 @@ describe.skipIf(!REAL_PG_URL)("email address changes on separate PostgreSQL conn
     } finally {
       await changed.rollback();
       await registered;
+    }
+  });
+
+  it("refuses API token issuance from a session revoked by a concurrent reassignment", async () => {
+    const writer = await scratch.open("token-reassignment"), reader = await scratch.open("stale-token-issuance");
+    const admin = await scratch.admin();
+    const operatorEmail = "token-operator@example.com";
+    const userId = "reassigned-token-member";
+    vi.stubEnv("OPERATOR_EMAILS", operatorEmail);
+    await addMember(writer, "token-operator", "quiet_token_operator");
+    await addMember(writer, userId, "quiet_token_member");
+    const { auth, verify } = await issueLoginLink(writer, `${userId}@example.com`);
+    const signedIn = await verify();
+    expect(signedIn.status).toBe(200);
+    const cookie = signedIn.headers.getSetCookie().map(value => value.split(";")[0]).join("; ");
+    const request = new Request("http://localhost:5173/settings/tokens", { method: "POST", headers: { cookie } });
+    const globals = globalThis as { __tomolaAuth?: Promise<typeof auth> };
+    const previous = globals.__tomolaAuth;
+    globals.__tomolaAuth = Promise.resolve(auth);
+    const mint = () => withCredentialSession(reader, userId, request, "/settings/tokens", tx => createApiToken(tx, userId, { name: "Test reader", kind: "read" }));
+    try {
+      await mint();
+      const changed = holdTx(writer, tx => reassignEmail(tx, { operatorEmail, handle: "quiet_token_member", email: "new-token-owner@example.com",
+        reason: "Account recovery", identityVerification: "Verified in person", apply: true }));
+      expect(await changed.ready).toMatchObject({ applied: true });
+      const attempted = mint().catch(error => error);
+      try {
+        await waitForLockWait(admin, "stale-token-issuance");
+        await changed.commit();
+        const result = await attempted;
+        expect(await reader.select({ revokedAt: apiTokens.revokedAt }).from(apiTokens).where(eq(apiTokens.userId, userId)))
+          .toEqual([{ revokedAt: expect.any(Date) }]);
+        expect(result).toMatchObject({ status: 302 });
+      } finally {
+        await changed.rollback();
+        await attempted;
+      }
+    } finally {
+      globals.__tomolaAuth = previous;
     }
   });
 

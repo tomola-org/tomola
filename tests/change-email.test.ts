@@ -1,10 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { confirmEmailChange, pendingEmailAddress, previousEmailHash, sendEmailChange } from "~/lib/auth/change-email.server";
-import { emailChangeIdentifier, invalidatePendingEmailChange } from "~/lib/auth/login-method.server";
+import { emailChangeIdentifier, emailLoginIsCurrent, invalidatePendingEmailChange } from "~/lib/auth/login-method.server";
 import { createAuth } from "~/lib/auth/auth.server";
 import { deleteAccount } from "~/lib/account-delete.server";
-import { account, emailChanges, jobs, profiles, session, suspendedEmailHashes, user, verification } from "~/lib/db/schema";
+import { account, emailChanges, jobs, profiles, rateLimits, session, suspendedEmailHashes, user, verification } from "~/lib/db/schema";
 import { SEND_EMAIL_CHANGE_NOTICE_JOB } from "~/lib/jobs/mail-kinds";
 import { createEmailChangeHandlers } from "~/lib/jobs/email-change-jobs.server";
 import { createMailer } from "~/lib/mail/mail.server";
@@ -12,6 +12,7 @@ import { createMemoryMailbox } from "~/lib/mail/transports.server";
 import { runRetentionCleanup } from "~/lib/retention.server";
 import { suspendedEmailHash } from "~/lib/suspended-email.server";
 import { addMember, createTestDb } from "./helpers/db";
+import { deferred } from "./helpers/deferred";
 
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
 afterEach(() => vi.unstubAllEnvs());
@@ -86,6 +87,65 @@ describe("member email changes", () => {
     expect(await confirm()).toEqual({ kind: "ok" });
   });
 
+  it.each([false, true])("awaits decoy delivery, matching ordinary delivery (failure: %s)", async fails => {
+    const { db, mailbox, mailer, send, confirm } = await arrange();
+    const held = "held@example.com";
+    const decoy = "decoy@example.com";
+    vi.stubEnv("MAIL_DECOY_TO", decoy);
+    await db.insert(suspendedEmailHashes).values({ hash: suspendedEmailHash(held), expiresAt: new Date(Date.now() + 60_000) });
+    expect(await send()).toEqual({ kind: "ok" });
+    const entered = deferred(), delivery = deferred();
+    let settled = false;
+    const result = sendEmailChange(db, { ...identity, email: held }, () => ({ ...mailer(), send: async message => {
+      entered.resolve();
+      await delivery.promise;
+      await mailer().send(message);
+    } })).finally(() => { settled = true; });
+    try {
+      await Promise.race([entered.promise, result]);
+      expect(settled).toBe(false);
+      expect(await pendingEmailAddress(db, identity, previous)).toBe(held);
+    } finally {
+      if (fails && !settled) delivery.reject(new Error("Local delivery failed"));
+      else delivery.resolve();
+      await result;
+    }
+    expect(await result).toEqual({ kind: fails ? "send_failed" : "ok" });
+    if (fails) {
+      expect(await pendingEmailAddress(db, identity, previous)).toBeNull();
+      expect(mailbox.sent).toHaveLength(1);
+    } else {
+      const [ordinary, diverted] = mailbox.sent;
+      expect(diverted?.to).toBe(decoy);
+      expect(diverted.subject).toBe(ordinary.subject);
+      expect(diverted.text.replace(/\b\d{3} \d{3}\b/, "<code>")).toBe(ordinary.text.replace(/\b\d{3} \d{3}\b/, "<code>"));
+      expect(await confirm()).toEqual({ kind: "wrong" });
+    }
+  });
+
+  it("fails closed for held addresses when the SMTP decoy is missing", async () => {
+    const { db, mailbox, send } = await arrange();
+    vi.stubEnv("MAIL_DECOY_TO", "");
+    vi.stubEnv("SMTP_URL", "smtp://example.com:2525");
+    await db.insert(suspendedEmailHashes).values({ hash: suspendedEmailHash(next), expiresAt: new Date(Date.now() + 60_000) });
+    expect(await send()).toEqual({ kind: "send_failed" });
+    expect(mailbox.sent).toHaveLength(0);
+    expect(await pendingEmailAddress(db, identity, previous)).toBeNull();
+  });
+
+  it("shares the recipient limit across sessions without storing the address history hash", async () => {
+    const { db, addSession, send } = await arrange();
+    const other = { userId, sessionId: "recipient-limit-session" };
+    await addSession(other.sessionId);
+    expect(await send()).toEqual({ kind: "ok" });
+    expect(await send(next.toUpperCase(), other)).toEqual({ kind: "ok" });
+    expect(await send()).toEqual({ kind: "ok" });
+    expect(await send(next, other)).toEqual({ kind: "limited" });
+    const [counter] = await db.select().from(rateLimits).where(like(rateLimits.key, "email-change:recipient:%"));
+    expect(counter.key).not.toContain(next);
+    expect(counter.key).not.toContain(previousEmailHash(next));
+  });
+
   it("uses live expiry, reauthentication, suspension, and login method state", async () => {
     const { db, send, confirm } = await arrange();
     expect(await send()).toEqual({ kind: "ok" });
@@ -128,7 +188,7 @@ describe("member email changes", () => {
   });
 
   it("discards expired change hashes and leaves only the current address in a suspended departure hold", async () => {
-    const { db, send, confirm } = await arrange();
+    const { db, addSession, send, confirm } = await arrange();
     vi.stubEnv("OPERATOR_EMAILS", "");
     expect(await send()).toEqual({ kind: "ok" });
     expect(await confirm()).toEqual({ kind: "ok" });
@@ -138,11 +198,23 @@ describe("member email changes", () => {
     expect(await db.select({ id: emailChanges.id, hash: emailChanges.previousEmailHash }).from(emailChanges))
       .toEqual([{ id: "operator-audit-fixture", hash: null }]);
     await db.insert(emailChanges).values({ ...row, id: "unexpired-fixture" });
+    await addSession(sessionId);
+    expect(await send("unconfirmed@example.com")).toEqual({ kind: "ok" });
     await addMember(db, "current-owner", "address_owner", { email: previous });
     await db.update(profiles).set({ suspendedUntil: new Date(Date.now() + 86_400_000) }).where(eq(profiles.userId, userId));
     await deleteAccount(db, userId, { confirmation: "quiet_member", posts: "keep", villages: {} });
+    expect(await db.$count(verification, eq(verification.id, emailChangeIdentifier(userId)))).toBe(0);
     expect(await db.select().from(emailChanges).where(eq(emailChanges.userId, userId))).toHaveLength(0);
     expect(await db.select({ hash: suspendedEmailHashes.hash }).from(suspendedEmailHashes)).toEqual([{ hash: suspendedEmailHash(next) }]);
     expect(await db.select().from(user).where(and(eq(user.id, "current-owner"), eq(user.email, previous)))).toHaveLength(1);
   });
+});
+
+it("rejects an email login proof issued at the time of the address change", async () => {
+  const { db, send, confirm } = await arrange();
+  expect(await send()).toEqual({ kind: "ok" });
+  expect(await confirm()).toEqual({ kind: "ok" });
+  const [change] = await db.select().from(emailChanges).where(eq(emailChanges.userId, userId));
+  expect(await emailLoginIsCurrent(db, userId, { email: next, issuedAt: change.changedAt })).toBe(false);
+  expect(await emailLoginIsCurrent(db, userId, { email: next, issuedAt: new Date(change.changedAt.getTime() + 1) })).toBe(true);
 });

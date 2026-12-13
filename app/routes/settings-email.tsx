@@ -69,12 +69,18 @@ const errors = {
 
 export default function SettingsEmail({ loaderData, actionData }: Route.ComponentProps) {
   const { pending, blocked, current } = loaderData;
-  const error = actionData?.error ?? blocked;
+  const error = actionData?.error;
+  const addressInvalid = error === "invalid" || error === "same" || error === "taken" || error === "unavailable";
+  const codeInvalid = error === "wrong" || error === "expired";
+  const errorId = "email-change-error";
   return <main className="mx-auto max-w-lg space-y-6">
     <Link to={settings} className="link-ui">{m.settings_title()}</Link>
     <h1 className="text-2xl font-bold">{m.email_change_heading()}</h1>
-    <p className="break-all">{m.email_change_current()} <strong>{current}</strong></p>
-    {error && <p role="alert" className="text-destructive">{errors[error]()}</p>}
+    <dl>
+      <dt>{m.email_change_current()}</dt>
+      <dd className="break-all font-semibold">{current}</dd>
+    </dl>
+    {blocked ? <p>{errors[blocked]()}</p> : error && <p id={errorId} role="alert" className="text-destructive">{errors[error]()}</p>}
     {!blocked && (pending ? <>
       <p className="break-words">{m.email_change_pending({ email: pending })}</p>
       <p>{m.email_change_effects()}</p>
@@ -82,7 +88,8 @@ export default function SettingsEmail({ loaderData, actionData }: Route.Componen
         <input type="hidden" name="intent" value="confirm" />
         <Field>
           <FieldLabel htmlFor="email-change-code">{m.login_code_label()}</FieldLabel>
-          <Input id="email-change-code" name="code" inputMode="numeric" autoComplete="one-time-code" required maxLength={12} />
+          <Input id="email-change-code" name="code" inputMode="numeric" autoComplete="one-time-code" required maxLength={12}
+            aria-invalid={codeInvalid || undefined} aria-describedby={codeInvalid ? errorId : undefined} />
         </Field>
         <Button type="submit">{m.email_change_submit()}</Button>
       </Form>
@@ -94,7 +101,8 @@ export default function SettingsEmail({ loaderData, actionData }: Route.Componen
       <input type="hidden" name="intent" value="send" />
       <Field>
         <FieldLabel htmlFor="email-change-address">{m.email_change_new()}</FieldLabel>
-        <Input id="email-change-address" name="email" type="email" autoComplete="email" required />
+        <Input id="email-change-address" name="email" type="email" autoComplete="email" required
+          aria-invalid={addressInvalid || undefined} aria-describedby={addressInvalid ? errorId : undefined} />
       </Field>
       <Button type="submit">{m.email_change_send()}</Button>
     </Form>)}

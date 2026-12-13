@@ -11,7 +11,7 @@ import { finishGoogleFlow, googleInvitationRef, prepareGoogleFlow, validateGoogl
 import { getDb, type Db, type Tx } from "~/lib/db/client.server";
 import { sessionAdapter, sessionWriteScope } from "./session-adapter.server";
 import { passkeySessionPlugin } from "./passkey-session.server";
-import { emailLoginIsCurrent, googleLoginReassigned, internalLogin, invalidatePendingEmailChange, linkedGoogle, loginEmail, markVerifiedLogin, oauthCodeBinding, passkeyChallengeRevoked, passkeyChallenges, verifiedEmailLogin, verifiedLogin } from "./login-method.server";
+import { emailLoginIsCurrent, googleLoginReassigned, internalLogin, linkedGoogle, loginEmail, markVerifiedLogin, oauthCodeBinding, passkeyChallengeRevoked, passkeyChallenges, verifiedEmailLogin, verifiedLogin } from "./login-method.server";
 import { lockLiveSession } from "./live-session.server";
 import { loginReauthentication } from "./login-reauthentication.server";
 import { enqueuePasskeyNotice } from "./passkeys.server";
@@ -55,7 +55,6 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
     if (current?.user.id !== userId || current.session.id !== state.serverContext?.linkSessionId || !await loginReauthentication(tx, userId, current.session.id)) {
       throw new APIError("UNAUTHORIZED", { code: "google_reauth", message: "Reauthentication required" });
     }
-    await invalidatePendingEmailChange(tx, userId);
     await enqueuePasskeyNotice(tx, userId, "google_connected", "", new Date());
   };
   const auth = betterAuth({
@@ -131,8 +130,10 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
           if (binding) {
             const tx = writes.transaction.getStore();
             if (!tx) throw new Error("OAuth code creation requires a transaction");
-            await lockSigningMember(tx, binding.userId);
-            if (!await lockLiveSession(tx, binding.userId, binding.sessionId)) throw new APIError("UNAUTHORIZED", { error: "login_required" });
+            const unauthorized = () => new APIError("UNAUTHORIZED", { error: "login_required" });
+            try { await lockSigningMember(tx, binding.userId); }
+            catch (error) { if (error instanceof SigningError) throw unauthorized(); throw error; }
+            if (!await lockLiveSession(tx, binding.userId, binding.sessionId)) throw unauthorized();
           }
           if (context?.path === "/passkey/generate-authenticate-options" && context.context.session) {
             return { data: { ...value, value: JSON.stringify({ ...JSON.parse(value.value), sessionId: context.context.session.session.id }) } };
