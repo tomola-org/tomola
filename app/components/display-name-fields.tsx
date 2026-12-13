@@ -6,10 +6,25 @@ import { isLang, type Area } from "~/lib/languages";
 import { languageLabel } from "~/lib/language-label";
 import { m } from "~/paraglide/messages.js";
 
-export function DisplayNameFields({ homeArea, initial }: { homeArea: Area; initial: DisplayNames }) {
+type DisplayNameFieldsProps = {
+  homeArea: Area;
+  describedBy?: string;
+  invalid?: boolean;
+} & (
+  | { initial: DisplayNames; draft?: never }
+  | { initial?: never; draft: { names: DisplayNames; onChange: (names: DisplayNames) => void } }
+);
+
+export function DisplayNameFields({ homeArea, initial, draft, describedBy, invalid }: DisplayNameFieldsProps) {
   const single = singleDisplayNameField({ ...initial, homeArea });
-  const [native, setNative] = useState(single ? initial.displayName ?? initial.displayNameLatin ?? "" : initial.displayName ?? "");
-  const [latin, setLatin] = useState(single ? "" : initial.displayNameLatin ?? "");
+  const [localNames, setLocalNames] = useState<DisplayNames>(() => ({
+    displayName: initial?.displayName ?? (single ? initial?.displayNameLatin ?? null : null),
+    displayNameLatin: single ? null : initial?.displayNameLatin ?? null,
+  }));
+  const { displayName, displayNameLatin } = draft?.names ?? localNames;
+  const native = displayName ?? "";
+  const latin = displayNameLatin ?? "";
+  const setNames = draft?.onChange ?? setLocalNames;
   const names = { displayName: native.trim().normalize("NFC"), displayNameLatin: latin.trim().normalize("NFC"), homeArea };
   const rows: (DisplayNamePresentation & { screens: string[] })[] = [];
   const add = (value: DisplayNamePresentation, screen: string) => {
@@ -30,11 +45,11 @@ export function DisplayNameFields({ homeArea, initial }: { homeArea: Area; initi
   return <>
     <Field>
       <FieldLabel htmlFor="display-name">{!single && isLang(homeArea) ? m.display_name_language_label({ language: languageLabel(homeArea) }) : m.display_name_label()}</FieldLabel>
-      <Input id="display-name" name="displayName" dir="auto" value={native} onChange={event => setNative(event.target.value)} />
+      <Input id="display-name" name="displayName" dir="auto" value={native} aria-describedby={describedBy} aria-invalid={invalid || undefined} onChange={event => setNames({ displayName: event.target.value, displayNameLatin })} />
     </Field>
     {single ? <input type="hidden" name="displayNameLatin" value="" /> : <Field>
       <FieldLabel htmlFor="display-name-latin">{m.display_name_romanized_label()}</FieldLabel>
-      <Input id="display-name-latin" name="displayNameLatin" dir="ltr" value={latin} onChange={event => setLatin(event.target.value)} />
+      <Input id="display-name-latin" name="displayNameLatin" dir="ltr" value={latin} aria-describedby={describedBy} aria-invalid={invalid || undefined} onChange={event => setNames({ displayName, displayNameLatin: event.target.value })} />
     </Field>}
     <div className="ui-help text-muted-foreground space-y-1" data-display-name-preview="">
       {rows.map((row, index) => <p key={index}>{m.display_name_preview_screens({ languages: row.screens.join(" / ") })}{" "}<bdi>{row.name}</bdi>{row.latin && <> <bdi dir="ltr">{row.latin}</bdi></>}</p>)}

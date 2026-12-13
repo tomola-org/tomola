@@ -40,6 +40,7 @@
   "auth_origin_mismatch": "This page was opened at a different address. Please reopen it at the correct address.",
   "onboarding_handle": "Username",
   "onboarding_home_area": "Main language",
+  "onboarding_display_name_help": "Optional. If you leave this empty, only your username is shown. It appears with your posts and replies, and people who are not signed in can see it too. You can change it later in the settings.",
   "onboarding_home_area_help": "New posts default to it. When we count how many languages Insightful reactions and stances come from, yours count under this language; counts per language are never shown. You can change it later, but not often.",
   "onboarding_read_langs": "Languages you read in the original",
   "onboarding_error_handle": "Use 2 to 30 lowercase letters, digits, _ or -. Start with a letter or a digit.",

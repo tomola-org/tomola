@@ -8,9 +8,10 @@ import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { withMarkdownRead } from "~/lib/markdown-budget.server";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "~/components/ui/field";
+import { DisplayNameFields } from "~/components/display-name-fields";
 import { HandleInput } from "~/components/handle-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Form, Link, redirect, redirectDocument, useLocation } from "react-router";
 import type { Route } from "./+types/onboarding";
 import { GuestHeader } from "~/components/guest-header";
@@ -24,7 +25,8 @@ import { getDb } from "~/lib/db/client.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { safeLocalPath } from "~/lib/display-lang.server";
 import { defaultMainLang, uiLocaleCookie } from "~/lib/http/locale.server";
-import { isLang, LANG_LABELS, type Lang } from "~/lib/languages";
+import { isArea, isLang, LANG_LABELS, type Lang } from "~/lib/languages";
+import { singleDisplayNameField, type DisplayNames } from "~/lib/display-names";
 import { useEnabledLangs } from "~/lib/use-enabled-langs";
 import { createProfile, getProfile } from "~/lib/profiles.server";
 import { m } from "~/paraglide/messages.js";
@@ -33,7 +35,7 @@ import { usedSignupInvitation } from "~/lib/auth/signup-invitation.server";
 import { clearInvitationCookie, readInvitationCookie } from "~/lib/auth/invitation-cookie.server";
 import { consumedInvitationVillage, joinedSignupVillage } from "~/lib/signup-village.server";
 
-// Signup records the handle and the main language, the country of residence, adulthood and explicit agreement to the trial terms. The screen groups them under "about you" and "before you join"; the second group is where
+// Signup records the handle, the main language, optional display names, the country of residence, adulthood and explicit agreement to the trial terms. The screen groups them under "about you" and "before you join"; the second group is where
 // the disclosures and the consent are read. A member whose profile exists but whose consent is missing or outdated sees only the second group. The default of the main language is the language the browser prefers most if it is enabled,
 // otherwise "other". The read languages start as the main language only and can be extended in the settings. There are no "writable languages".
 async function loaderImplementation({ request }: Route.LoaderArgs) {
@@ -103,6 +105,8 @@ export async function action({ request }: Route.ActionArgs) {
       {
         handle: String(form.get("handle") ?? ""),
         homeArea: mainLang,
+        displayName: form.get("displayName") ?? "",
+        displayNameLatin: form.get("displayNameLatin") ?? "",
       },
       // For "other" the default read language is the language of this screen (an enabled language).
       { uiLocale: signupLocale ?? getLocale(), ...(trialRequired ? { trial } : {}) },
@@ -129,6 +133,7 @@ function onboardingErrorMessage(error: string, settings: PublicOperatorSettings)
   if (error === "handle_taken") return m.onboarding_error_taken();
   if (error === "handle_reserved") return m.onboarding_error_reserved();
   if (error === "invalid_area") return m.onboarding_error_area();
+  if (error === "invalid_display_name") return m.display_name_invalid();
   return m.error_generic();
 }
 
@@ -160,18 +165,23 @@ export default function Onboarding({ loaderData, actionData }: Route.ComponentPr
   const langs = useEnabledLangs();
   const location = useLocation();
   const formRef = useRef<HTMLFormElement>(null);
-  const [area, setArea] = useState<string>(loaderData.defaultMainLang);
+  const [area, setArea] = useState(loaderData.defaultMainLang);
+  const [displayNames, setDisplayNames] = useState<DisplayNames>({ displayName: null, displayNameLatin: null });
   // Keep this tab's history entry, including unchecked boxes. Bind it to the
   // signed-in person and current terms; nothing is sent to the server or other tabs.
-  const remember = useCallback((homeArea = area) => {
+  function remember(homeArea = area) {
     if (!formRef.current) return;
     const fields = new FormData(formRef.current);
     window.history.replaceState({ ...window.history.state, onboarding: {
       owner: loaderData.draftOwner, version: policy.trialConsentVersion, homeArea,
       handle: String(fields.get("handle") ?? ""), country: String(fields.get("residenceCountry") ?? ""),
       adult: fields.has("adult"), agree: fields.has("trialAgree"),
+      displayName: String(fields.get("displayName") ?? ""),
+      // The single-field form submits an empty Latin value. The draft keeps the last visible value.
+      displayNameLatin: singleDisplayNameField({ homeArea: area }) ? displayNames.displayNameLatin : String(fields.get("displayNameLatin") ?? ""),
     } }, "");
-  }, [area, loaderData.draftOwner, policy.trialConsentVersion]);
+  }
+  const rememberNewDraft = useEffectEvent(() => remember());
   function clearDraft() {
     const state = { ...window.history.state };
     delete state.onboarding;
@@ -181,7 +191,7 @@ export default function Onboarding({ loaderData, actionData }: Route.ComponentPr
     const saved = window.history.state?.onboarding;
     const form = formRef.current;
     if (!form) return;
-    if (!saved) { remember(); return; }
+    if (!saved) { rememberNewDraft(); return; }
     if (saved.owner !== loaderData.draftOwner || saved.version !== policy.trialConsentVersion) return;
     for (const [name, value] of [["handle", saved.handle], ["residenceCountry", saved.country]] as const) {
       const input = form.elements.namedItem(name);
@@ -191,11 +201,17 @@ export default function Onboarding({ loaderData, actionData }: Route.ComponentPr
       const input = form.elements.namedItem(name);
       if (input instanceof HTMLInputElement) input.checked = value === true;
     }
+    setDisplayNames({
+      displayName: typeof saved.displayName === "string" ? saved.displayName : null,
+      displayNameLatin: typeof saved.displayNameLatin === "string" ? saved.displayNameLatin : null,
+    });
     if (saved.homeArea === "other" || langs.includes(saved.homeArea)) setArea(saved.homeArea);
     form.querySelector('input[name="handle"]')?.dispatchEvent(new Event("input", { bubbles: true }));
-  }, [loaderData.draftOwner, location.key, langs, actionData, remember, policy.trialConsentVersion]);
+  }, [loaderData.draftOwner, location.key, langs, actionData, policy.trialConsentVersion]);
   const readingExit = loaderData.publicReading && !loaderData.existing;
   const echo = loaderData.opening[area];
+  const nameError = actionData?.error === "invalid_display_name";
+  const handleError = !!actionData?.error && actionData.error !== "invalid_area" && !nameError;
   return (
     <>
     <GuestHeader>
@@ -220,12 +236,12 @@ export default function Onboarding({ loaderData, actionData }: Route.ComponentPr
           <FieldLegend>{m.onboarding_group_you()}</FieldLegend>
         <Field className="min-w-0 w-auto"><FieldLabel className="block">
           {m.onboarding_handle()}
-          <HandleInput aria-invalid={!!actionData?.error && actionData.error !== "invalid_area" || undefined} aria-describedby={`onboarding-handle-hint${actionData?.error && actionData.error !== "invalid_area" ? " onboarding-error" : ""}`} name="handle" required inputMode="text" className="block w-full" />
+          <HandleInput aria-invalid={handleError || undefined} aria-describedby={`onboarding-handle-hint${handleError ? " onboarding-error" : ""}`} name="handle" required inputMode="text" className="block w-full" />
         </FieldLabel></Field>
         <HandleHint />
         <Field className="min-w-0 w-auto"><FieldLabel className="block">
           {m.onboarding_home_area()}
-          <Select name="homeArea" required value={area} onValueChange={value => { if (value !== null) { setArea(value); remember(value); } }} items={[...langs.map((l) => (
+          <Select name="homeArea" required value={area} onValueChange={value => { if (isArea(value)) { setArea(value); remember(value); } }} items={[...langs.map((l) => (
               { value: l, label: LANG_LABELS[l] }
             )), { value: "other", label: m.area_other() }]}>
               <SelectTrigger className="w-full min-w-0" aria-label={m.onboarding_home_area()} aria-invalid={actionData?.error === "invalid_area" || undefined} aria-describedby={`onboarding-language-help${actionData?.error === "invalid_area" ? " onboarding-error" : ""}`}><SelectValue /></SelectTrigger>
@@ -246,6 +262,9 @@ export default function Onboarding({ loaderData, actionData }: Route.ComponentPr
           <summary className="cursor-pointer ui-meta">{m.onboarding_language_details()}</summary>
           <p>{m.onboarding_home_area_help()}</p>
         </details>
+        <DisplayNameFields homeArea={area} draft={{ names: displayNames, onChange: setDisplayNames }} invalid={nameError}
+          describedBy={`onboarding-display-name-help${nameError ? " onboarding-error" : ""}`} />
+        <FieldDescription id="onboarding-display-name-help" className="ui-help text-muted-foreground">{m.onboarding_display_name_help()}</FieldDescription>
         </FieldSet>}
         {/* Explain data use and the operator's stance-access policy separately from consent. */}
         <FieldSet>

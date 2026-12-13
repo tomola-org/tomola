@@ -20,6 +20,7 @@ import { DEFAULT_EMAIL_PREF, isEmailPref, type EmailPref } from "~/lib/notificat
 import { rewriteStanceAreas } from "~/lib/stances.server";
 import { HOME_AREA_CHANGE_DAYS } from "~/lib/profile-settings";
 import { enrollFromSignupInvitation, lockSignupInvitationOwner } from "~/lib/signup-village.server";
+import { parseDisplayNames } from "~/lib/display-names.server";
 
 const handleSchema = z.string().trim().transform(s => s.normalize("NFKC").toLowerCase()).pipe(z.string().regex(/^[a-z0-9][a-z0-9_-]{1,29}$/));
 
@@ -66,7 +67,7 @@ const langsSchema = z
   .array(z.enum(LANGS))
   .transform((langs) => [...new Set(langs)]);
 
-// The signup input: a handle and the main language (homeArea; the column and its values are unchanged, only the wording is "main language").
+// Signup asks for a handle, the main language (homeArea), and optional display names.
 // homeArea is checked against the enabled languages (or "other") inside createProfile (invalid_area). readLangs is optional: the default is the main language
 // (defaultReadLangs); the signup screen does not send it, tests and seed data do. It must name enabled languages only (invalid_langs). There is no "writable languages" any more
 // the language of a post is chosen per post, defaulting to the main language (defaultPostLang).
@@ -74,6 +75,8 @@ export const profileInputSchema = z.object({
   handle: handleSchema,
   homeArea: z.enum(AREAS),
   readLangs: langsSchema.optional(),
+  displayName: z.unknown().optional(),
+  displayNameLatin: z.unknown().optional(),
 });
 
 export type ProfileInput = z.infer<typeof profileInputSchema>;
@@ -118,7 +121,7 @@ export type Profile = {
 
 type CreateProfileResult =
   | { ok: true; profile: Profile }
-  | { ok: false; error: "invalid_handle" | "handle_reserved" | "invalid_langs" | "invalid_area" | "handle_taken" | TrialError };
+  | { ok: false; error: "invalid_handle" | "handle_reserved" | "invalid_langs" | "invalid_area" | "handle_taken" | "invalid_display_name" | TrialError };
 
 function toProfile(row: typeof profiles.$inferSelect): Profile {
   return {
@@ -204,7 +207,7 @@ export async function createProfile(db: Db, userId: string, input: unknown, opts
     if (field === "homeArea") return { ok: false, error: "invalid_area" };
     return { ok: false, error: "invalid_langs" };
   }
-  const data = parsed.data;
+  const { displayName = "", displayNameLatin = "", ...data } = parsed.data;
   if (isReservedHandle(data.handle)) return { ok: false, error: "handle_reserved" };
   // The main language is an enabled language or "other"; read languages are enabled languages only.
   if (!isSelectableArea(data.homeArea)) return { ok: false, error: "invalid_area" };
@@ -221,9 +224,11 @@ export async function createProfile(db: Db, userId: string, input: unknown, opts
       if (taken) return { ok: false as const, error: "handle_taken" as const };
       const [hold] = await tx.select().from(handleHolds).where(eq(handleHolds.handleKey, key));
       if (hold && hold.userId !== userId) return { ok: false as const, error: "handle_taken" as const };
+      const names = parseDisplayNames(displayName, displayNameLatin);
+      if (!names) return { ok: false as const, error: "invalid_display_name" as const };
       if (hold) await tx.delete(handleHolds).where(eq(handleHolds.handleKey, key));
       const signupInvitation = await lockSignupInvitationOwner(tx, userId);
-      const [row] = await tx.insert(profiles).values({ ...(trial ? trialConsentValues(trial, now) : {}), userId, handle: data.handle, handleKey: key, homeArea: data.homeArea, readLangs, uiLocale: opts.uiLocale && isEnabledLang(opts.uiLocale) ? opts.uiLocale : null }).returning();
+      const [row] = await tx.insert(profiles).values({ ...(trial ? trialConsentValues(trial, now) : {}), ...names, userId, handle: data.handle, handleKey: key, homeArea: data.homeArea, readLangs, uiLocale: opts.uiLocale && isEnabledLang(opts.uiLocale) ? opts.uiLocale : null }).returning();
       const personal = await ensurePersonalVillage(tx, userId);
       await tx.update(profiles).set({ defaultVillageId: personal.id }).where(eq(profiles.userId, userId));
       if (villagesEnabled() && data.homeArea !== "other") {

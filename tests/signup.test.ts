@@ -8,11 +8,13 @@ import { createElement, type ReactNode } from "react";
 import { renderInRouter } from "./helpers/render-in-router";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { drafts, entries, user } from "~/lib/db/schema";
+import { drafts, entries, invitations, user } from "~/lib/db/schema";
 import { createDraft, publishDraft, updateDraft } from "~/lib/drafts.server";
 import { createReply, createTopic } from "~/lib/entries.server";
 import { createProfile, defaultPostLang, defaultReadLangs, getProfile, updatePreferences, changeHomeArea } from "~/lib/profiles.server";
 import { HOME_AREA_CHANGE_DAYS } from "~/lib/profile-settings";
+import { personalVillage } from "~/lib/personal-villages.server";
+import { MEMBER_RATE_LIMITS } from "~/lib/rate-limit.server";
 import { LANG_LABELS, LANGS, type Lang } from "~/lib/languages";
 import { setTestLocale } from "./stubs/paraglide-runtime";
 import { addMember, createTestDb } from "./helpers/db";
@@ -309,6 +311,11 @@ describe("/onboarding", () => {
       // Eligibility and agreement appear only when both documents are published.
       expect(html.match(/<input[^>]*name="handle"/g)).toHaveLength(1);
       expect(html.match(/<input[^>]*name="homeArea"/g)).toHaveLength(1);
+      for (const id of ["display-name", "display-name-latin"]) {
+        const input = html.match(new RegExp(`<input\\b[^>]*\\bid="${id}"[^>]*>`))?.[0];
+        expect(input).toContain('aria-describedby="onboarding-display-name-help"');
+        expect(input).not.toMatch(/\brequired\b/);
+      }
       expect(selectField(html, "homeArea")).toContain('role="combobox"');
       expect(html.includes('name="adult"')).toBe(trialRequired);
       expect(html.includes('name="trialAgree"')).toBe(trialRequired);
@@ -364,6 +371,7 @@ describe("/onboarding", () => {
       expect(html).not.toContain("{age}");
       expect(html).toContain(messageMarkup(m.onboarding_purposes({ aiRecipient: settings.copy.en.aiRecipient })));
       expect(html).toContain(messageMarkup(m.trial_summary_copyright({ trainingPolicy: settings.copy.en.trainingPolicy })));
+      expect(html).not.toMatch(/<input\b[^>]*\bname="displayName/);
     }
   });
 
@@ -475,5 +483,52 @@ it("retains a validated onboarding return path through errors, completion and du
       expect(await h.outcome(() => route.action(request(handle)))).toMatchObject({ location: destination });
       expect(await h.outcome(async () => (await route.loader(h.args(h.request(path, { as: handle })))))).toMatchObject({ location: destination });
     }
+  } finally { h.restore(); }
+});
+
+it("saves both signup display names without spending the settings change allowance", async () => {
+  const h = await setupRouteHarness();
+  try {
+    const handle = "signup_named";
+    const id = await h.signIn(handle, { profile: false });
+    const onboarding = await import("~/routes/onboarding");
+    const settings = await import("~/routes/settings");
+    const form = { ...trialForm, handle, homeArea: "ja", displayName: " 夜空の書き手 ", displayNameLatin: " Night Writer " };
+    const request = h.request("/onboarding", { as: handle, form });
+    expect(await h.outcome(() => onboarding.action(h.args(request)))).toMatchObject({ status: 302 });
+    expect(await getProfile(h.db, id)).toMatchObject({ displayName: "夜空の書き手", displayNameLatin: "Night Writer" });
+
+    const changeName = (displayName: string) => h.outcome(() => settings.action(h.args(h.request("/settings", {
+      as: handle, form: { intent: "display-name", displayName, displayNameLatin: "" },
+    }))));
+    for (let index = 0; index < MEMBER_RATE_LIMITS["display-name"].limit; index++) {
+      expect(await changeName(`New Name ${index}`)).toMatchObject({ status: 302, location: "/settings?saved=display-name#settings-display-name" });
+    }
+    expect(await changeName("One More Name")).toMatchObject({ status: 429 });
+  } finally { h.restore(); }
+});
+
+it("rejects invalid signup display names without creating a membership and accepts empty names on retry", async () => {
+  const h = await setupRouteHarness();
+  try {
+    const handle = "signup_unnamed";
+    const email = `${handle}@example.com`;
+    const id = await h.signIn(handle, { email, profile: false });
+    const onboarding = await import("~/routes/onboarding");
+    const submit = (fields: Record<string, string>) => onboarding.action(h.args(h.request("/onboarding", {
+      as: handle, form: { ...trialForm, handle, homeArea: "ja", displayName: "", displayNameLatin: "@invalid", ...fields },
+    })));
+    const invitation = () => h.db.select().from(invitations).where(eq(invitations.email, email));
+    const before = await invitation();
+    expect(before).toHaveLength(1);
+    expect(await submit({ handle: "!" })).toMatchObject({ error: "invalid_handle" });
+    expect(await submit({ homeArea: "invalid" })).toMatchObject({ error: "invalid_area" });
+    expect(await submit({})).toMatchObject({ error: "invalid_display_name" });
+    expect(await getProfile(h.db, id)).toBeNull();
+    expect(await personalVillage(h.db, id)).toBeNull();
+    expect(await invitation()).toEqual(before);
+
+    expect(await h.outcome(() => submit({ displayName: "   ", displayNameLatin: "" }))).toMatchObject({ status: 302 });
+    expect(await getProfile(h.db, id)).toMatchObject({ displayName: null, displayNameLatin: null });
   } finally { h.restore(); }
 });
