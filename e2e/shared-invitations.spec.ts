@@ -56,7 +56,7 @@ test("an operator shares capped links, enrollment stays bound across tabs, and c
   await sharedTab.click();
 
   const privateHeaders = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" };
-  expect((await page.request.get("/invites/shared")).headers()).toMatchObject(privateHeaders);
+  expect((await page.request.get("/invites/shared")).headers()).toMatchObject({ ...privateHeaders, "referrer-policy": "same-origin" });
 
   async function createLink(label: string, village: string) {
     await waitForClientRoute(page);

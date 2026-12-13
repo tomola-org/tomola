@@ -6,6 +6,7 @@ export const FRENCH_DRAFT = "Nous avons une place pour les personnes qui veulent
 export const YOUTUBE_CARD_AUTHOR = "video_card_author@example.com";
 export const YOUTUBE_CARD_READER = "video_card_reader@example.com";
 export const GOOGLE_CONNECT_NAVIGATION_MEMBER = "google_connect_navigation@example.com";
+export const INVITATION_SETTINGS_MEMBER = "invitation_settings@example.com";
 
 export const PROD_MEMBERS: readonly SeedMember[] = [
   { email: YOUTUBE_CARD_AUTHOR, handle: "video_card_author", homeArea: "ja", readLangs: ["ja"], uiLocale: "en" },

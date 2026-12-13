@@ -215,12 +215,32 @@ describe("the operator's invitation list", () => {
     else process.env.OPERATOR_EMAILS = saved;
   });
 
-  it("invitation pages exclude secret tokens from Referer and storage", async () => {
-    const expected = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" };
-    expect((await import("~/routes/invite")).headers()).toEqual({ ...expected, "Referrer-Policy": "strict-origin" });
-    expect((await import("~/routes/admin-invitations")).headers()).toEqual(expected);
-    expect((await import("~/routes/invites-new")).headers()).toEqual(expected);
-    expect((await import("~/routes/invites-shared")).headers()).toEqual(expected);
+  it("keeps the invitation token out of Referer and the invitation page out of storage and search", async () => {
+    expect((await import("~/routes/invite")).headers()).toEqual({ "Cache-Control": "no-store", "Referrer-Policy": "strict-origin", "X-Robots-Tag": "noindex" });
+  });
+
+  it("allows same-origin referrers on private documents and suppresses them on data and redirects", async () => {
+    const url = "https://forum.example.com/";
+    const document = new Request(url);
+    const form = new Request(url, { method: "POST", headers: { "Sec-Fetch-Dest": "document" } });
+    const fetch = new Request(url, { method: "POST", headers: { "Sec-Fetch-Dest": "empty" } });
+    for (const route of [await import("~/routes/admin-invitations"), await import("~/routes/invites-new"),
+      await import("~/routes/invites-shared"), await import("~/routes/auth-recover-passkeys")]) {
+      const headers = route.headers();
+      const html = () => new Response("<html></html>", { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
+      for (const [request, response, policy] of [
+        [document, html(), "same-origin"],
+        [form, html(), "same-origin"],
+        [fetch, html(), "no-referrer"],
+        [fetch, Response.json({}, { headers }), "no-referrer"],
+        [form, new Response(null, { status: 303, headers: { ...headers, Location: "/invites/shared" } }), "no-referrer"],
+      ] as const) {
+        const result = await route.middleware[0]({ request } as never, async () => response);
+        expect(result.headers.get("Referrer-Policy")).toBe(policy);
+        expect(result.headers.get("Cache-Control")).toBe("no-store");
+        expect(result.headers.get("X-Robots-Tag")).toBe("noindex");
+      }
+    }
   });
 
   it("the link a member creates is built from BETTER_AUTH_URL, never from the request's own address", async () => {

@@ -10,6 +10,7 @@ import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { requireFreshSessionToOpen, requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
+import { privatePageHeaders, privatePageReferrerMiddleware } from "~/lib/http/private-page.server";
 import { withMarkdownRead } from "~/lib/markdown-budget.server";
 import { isOperatorEmail } from "~/lib/operators.server";
 import { createSharedInvitation, listSharedInvitations, listSharedInvitationUses, revokeSharedInvitation, SHARED_INVITATION_LIST_LIMIT } from "~/lib/shared-invitations.server";
@@ -18,9 +19,8 @@ import { inviteUrl } from "~/lib/site-url";
 import { m } from "~/paraglide/messages.js";
 import type { Route } from "./+types/invites-shared";
 
-export function headers() {
-  return { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" };
-}
+export const middleware = [privatePageReferrerMiddleware];
+export const headers = () => privatePageHeaders;
 
 export function loader({ request }: Route.LoaderArgs) {
   return withMarkdownRead(async () => {

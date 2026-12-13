@@ -13,6 +13,7 @@ import { requireFreshSessionToOpen, requireMember, requirePrivilegedWriteSession
 import { parseEmail } from "~/lib/email";
 import { INVITATION_TTL_DAYS, listInvitations, normalizeEmail, revokeInvitation } from "~/lib/invitations.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
+import { privatePageHeaders, privatePageReferrerMiddleware } from "~/lib/http/private-page.server";
 import { hitMemberLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
 import { inviteUrl } from "~/lib/site-url";
 import { m } from "~/paraglide/messages.js";
@@ -28,9 +29,8 @@ import { LANG_LABELS } from "~/lib/languages";
 import { getLocale } from "~/paraglide/runtime.js";
 import { mailLocale } from "~/lib/mail/magic-link.server";
 
-export function headers() {
-  return { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" };
-}
+export const middleware = [privatePageReferrerMiddleware];
+export const headers = () => privatePageHeaders;
 
 async function loaderImplementation({ request }: Route.LoaderArgs) {
   const { db, user } = await requireMember(request);

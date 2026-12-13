@@ -283,7 +283,7 @@ describe("a suspended member on every path", () => {
   it("is sent to the suspension page by every action that writes (table-driven)", async () => {
     const id = String(topicId);
     const rid = String(replyId);
-    const cases: Array<[string, () => Promise<Record<string, (a: never) => unknown>>, string, Record<string, string>, Record<string, string>]> = [
+    const cases: Array<[string, () => Promise<{ action: (a: never) => unknown }>, string, Record<string, string>, Record<string, string>]> = [
       ["topic-new (post)", () => import("~/routes/topic-new") as never, "/t/new", {}, { title: "x", body: "y" }],
       ["topic-new (draft)", () => import("~/routes/topic-new") as never, "/t/new", {}, { title: "x", body: "y", intent: "draft" }],
       ["topic (reply)", () => import("~/routes/topic") as never, `/t/${id}`, { id }, { body: "y" }],

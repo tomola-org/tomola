@@ -5,12 +5,13 @@ import { finishPasskeyRecovery, recoveryRegistrationOptions } from "~/lib/auth/p
 import { getDb } from "~/lib/db/client.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceIpLimit } from "~/lib/http/limits.server";
+import { privatePageHeaders, privatePageReferrerMiddleware } from "~/lib/http/private-page.server";
 import { SigningError } from "~/lib/signing.server";
 import { m } from "~/paraglide/messages.js";
 import type { Route } from "./+types/auth-recover-passkeys";
 
-const privacyHeaders = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" };
-export function headers() { return privacyHeaders; }
+export const middleware = [privatePageReferrerMiddleware];
+export const headers = () => privatePageHeaders;
 export function meta() { return [{ title: m.passkey_recovery_title() }]; }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -19,15 +20,15 @@ export async function action({ request }: Route.ActionArgs) {
   await enforceIpLimit(db, request, "auth-page");
   try {
     const body = await request.json();
-    if (body?.intent === "options") return Response.json(await recoveryRegistrationOptions(db, body.token), { headers: privacyHeaders });
+    if (body?.intent === "options") return Response.json(await recoveryRegistrationOptions(db, body.token), { headers: privatePageHeaders });
     if (body?.intent !== "verify" || typeof body.challenge !== "string") throw new SigningError("invalid_payload", 400);
     const auth = await getAuth();
     const cookies = await finishPasskeyRecovery(db, body.token, body.challenge, body.response, (tx, userId, at, key) => issuePasskeySession(auth, tx, userId, at, key));
-    for (const [name, value] of Object.entries(privacyHeaders)) cookies.set(name, value);
+    for (const [name, value] of Object.entries(privatePageHeaders)) cookies.set(name, value);
     return Response.json({ ok: true }, { headers: cookies });
   } catch (error) {
     if (error instanceof SigningError || error instanceof SyntaxError) {
-      return Response.json({ error: "recovery_failed" }, { status: error instanceof SigningError ? error.status : 400, headers: privacyHeaders });
+      return Response.json({ error: "recovery_failed" }, { status: error instanceof SigningError ? error.status : 400, headers: privatePageHeaders });
     }
     throw error;
   }

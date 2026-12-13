@@ -6,6 +6,7 @@ import type { Route } from "./+types/admin-invitations";
 import { requireOperator } from "~/lib/auth/session.server";
 import { listInvitations, revokeInvitation, type InvitationStatus } from "~/lib/invitations.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
+import { privatePageHeaders, privatePageReferrerMiddleware } from "~/lib/http/private-page.server";
 import { data, Form } from "react-router";
 import { Button } from "~/components/ui/button";
 import { m } from "~/paraglide/messages.js";
@@ -13,10 +14,8 @@ import { m } from "~/paraglide/messages.js";
 // Invitation list for operators (OPERATOR_EMAILS) only; other members get 404. Invitation URLs cannot be shown because only their hashes are stored.
 const LIMIT = 200;
 
-// This page lists invitation recipients' email addresses; prevent storage, indexing, and Referer transmission.
-export function headers() {
-  return { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" };
-}
+export const middleware = [privatePageReferrerMiddleware];
+export const headers = () => privatePageHeaders;
 
 export async function loader({ request }: Route.LoaderArgs) {
   const { db } = await requireOperator(request);

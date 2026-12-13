@@ -91,7 +91,7 @@ describe("every write path goes through the writer gate", () => {
     const topic = await createTopic(h.db, h.ids.hana, { lang: "ja", title: "t", body: "b" });
     if (!topic.ok) throw new Error("topic failed");
     const id = String(topic.id);
-    const cases: Array<[string, () => Promise<Record<string, (a: never) => unknown>>, string, Record<string, string>, Record<string, string>]> = [
+    const cases: Array<[string, () => Promise<{ action: (a: never) => unknown }>, string, Record<string, string>, Record<string, string>]> = [
       ["member-page (village follow)", () => import("~/routes/member-page") as never, "/u/hana", { handle: "hana" }, { intent: "follow" }],
       // Private reading uses requireMember: suspension limits publishing, not
       // saving readable posts or erasing one's own private saved records.

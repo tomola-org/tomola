@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import type { Page } from "@playwright/test";
-import { test, expect, openUserMenu, state, useMember, watchCsp } from "./helpers";
+import { test, expect, openUserMenu, signUp, state, useMember, watchCsp } from "./helpers";
 import { enMessages, formatMessage, waitForClientRoute, waitForHydration } from "../e2e/helpers";
 import { beforeHydration } from "../e2e/support/prehydration";
 import { loginMethodReauthenticationPath } from "../app/lib/reauth";
-import { GOOGLE_CONNECT_NAVIGATION_MEMBER } from "./member-fixtures";
+import { GOOGLE_CONNECT_NAVIGATION_MEMBER, INVITATION_SETTINGS_MEMBER } from "./member-fixtures";
 
 const enabled = process.env.E2E_GOOGLE_LOGIN === "1";
 
@@ -38,6 +38,33 @@ test("Connecting Google redirects after client navigation to settings", async ({
   await expect(page).toHaveURL(url => url.pathname === "/settings");
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
   await expectGoogleNavigation(page, enMessages.google_connect);
+});
+
+test("A settings form submits after client navigation from the invitation management document", async ({ page }) => {
+  await signUp(page, INVITATION_SETTINGS_MEMBER, { handle: "invitation_settings", mainLang: "en" });
+  const invitations = await page.goto("/invites/new");
+  expect(invitations?.status()).toBe(200);
+  await waitForHydration(page);
+  const documentStart = await page.evaluate(() => performance.timeOrigin);
+  const menu = await openUserMenu(page);
+  await menu.getByRole("menuitem", { name: enMessages.nav_settings, exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/settings");
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
+
+  if (!enabled) await page.getByText(enMessages.login_methods_compromise, { exact: true }).click();
+  const button = page.getByRole("button", { name: enabled ? enMessages.google_connect : enMessages.login_methods_revoke, exact: true });
+  const [response] = await Promise.all([
+    page.waitForResponse(response => response.request().isNavigationRequest()
+      && response.request().method() === "POST" && new URL(response.url()).pathname === "/settings"),
+    button.click(),
+  ]);
+  const origin = await response.request().headerValue("origin");
+  expect([302, 303], `settings POST returned ${response.status()} with Origin: ${origin}`).toContain(response.status());
+  expect(origin).toBe(state().baseURL);
+  const destination = new URL(response.headers().location, response.url());
+  if (enabled) expect(destination.origin).toBe("https://accounts.google.com");
+  else await expect(page).toHaveURL(url => url.pathname === "/login");
+  expect(invitations?.headers()["referrer-policy"]).toBe("same-origin");
 });
 
 test("Google entrypoints and privacy text follow the feature flag without pre-button Google traffic", async ({ page }) => {
