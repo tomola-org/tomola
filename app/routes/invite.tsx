@@ -209,13 +209,15 @@ export default function Invite({ loaderData, actionData }: Route.ComponentProps)
     : !loaderData.valid ? m.invite_unusable_title()
     : loaderData.from ? m.invite_title_from({ handle: loaderData.from }) : m.invite_title();
   const showEntrySteps = !unavailable && !loaderData.signedIn && (loaderData.valid || loaderData.codePending);
+  const showJoinOptions = showEntrySteps && !loaderData.codePending;
+  const sendLaterNotice = sendError === "later" && <p role="alert" className="text-destructive">{m.login_try_later()}</p>;
   return (
     <>
     <GuestHeader />
     <main className="space-y-4">
       {showEntrySteps && <EntrySteps current={loaderData.codePending ? 2 : 1} />}
       <h1 className="text-2xl font-bold">{heading}</h1>
-      {sendError === "later" && <p role="alert" className="text-destructive">{m.login_try_later()}</p>}
+      {!showJoinOptions && sendLaterNotice}
       {loaderData.note && <div className="space-y-1" data-invitation-note>
         {loaderData.codePending && loaderData.from && <p className="ui-meta text-muted-foreground">{m.invite_title_from({ handle: loaderData.from })}</p>}
         <p className="break-words" dir="auto" lang={loaderData.note.lang}>{loaderData.note.text}</p>
@@ -239,24 +241,35 @@ export default function Invite({ loaderData, actionData }: Route.ComponentProps)
         {!loaderData.full && <p>{loaderData.reopenInvitation ? m.google_invitation_reopen() : m.invite_invalid()}</p>}
         <Link to="/login" className="underline">{m.invite_invalid_login()}</Link>
       </> : <>
-      <p><span className="block">{m.entry_intro()}</span><span className="block">{m.invite_about()}</span></p>
-      {loaderData.publicReading && <p className="ui-help text-muted-foreground">{m.public_reading_onboarding()}</p>}
-      {loaderData.google && <><GoogleLoginError {...loaderData.google} /><GoogleLogin browser={loaderData.google.browser} /></>}
-      <Form method="post" className="space-y-2">
-          {loaderData.shared ? <Field><FieldLabel className="block">{m.login_email()}
-            <Input name="email" type="email" required autoComplete="email" />
-          </FieldLabel></Field> : loaderData.email && <p>{m.invite_for({ email: loaderData.email })}</p>}
-          <p className="ui-help text-muted-foreground">{m.invite_next()}</p>
-          {sendError === "invalid" && <p role="alert" className="text-destructive">{m.invite_invalid()}</p>}
-          {sendError === "invalid_email" && <p role="alert" className="text-destructive">{m.invites_invalid_email()}</p>}
-          {actionData && "error" in actionData && actionData.error === "origin_mismatch" && <p className="text-destructive">{m.auth_origin_mismatch()}</p>}
+        <p><span className="block">{m.entry_intro()}</span><span className="block">{m.invite_about()}</span></p>
+        {loaderData.email && <p className="break-words">{m.invite_for({ email: loaderData.email })}</p>}
+        {loaderData.google && <GoogleLoginError {...loaderData.google} />}
+        <div className="space-y-4">
+          <Form method="post" className="space-y-2">
+            {loaderData.shared && <Field><FieldLabel className="block">{m.login_email()}
+              <Input name="email" type="email" required autoComplete="email" />
+            </FieldLabel></Field>}
+            {sendLaterNotice}
+            {sendError === "invalid" && <p role="alert" className="text-destructive">{m.invite_invalid()}</p>}
+            {sendError === "invalid_email" && <p role="alert" className="text-destructive">{m.invites_invalid_email()}</p>}
+            {actionData && "error" in actionData && actionData.error === "origin_mismatch" && <p className="text-destructive">{m.auth_origin_mismatch()}</p>}
+            <Button type="submit">{m.invite_submit()}</Button>
+            <p className="ui-help text-muted-foreground">{m.invite_next()}</p>
+          </Form>
+          {loaderData.google && <>
+            <p className="ui-help text-muted-foreground">{m.login_or()}</p>
+            <div className="space-y-2">
+              <GoogleLogin browser={loaderData.google.browser} />
+              <p className="ui-help break-words text-muted-foreground">{loaderData.email
+                ? m.invite_google_individual({ email: loaderData.email })
+                : m.invite_google_shared()}</p>
+            </div>
+          </>}
+        </div>
+        {(loaderData.trialRequired || loaderData.publicReading) && <div className="space-y-2">
           {loaderData.trialRequired && <p className="ui-help text-muted-foreground">{participationCopy(policy, getLocale()).invitationRestriction}</p>}
-          <Button type="submit">
-            {m.invite_submit()}
-          </Button>
-        </Form>
-      {/* The reason the site was made is already linked from the row above and the foot of the page. */}
-      {loaderData.publicReading && <p className="ui-help text-muted-foreground">{m.invite_read_first()}{" "}<Link to="/" className="underline">{m.invite_read_posts()}</Link></p>}
+          {loaderData.publicReading && <p className="ui-help text-muted-foreground">{m.public_reading_onboarding()}{" "}<Link to="/" className="whitespace-nowrap underline">{m.invite_read_posts()}</Link></p>}
+        </div>}
       </>}
     </main>
     </>

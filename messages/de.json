@@ -7,7 +7,7 @@
   "login_email": "E-Mail-Adresse",
   "login_invalid_email": "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
   "invite_title": "Sie sind eingeladen",
-  "invite_for": "Einladung für {email}",
+  "invite_for": "Diese Einladung ist für {email} bestimmt.",
   "area_other": "Andere",
   "invites_title": "Jemanden einladen",
   "invites_email": "E-Mail-Adresse der Person",

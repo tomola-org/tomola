@@ -23,9 +23,9 @@ export function GoogleLogin({ browser, next, link = false, reauth = false }: { b
 export function GoogleLoginError({ error, email }: { error: string | null; email?: string | null }) {
   if (!error) return null;
   const reason = error === "google_unverified" ? m.google_unverified() : error === "google_unmanaged" ? m.google_unmanaged() : m.google_failed();
-  return <div role="alert" className="space-y-1 ui-help">
-    <p>{reason}</p>
-    {email && <p>{m.google_invitation_email({ email })}</p>}
-    <p>{m.google_email_fallback()}</p>
+  return <div role="alert" className="space-y-1">
+    <p className="text-destructive">{reason}</p>
+    {email && <p className="ui-help break-words">{m.google_invitation_email({ email })}</p>}
+    <p className="ui-help">{m.google_email_fallback()}</p>
   </div>;
 }

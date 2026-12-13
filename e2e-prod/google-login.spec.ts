@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import type { Page } from "@playwright/test";
 import { test, expect, openUserMenu, state, useMember, watchCsp } from "./helpers";
-import { enMessages, waitForClientRoute, waitForHydration } from "../e2e/helpers";
+import { enMessages, formatMessage, waitForClientRoute, waitForHydration } from "../e2e/helpers";
 import { beforeHydration } from "../e2e/support/prehydration";
 import { loginMethodReauthenticationPath } from "../app/lib/reauth";
 import { GOOGLE_CONNECT_NAVIGATION_MEMBER } from "./member-fixtures";
@@ -48,10 +48,31 @@ test("Google entrypoints and privacy text follow the feature flag without pre-bu
     external.push(url.hostname); return route.abort();
   });
   const csp = await watchCsp(page);
-  for (const path of ["/login", new URL(state().invites["google_invitee@example.com"]).pathname]) {
-    await page.goto(path);
-    await expect(page.getByRole("button", { name: enMessages.google_continue, exact: true })).toHaveCount(enabled ? 1 : 0);
+  const google = page.getByRole("button", { name: enMessages.google_continue, exact: true });
+  await page.goto("/login");
+  await expect(google).toHaveCount(enabled ? 1 : 0);
+
+  const email = "google_invitee@example.com";
+  await page.goto(new URL(state().invites[email]).pathname);
+  const main = page.getByRole("main");
+  const recipient = formatMessage(enMessages.invite_for, { email });
+  const googleHelp = formatMessage(enMessages.invite_google_individual, { email });
+  await expect(main.getByText(recipient, { exact: true })).toBeVisible();
+  await expect(main.getByRole("button", { name: enMessages.invite_submit, exact: true })).toBeVisible();
+  await expect(main.getByText(enMessages.invite_next, { exact: true })).toBeVisible();
+  await expect(google).toHaveCount(enabled ? 1 : 0);
+  await expect(main.getByText(enMessages.login_or, { exact: true })).toHaveCount(enabled ? 1 : 0);
+  await expect(main.getByText(googleHelp, { exact: true })).toHaveCount(enabled ? 1 : 0);
+  await expect(main.getByText(enMessages.invite_google_shared, { exact: true })).toHaveCount(0);
+  const order = [recipient, enMessages.invite_submit, enMessages.invite_next];
+  if (enabled) {
+    await expect(google).toBeVisible();
+    await expect(main.getByText(enMessages.login_or, { exact: true })).toBeVisible();
+    await expect(main.getByText(googleHelp, { exact: true })).toBeVisible();
+    order.push(enMessages.login_or, enMessages.google_continue, googleHelp);
   }
+  expect((await main.locator("p, button").allTextContents()).filter(text => order.includes(text))).toEqual(order);
+
   await page.goto("/privacy?lang=en");
   await expect(page.getByRole("heading", { name: /Google sign-in/ })).toHaveCount(enabled ? 1 : 0);
   expect(external).toEqual([]);
@@ -81,7 +102,6 @@ test("Google navigation sends no invitation Referer and cancellation preserves e
   await expect(google).toBeVisible();
   expect(contacts).toEqual([]);
   const email = page.getByRole("button", { name: enMessages.invite_submit, exact: true });
-  expect(await google.evaluate((button, emailText) => [...document.querySelectorAll<Element>("button")].findIndex(value => value.textContent === emailText) > [...document.querySelectorAll<Element>("button")].indexOf(button), enMessages.invite_submit)).toBe(true);
   const blocked = page.waitForEvent("requestfailed", request => new URL(request.url()).hostname === "accounts.google.com");
   await google.click();
   const attempted = await blocked;
@@ -97,14 +117,20 @@ test("Google navigation sends no invitation Referer and cancellation preserves e
   expect(authorization!.searchParams.has("prompt")).toBe(false);
   expect(authorization!.searchParams.has("max_age")).toBe(false);
   await page.goto(`${state().baseURL}/api/auth/callback/google?error=access_denied&state=${authorization!.searchParams.get("state")}`);
-  await expect(page.getByRole("alert")).toContainText(enMessages.google_failed);
   await expect(page).toHaveURL(/\/invite\?google=1&error=access_denied$/);
-  await expect(page.getByRole("alert")).toContainText("g***@example.com");
+  const alert = page.getByRole("alert");
+  const invitationHelp = formatMessage(enMessages.google_invitation_email, { email: "g***@example.com" });
+  await expect(alert.getByText(enMessages.google_failed, { exact: true })).toHaveClass(/\btext-destructive\b/);
+  await expect(alert.getByText(invitationHelp, { exact: true })).not.toHaveClass(/\btext-destructive\b/);
+  await expect(alert.getByText(enMessages.google_email_fallback, { exact: true })).not.toHaveClass(/\btext-destructive\b/);
   await expect(email).toBeVisible();
+  await expect(google).toBeVisible();
+  const order = [enMessages.google_failed, invitationHelp, enMessages.google_email_fallback, enMessages.invite_submit, enMessages.google_continue];
+  expect((await page.locator("main p, main button").allTextContents()).filter(text => order.includes(text))).toEqual(order);
   const log = fs.readFileSync(state().serverLog, "utf8");
   expect(log).not.toContain(new URL(invitation).pathname.split("/").at(-1)!);
   expect(log).not.toContain("google_cancel@example.com");
-  await page.getByRole("button", { name: enMessages.invite_submit, exact: true }).click();
+  await email.click();
   await expect(page.getByRole("heading", { name: enMessages.login_code_heading, exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("google-login.png"), fullPage: true });
 });
@@ -251,6 +277,7 @@ test("only explicit Google reauthentication requests fresh authentication", asyn
   await expect(page).toHaveURL(url => url.searchParams.get("error") === "google_reauth" && !url.searchParams.has("error_description"));
   await expect(page.getByRole("heading", { name: enMessages.reauth_title, exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveText(enMessages.google_failed);
+  await expect(page.getByRole("alert")).toHaveClass(/\btext-destructive\b/);
   await expect(page.getByRole("button", { name: enMessages.google_continue, exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: enMessages.reauth_submit, exact: true })).toBeVisible();
 });

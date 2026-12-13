@@ -228,7 +228,7 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
       {!verifying && ("membersOnlyTarget" in loaderData) && !loaderData.codePending && <MembersOnlyNotice />}
       <h1 className="text-2xl font-bold">{heading}</h1>
       {verifying && <p>{reauthMessages[verifying.purpose]({ who: verifying.handle ? `@${verifying.handle}` : verifying.email })}</p>}
-      {loaderData.googleReauthenticationFailed && <p role="alert" className="ui-help">{m.google_failed()}</p>}
+      {loaderData.googleReauthenticationFailed && <p role="alert" className="text-destructive">{m.google_failed()}</p>}
       {!verifying && !loaderData.codePending && <p>{m.entry_intro()}</p>}
       {verifying?.passkeyOnly && !verifying.hasPasskey && <p>{m.settings_passkeys_recovery_required()}</p>}
       {!verifying?.passkeyOnly && <IosStandaloneLoginNote />}

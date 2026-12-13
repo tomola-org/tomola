@@ -51,7 +51,11 @@ test("entry screens share a guest header and keep signup, confirmation and code 
     await guestHeader(page, en, false);
     await expect(page.locator("main").getByText(en.entry_intro, { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: en.invite_submit, exact: true })).toBeVisible();
-    await expect(page.getByText(en.public_reading_onboarding, { exact: true })).toHaveCount(testInfo.config.metadata.publicReading ? 1 : 0);
+    const readPosts = page.getByRole("main").getByRole("link", { name: en.invite_read_posts, exact: true });
+    await expect(readPosts).toHaveCount(testInfo.config.metadata.publicReading ? 1 : 0);
+    if (testInfo.config.metadata.publicReading) {
+      await expect(readPosts.locator("..")).toHaveText(`${en.public_reading_onboarding} ${en.invite_read_posts}`);
+    }
     await evidence(page, "invite-en", outputPath);
     const link = await requestMagicLink(page, "entry_header@example.com");
     await expect(page.getByRole("heading", { name: en.login_code_heading, exact: true })).toBeVisible();
