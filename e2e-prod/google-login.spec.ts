@@ -1,10 +1,44 @@
 import fs from "node:fs";
+import type { Page } from "@playwright/test";
 import { test, expect, openUserMenu, state, useMember, watchCsp } from "./helpers";
-import { enMessages, waitForClientRoute } from "../e2e/helpers";
+import { enMessages, waitForClientRoute, waitForHydration } from "../e2e/helpers";
 import { beforeHydration } from "../e2e/support/prehydration";
 import { loginMethodReauthenticationPath } from "../app/lib/reauth";
+import { GOOGLE_CONNECT_NAVIGATION_MEMBER } from "./member-fixtures";
 
 const enabled = process.env.E2E_GOOGLE_LOGIN === "1";
+
+async function expectGoogleNavigation(page: Page, buttonName: string) {
+  const blocked = page.waitForEvent("requestfailed", {
+    predicate: request => request.isNavigationRequest() && new URL(request.url()).origin === "https://accounts.google.com",
+    timeout: 15_000,
+  });
+  const [, attempted] = await Promise.all([page.getByRole("button", { name: buttonName, exact: true }).click(), blocked]);
+  expect(attempted.failure()?.errorText).toContain("ERR_NAME_NOT_RESOLVED");
+}
+
+test("Google sign-in redirects after client navigation from a public page", async ({ page }) => {
+  test.skip(!enabled);
+  await page.goto("/why");
+  await waitForHydration(page);
+  const documentStart = await page.evaluate(() => performance.timeOrigin);
+  await page.getByRole("banner").getByRole("link", { name: enMessages.login_title, exact: true }).click();
+  await expect(page).toHaveURL("/login?next=%2Fwhy");
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
+  await expectGoogleNavigation(page, enMessages.google_continue);
+});
+
+test("Connecting Google redirects after client navigation to settings", async ({ page }) => {
+  test.skip(!enabled);
+  await useMember(page, GOOGLE_CONNECT_NAVIGATION_MEMBER);
+  await waitForHydration(page);
+  const documentStart = await page.evaluate(() => performance.timeOrigin);
+  const menu = await openUserMenu(page);
+  await menu.getByRole("menuitem", { name: enMessages.nav_settings, exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/settings");
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
+  await expectGoogleNavigation(page, enMessages.google_connect);
+});
 
 test("Google entrypoints and privacy text follow the feature flag without pre-button Google traffic", async ({ page }) => {
   const external: string[] = [];

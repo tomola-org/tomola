@@ -1075,7 +1075,12 @@ to tomola; tomola receives an email and Google account ID. Posts and replies
 are not sent to Google for sign-in. The privacy section appears only while the
 feature is enabled, in both HTML and Markdown editions.
 
-The submitted invitation screen binds its verified invitation ID to server-side OAuth state. State return URLs contain no invitation token or address. Cancellation returns to `/invite`, which restores a valid invitation using the signed cookie; without it, the visitor must reopen the invitation email link. Google form redirects are permitted only on login, invitation and settings screens.
+The submitted invitation screen binds its verified invitation ID to server-side OAuth state. State return URLs contain no invitation token or address. Cancellation returns to `/invite`, which restores a valid invitation using the signed cookie; without it, the visitor must reopen the invitation email link.
+
+When Google sign-in is enabled, every page using the application's CSP allows
+form redirects to `https://accounts.google.com`. Client-side navigation keeps
+the initial document's CSP in effect, including when the visitor opens a
+login, invitation or settings screen from another page.
 
 No Google connection is made before the person presses the button. Provider
 redirects use `Referrer-Policy: no-referrer`. Known embedded app browsers and

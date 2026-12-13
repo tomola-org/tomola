@@ -12,7 +12,8 @@ import { googleLoginConfig } from "~/lib/auth/google-config.server";
 //   inline scripts use the nonce passed to ServerRouter by entry.server.tsx. style-src 'self' 'unsafe-inline' permits KaTeX's layout style attributes;
 //   img-src 'self' data: prevents external images exposing readers' IPs to third parties; rendering turns external images into links (app/lib/markdown.server.ts);
 //   font-src 'self' data: permits KaTeX fonts; connect-src 'self' also confines passkey/WebAuthn traffic to same-origin /api/auth;
-//   worker-src 'self' for public/sw.js; manifest-src 'self' for public/manifest.webmanifest, both explicit despite default-src fallback; frame-ancestors 'none'; base-uri 'self'; form-action 'self'.
+//   worker-src 'self' for public/sw.js; manifest-src 'self' for public/manifest.webmanifest, both explicit despite default-src fallback; frame-ancestors 'none'; base-uri 'self';
+//   form-action 'self', with Google's authorization origin when Google sign-in is enabled.
 //   「AIで開く」 window.open navigation to external sites is outside CSP's scope, as is clipboard access.
 // - Development (Vite HMR): omit CSP because React Refresh inline scripts and WebSockets cannot work with nonce and connect-src 'self'.
 //   Browser tests running the production build (playwright.prod.config.ts) check production behavior. Strict-Transport-Security is also production-only.
@@ -83,10 +84,8 @@ export const isHtml = (headers: Headers): boolean => (headers.get("content-type"
 
 // Header list, attaching only headers absent from the response.
 export function securityHeaders(opts: SecurityHeaderOptions): Record<string, string> {
-  let path = opts.pathname ?? "/";
-  try { path = decodeURI(path); } catch { /* Invalid paths keep the default policy. */ }
-  path = path.replace(/\/_\.data$/, "/").replace(/\.data$/, "");
-  const googleNavigation = !!googleLoginConfig() && /^\/(?:login\/?|invite(?:\/[^/]+)?\/?|settings\/?)$/i.test(path);
+  // The initial document's CSP still applies when client-side navigation opens a Google form.
+  const googleNavigation = !!googleLoginConfig();
   return {
     ...(opts.production ? { "Content-Security-Policy": contentSecurityPolicy(opts.nonce, googleNavigation), "Strict-Transport-Security": HSTS } : {}),
     "X-Content-Type-Options": "nosniff",
