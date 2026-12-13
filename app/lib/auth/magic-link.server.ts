@@ -1,6 +1,6 @@
 import { DELETED_MEMBER_ID, isDeletedIdentity } from "../deleted-member";
 import { isSuspendedDeletedAddress } from "../suspended-email.server";
-import { createHmac, hkdfSync, randomBytes, randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { inArray, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
@@ -14,6 +14,7 @@ import { hitRateLimit, MAGIC_LINK_EMAIL_LIMIT, MAGIC_LINK_EMAIL_IP_LIMIT, MAGIC_
 import { hashMagicLinkToken, type SendMagicLink } from "./plugins";
 import { browserBindingIdentifier } from "./magic-link-browser.server";
 import { issueLoginCode, loginCodeIdentifier, loginCodeLinkIdentifier } from "./login-code.server";
+import { addressHasher } from "./email-address.server";
 import { validBrowserNonce } from "./magic-link-browser.server";
 import { findSharedInvitation, sharedInvitationStatus } from "~/lib/shared-invitations.server";
 import { magicLinkInvitationIdentifier, parseInvitationRef } from "./invitation-ref.server";
@@ -52,21 +53,6 @@ export const sharedInvitationContext = new AsyncLocalStorage<string | null>();
 const pending = new Set<Promise<void>>();
 export async function settleMagicLinkMail(): Promise<void> {
   await Promise.allSettled([...pending]);
-}
-
-// Rate-limit keys and logged recipients use HMAC-SHA256 of the email address, not the address itself, keeping personal data out of tables and logs. Unknown-address requests are also counted,
-// so anyone can create address entries in the table. Log only the prefix. Derive the key from BETTER_AUTH_SECRET with HKDF using distinct info for this purpose,
-// preventing readers of the table or logs from hashing candidate addresses to match them, as they could with unkeyed SHA-256.
-const ADDRESS_HKDF_INFO = "tomola magic-link address v1";
-const addressKeys = new Map<string, Buffer>();
-export function addressHasher(secret: string): (email: string) => string {
-  let key = addressKeys.get(secret);
-  if (!key) {
-    key = Buffer.from(hkdfSync("sha256", secret, "", ADDRESS_HKDF_INFO, 32));
-    addressKeys.set(secret, key);
-  }
-  const hmacKey = key;
-  return (email) => createHmac("sha256", hmacKey).update(email, "utf8").digest("hex");
 }
 
 // Magic-link delivery (Better Auth's sendMagicLink). Both the Better Auth HTTP endpoint (/api/auth/sign-in/magic-link,

@@ -29,7 +29,7 @@ export type ProdState = {
   noPreload: Awaited<ReturnType<typeof noPreloadSmoke>>;
 };
 
-const EMAILS = ["long_body_limits@example.com", "boss@example.com", "mika@example.com", "pat@example.com", "kai@example.com", "reading_type@example.com", "editor_default_prod@example.com", "media_prod@example.com", "upload_client_prod@example.com", "language_fallback_prod@example.com", "google_invitee@example.com", "google_cancel@example.com", INVITATION_SETTINGS_MEMBER];
+const EMAILS = ["email_change_browser@example.com", "long_body_limits@example.com", "boss@example.com", "mika@example.com", "pat@example.com", "kai@example.com", "reading_type@example.com", "editor_default_prod@example.com", "media_prod@example.com", "upload_client_prod@example.com", "language_fallback_prod@example.com", "google_invitee@example.com", "google_cancel@example.com", INVITATION_SETTINGS_MEMBER];
 
 function run(cmd: string, args: string[], env: NodeJS.ProcessEnv, cwd: string, what: string): string {
   const res = spawnSync(cmd, args, { cwd, env, encoding: "utf8" });
@@ -139,8 +139,10 @@ export default async function globalSetup(config: FullConfig) {
 
     const noPreload = await noPreloadSmoke(root, env, dir, appPort);
     console.log(`Production without preload: ${noPreload.durationMs} ms`);
+    const clock = path.join(dir, "server-clock.txt");
+    fs.writeFileSync(clock, "0");
     const out = fs.openSync(serverLog, "a");
-    server = spawn("node", ["--import", path.join(root, "e2e/markdown-runtime.mjs"), "server.ts"], { cwd: root, env, stdio: ["ignore", out, out] });
+    server = spawn("node", ["--import", path.join(root, "e2e/markdown-runtime.mjs"), "--import", path.join(root, "e2e/server-clock.mjs"), "server.ts"], { cwd: root, env: { ...env, E2E_SERVER_CLOCK: clock }, stdio: ["ignore", out, out] });
     if (server.pid !== undefined) fs.writeFileSync(path.join(dir, "server.pid"), String(server.pid));
     let starting = true;
     const exited = new Promise<never>((_, reject) =>

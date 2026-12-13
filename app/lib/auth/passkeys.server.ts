@@ -9,7 +9,7 @@ import { enqueue } from "~/lib/jobs/queue.server";
 import { SEND_PASSKEY_NOTICE_JOB } from "~/lib/jobs/mail-kinds";
 import { isOperatorEmail } from "~/lib/operators.server";
 import { revokeAllCredentials } from "./revoke-credentials.server";
-import { hasBackupPasskeys, invalidateEmailLogins, protectedLogin } from "./login-method.server";
+import { hasBackupPasskeys, invalidateEmailLogins, invalidatePendingEmailChange, protectedLogin } from "./login-method.server";
 import { requireLoginReauthentication } from "./login-reauthentication.server";
 import { recoveryToken } from "./passkey-recovery-token.server";
 
@@ -83,6 +83,7 @@ async function registerPasskey(tx: Db, profile: typeof profiles.$inferSelect, ch
   await tx.insert(passkey).values({ id, userId, name: name || null, credentialID: info.credential.id, publicKey: Buffer.from(info.credential.publicKey).toString("base64"), counter: info.credential.counter, deviceType: info.credentialDeviceType, backedUp: info.credentialBackedUp, transports: response.response.transports?.join(",") ?? "", createdAt: now, aaguid: info.aaguid });
   await tx.update(profiles).set({ passkeyEnrolledAt: profile.passkeyEnrolledAt ?? now, passkeyRecoveryUntil: null }).where(eq(profiles.userId, userId));
   await tx.update(signingChallenges).set({ usedAt: now }).where(eq(signingChallenges.challenge, challenge));
+  await invalidatePendingEmailChange(tx, userId);
   await enqueuePasskeyNotice(tx, userId, "added", name, now);
   return { ok: true as const, id, credentialId: info.credential.id };
 }
@@ -142,6 +143,7 @@ export async function removeOwnPasskey(tx: Tx, userId: string, id: string, sessi
   await requireLoginReauthentication(tx, userId, sessionId, keys.length === 1 ? "remaining" : undefined);
   const key = keys.find(k => k.id === id)!;
   await tx.delete(passkey).where(and(eq(passkey.id, id), eq(passkey.userId, userId)));
+  await invalidatePendingEmailChange(tx, userId);
   await enqueuePasskeyNotice(tx, userId, "removed", key.name ?? "", new Date());
   return { ok: true as const };
 }
@@ -156,6 +158,7 @@ export async function setPasskeyOnly<T>(db: Db, userId: string, sessionId: strin
     const keys = await tx.select({ backedUp: passkey.backedUp }).from(passkey).where(eq(passkey.userId, userId));
     if (enabled && !hasBackupPasskeys(keys)) throw new SigningError("passkey_backup_required", 409);
     await tx.update(profiles).set({ passkeyOnly: enabled }).where(eq(profiles.userId, userId));
+    await invalidatePendingEmailChange(tx, userId);
     await enqueuePasskeyNotice(tx, userId, enabled ? "passkey_only_enabled" : "passkey_only_disabled", "", checkedAt);
     if (!enabled) return null;
     await tx.delete(session).where(eq(session.userId, userId));
@@ -190,6 +193,7 @@ export function manageMemberLoginMethods(db: Db, operator: OperatorIdentity, use
     if (operation.kind === "unlink-google") {
       const removed = await tx.delete(account).where(and(eq(account.userId, userId), eq(account.providerId, "google"))).returning({ id: account.id });
       if (!removed.length) throw new SigningError("google_not_connected", 404);
+      await invalidatePendingEmailChange(tx, userId);
       await enqueuePasskeyNotice(tx, userId, "google_disconnected", "", at);
       return { removedIds: removed.map(row => row.id), at };
     }
@@ -201,6 +205,7 @@ export function manageMemberLoginMethods(db: Db, operator: OperatorIdentity, use
     if (protectedLogin(profile) && selected.length === keys.length) throw new SigningError("last_passkey", 409);
     const removedIds = selected.map(key => key.id);
     await tx.delete(passkey).where(and(eq(passkey.userId, userId), inArray(passkey.id, removedIds)));
+    await invalidatePendingEmailChange(tx, userId);
     for (const key of selected) await enqueuePasskeyNotice(tx, userId, "removed", key.name ?? "", at);
     return { removedIds, at };
   });

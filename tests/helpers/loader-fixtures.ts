@@ -62,6 +62,7 @@ export const onboardingData = loaderFixture<OnboardingRoute.ComponentProps["load
   excluded: false, countries: [], notices: { privacy: false, terms: false },
 }));
 export const settingsData = loaderFixture<SettingsRoute.ComponentProps["loaderData"]>(() => ({
+  currentEmail: "settings@example.com",
   homeArea: "ja", handle: "fixture", displayLang: null, readLangs: ["ja"], nextAreaChange: null,
   nextHandleChange: null, saved: null, passkeys: [], emailPref: "auto",
   login: { fresh: false, passkeyFresh: false, remainingFresh: false, protected: false, needsRecovery: false, passkeyOnly: false, canEnable: false, remaining: { tokens: 0, connections: 0, links: 0 } },

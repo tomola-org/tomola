@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppAuth } from "~/lib/auth/auth.server";
-import { addressHasher, settleMagicLinkMail } from "~/lib/auth/magic-link.server";
+import { addressHasher } from "~/lib/auth/email-address.server";
+import { settleMagicLinkMail } from "~/lib/auth/magic-link.server";
 import { hashMagicLinkToken } from "~/lib/auth/plugins";
 import { cleanupExpiredLimits, hitRateLimit, MAGIC_LINK_IP_LIMIT } from "~/lib/rate-limit.server";
 import { verification } from "~/lib/db/schema";

@@ -1,6 +1,6 @@
 import { eq, and, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
-import { aiQuestionReports, nushiReports, chatAccessLog, chatNushiReservations, llmUsage, mediaUploadTickets, notifications, nushiReservations, pushDeliveries, pushSubscriptions, session, signingChallenges, suspendedEmailHashes, oauthAccessToken, oauthClientAssertion, oauthRefreshToken } from "~/lib/db/schema";
+import { emailChanges, aiQuestionReports, nushiReports, chatAccessLog, chatNushiReservations, llmUsage, mediaUploadTickets, notifications, nushiReservations, pushDeliveries, pushSubscriptions, session, signingChallenges, suspendedEmailHashes, oauthAccessToken, oauthClientAssertion, oauthRefreshToken } from "~/lib/db/schema";
 import { RETENTION, daysBefore, monthsBefore } from "~/lib/retention";
 import { drainRetentionRows, withRetentionRun, type RetentionResults, type RetentionRunOptions } from "~/lib/retention-batch.server";
 import { cleanupExpiredLimits } from "~/lib/rate-limit.server";
@@ -18,6 +18,9 @@ export function runRetentionCleanup(db: Db, now = new Date(), options: Retention
     await drainRetentionRows(db, "nushi_moderation_reports", nushiReports, and(eq(nushiReports.kind, "moderation"), lt(nushiReports.createdAt, daysBefore(now, RETENTION.villageReportDays)))!, results);
     await drainRetentionRows(db, "ai_question_reports", aiQuestionReports, lt(aiQuestionReports.createdAt, daysBefore(now, RETENTION.aiQuestionReportDays)), results);
     await drainRetentionRows(db, "suspended_email_hashes", suspendedEmailHashes, lte(suspendedEmailHashes.expiresAt, now), results);
+    const expiredEmailHash = and(isNotNull(emailChanges.previousEmailHash), lte(emailChanges.expiresAt, now));
+    await drainRetentionRows(db, "member_email_changes", emailChanges, and(expiredEmailHash, isNull(emailChanges.reason))!, results);
+    await drainRetentionRows(db, "operator_email_change_hashes", emailChanges, and(expiredEmailHash, isNotNull(emailChanges.reason))!, results, sql`previous_email_hash = null`);
     await drainRetentionRows(db, "sessions", session, or(lte(session.expiresAt, now), lte(session.createdAt, daysBefore(now, RETENTION.sessionAbsoluteDays)))!, results);
     await drainRetentionRows(db, "chat_access_log", chatAccessLog, lt(chatAccessLog.createdAt, monthsBefore(now, RETENTION.chatAccessYears * 12)), results);
     await drainRetentionRows(db, "notifications", notifications, or(

@@ -158,6 +158,8 @@ Machine-facing details should not clutter manual reading, while AI representatio
 
 **Current design.** Adding or removing a key requires recent reauthentication. In passkey-only mode, removal requires a passkey check within ten minutes and a key must remain. Adding another key in that mode also uses an existing key to approve the addition. Other members can remove their last key after confirming a remaining sign-in method.
 
+**Email address changes.** Members confirm their identity within ten minutes of requesting and confirming the change, then enter the code sent to their new address. The active session and linked sign-in methods remain available. Other browser sessions end. A notice goes to the previous address, and a keyed hash of that address is retained for 30 days. Account deletion removes the change history. A suspended departure uses the address held at deletion for the separate registration restriction.
+
 **Recovery.** When a passkey-only member loses all usable keys, an operator verifies identity and records the reason. Recovery revokes existing credentials, sends a notice and permits a short window for enrollment.
 
 ## 26 Enforce boundaries on MCP connections and consent

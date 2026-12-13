@@ -1,10 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { and, eq, gt, gte, inArray, like, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
-import { account, profiles, user, verification } from "~/lib/db/schema";
+import { account, emailChanges, profiles, user, verification } from "~/lib/db/schema";
 
 export type LoginMethod = "email_link" | "email_code" | "google" | "passkey" | "unknown";
-export type VerifiedLogin = { method: Exclude<LoginMethod, "unknown">; at: Date | null; credentialId?: string; backedUp?: boolean; googleSubject?: string; sourceSessionId?: string };
+type EmailProof = { email: string; issuedAt: Date };
+export type VerifiedLogin = { method: Exclude<LoginMethod, "unknown">; at: Date | null; credentialId?: string; backedUp?: boolean; googleSubject?: string; sourceSessionId?: string; emailProof?: EmailProof };
 const verified = new WeakMap<object, VerifiedLogin>();
 export const passkeyChallenges = new WeakMap<object, { userId: string; sessionId?: string; createdAt: Date }>();
 export const internalLogin = new AsyncLocalStorage<VerifiedLogin & { userId: string }>();
@@ -40,7 +41,12 @@ export async function passkeyOnlyAddress(db: Db, email: string) {
 // Better Auth stores the email beside the token hash. Delete its bound browser,
 // return, reauthentication and code data by that hash as well.
 export async function invalidateEmailLogins(db: Db, email: string) {
-  const links = await db.delete(verification).where(and(like(verification.identifier, "magic-link:%"), sql`strpos(lower(${verification.value}), ${`"email":${JSON.stringify(email.toLowerCase())}`}) > 0`)).returning({ identifier: verification.identifier });
+  const candidates = await db.select({ id: verification.id, value: verification.value })
+    .from(verification).where(like(verification.identifier, "magic-link:%"));
+  const address = email.toLowerCase();
+  const ids = candidates.filter(row => loginEmail(row.value) === address).map(row => row.id);
+  if (!ids.length) return;
+  const links = await db.delete(verification).where(inArray(verification.id, ids)).returning({ identifier: verification.identifier });
   const hashes = links.map(row => row.identifier.slice("magic-link:".length));
   if (!hashes.length) return;
   const mappings = await db.select({ value: verification.value }).from(verification).where(inArray(verification.identifier, hashes.map(hash => `magic-link-code-link:${hash}`)));
@@ -51,9 +57,32 @@ export async function invalidateEmailLogins(db: Db, email: string) {
   ]));
 }
 
+export function loginEmail(value: string) {
+  try {
+    const record = JSON.parse(value) as { email?: unknown } | null;
+    return typeof record?.email === "string" ? record.email.toLowerCase() : null;
+  } catch { return null; }
+}
+
+export async function emailLoginIsCurrent(db: Db, userId: string, proof: EmailProof | undefined) {
+  if (!proof) return false;
+  const [current] = await db.select({ email: user.email }).from(user).where(eq(user.id, userId));
+  if (current?.email.toLowerCase() !== proof.email) return false;
+  // A timestamp collision must not let a pre-change proof cross the boundary.
+  const [change] = await db.select({ id: emailChanges.id }).from(emailChanges)
+    .where(and(eq(emailChanges.userId, userId), gte(emailChanges.changedAt, proof.issuedAt))).limit(1);
+  return !change;
+}
+
+export const emailChangeIdentifier = (userId: string) => `email-change:${userId}`;
+
+export async function invalidatePendingEmailChange(db: Db, userId: string) {
+  await db.delete(verification).where(eq(verification.id, emailChangeIdentifier(userId)));
+}
+
 export async function invalidateMemberLoginChallenges(db: Db, userId: string) {
   const id = JSON.stringify(userId);
-  await db.delete(verification).where(sql`(
+  await db.delete(verification).where(sql`${verification.id} = ${emailChangeIdentifier(userId)} or (
     strpos(${verification.value}, ${'"type":"authentication"'}) > 0
     and strpos(${verification.value}, ${`"userData":{"id":${id}}`}) > 0
   ) or (

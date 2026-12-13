@@ -12,6 +12,7 @@ export const RETENTION = {
   sessionAbsoluteDays: 90,
   expiredInvitationDays: 30,
   usedInvitationDays: 30,
+  previousEmailHashDays: 30,
   unusedOauthClientDays: 30,
   oauthExpiryGraceDays: 1,
   mediaUploadTicketExpiryGraceDays: 1,

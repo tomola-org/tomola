@@ -103,7 +103,7 @@ export function startPushLifecycle() {
     if (!(form instanceof HTMLFormElement)) return;
     const path = new URL(form.action, location.href).pathname;
     const data = (event as FormDataEvent).formData;
-    if (path === "/logout" || path === "/settings" && data.get("intent") === "revoke-other-sessions") appendPushIdentity(data);
+    if (path === "/logout" || path === "/settings" && data.get("intent") === "revoke-other-sessions" || path === "/settings/email" && data.get("intent") === "confirm") appendPushIdentity(data);
   };
   document.addEventListener("formdata", formdata);
   document.addEventListener("visibilitychange", visible);

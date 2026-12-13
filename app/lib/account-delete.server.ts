@@ -13,7 +13,7 @@ import { discardPaidTranslationCalls } from "./jobs/paid-translation.server";
 import { TRANSLATE_INVITATION_NOTE_JOB } from "./invitation-note.server";
 import { DELETED_MEMBER_EMAIL, DELETED_MEMBER_HANDLE, DELETED_MEMBER_ID, isDeletedIdentity } from "./deleted-member";
 import { revokeAllCredentials } from "./auth/revoke-credentials.server";
-import { addressHasher } from "./auth/magic-link.server";
+import { addressHasher, lockEmailAddresses } from "./auth/email-address.server";
 import { authSecret } from "./auth/secret.server";
 import { lockHandleNamespace, reserveDepartingHandles } from "./profiles.server";
 import { enqueueImmediateEmails } from "./notifications.server";
@@ -167,6 +167,7 @@ export async function completeAccountDeletion(db: Db, id: string, opts: { now?: 
     if (profile.handle !== request.confirmation) fail("confirmation");
     // This identity has no profile, credentials, membership or reachable address.
     await tx.insert(user).values({ id: DELETED_MEMBER_ID, name: "", email: DELETED_MEMBER_EMAIL }).onConflictDoNothing({ target: user.id });
+    await lockEmailAddresses(tx, [account.email]);
     await revokeAllCredentials(tx, userId, now);
     if (profile.suspendedUntil && profile.suspendedUntil > now) {
       await tx.insert(suspendedEmailHashes).values({ hash: suspendedEmailHash(account.email), expiresAt: monthsBefore(now, -12 * RETENTION.suspendedAccountHashYears) })

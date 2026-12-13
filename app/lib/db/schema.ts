@@ -75,6 +75,21 @@ export const suspendedEmailHashes = pgTable("suspended_email_hashes", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 }, t => [index("suspended_email_hashes_expiry_idx").on(t.expiresAt)]);
 
+export const emailChanges = pgTable("email_changes", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  previousEmailHash: text("previous_email_hash"),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  operatorId: text("operator_id").references(() => user.id, { onDelete: "set null" }),
+  reason: text("reason"),
+  identityVerification: text("identity_verification"),
+}, t => [
+  index("email_changes_member_time_idx").on(t.userId, t.changedAt),
+  index("email_changes_previous_hash_idx").on(t.previousEmailHash),
+  index("email_changes_expiry_idx").on(t.expiresAt).where(sql`${t.previousEmailHash} is not null`),
+]);
+
 const binary = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => "bytea",
   toDriver: value => value,

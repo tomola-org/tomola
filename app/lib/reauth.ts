@@ -9,7 +9,7 @@ export function reauthenticationPath(next: string, reauth: Reauthentication = "1
   return `/login?${new URLSearchParams({ reauth, next })}`;
 }
 
-const loginMethodPurposes = ["add-passkey", "remove-passkey", "enable-passkey-only", "disable-passkey-only", "revoke-all", "connect-google", "disconnect-google"] as const;
+const loginMethodPurposes = ["add-passkey", "remove-passkey", "enable-passkey-only", "disable-passkey-only", "revoke-all", "connect-google", "disconnect-google", "change-email"] as const;
 export type LoginMethodPurpose = typeof loginMethodPurposes[number];
 
 export function loginMethodPurpose(value: string | null): LoginMethodPurpose | undefined {
@@ -27,6 +27,7 @@ export function isLoginMethodReturn(next: string): boolean {
   const url = new URL(next, "https://return.invalid");
   const continuation = url.searchParams.get("passkey");
   if (url.pathname === "/") return continuation === "continue";
+  if (url.pathname === "/settings/email") return !url.hash && !url.search;
   return url.pathname === "/settings" && (/^#settings-(?:login(?:-methods)?|passkeys|google)$/.test(url.hash)
     || continuation === "continue" || continuation === "continue-settings");
 }

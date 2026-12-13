@@ -573,6 +573,11 @@ changing a tag without its digest does not update the pinned image. Changing
 
 Passkeys are bound to the host name where members registered them. Before enabling member access, check passkey login in a real browser with a certificate that matches the host name. Keep that host name across deployment changes. If it must change, plan how members will register replacement keys. Members with another sign-in method can use it on the new host. For passkey-only members without a usable key, follow [manual passkey recovery](runbooks/passkey-recovery.md).
 
+### Changing an operator's email address
+
+Remove the previous address from `OPERATOR_EMAILS` and apply the change to every serving process. Confirm that the member can open the email change form as an ordinary member. Have them complete the change in Settings, confirm the account now holds the intended address, then add the new address to `OPERATOR_EMAILS` and apply the configuration. Keep access to the server configuration throughout, including when changing the only operator's address.
+
+
 ## 8. Database
 
 ### Migration compatibility during deployment

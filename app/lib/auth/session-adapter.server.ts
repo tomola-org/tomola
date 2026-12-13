@@ -7,6 +7,8 @@ import { PgTransaction } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "~/lib/db/client.server";
 import * as schema from "~/lib/db/schema";
 import { RETENTION, DAY_MS } from "~/lib/retention";
+import { lockEmailAddresses } from "./email-address.server";
+import { eq } from "drizzle-orm";
 import { invitationRequired } from "./invitation-ref.server";
 import { redeemSignupInvitation, type SignupInvitationGrant } from "./signup-invitation.server";
 import { DCR_JWKS_DISCOVERY_ID } from "~/lib/mcp/cimd.server";
@@ -130,6 +132,10 @@ export function sessionAdapter(db: Db, signupGrants = new Map<string, SignupInvi
         if (!id || !email || !grant) throw invitationRequired();
         try {
           return await connection.transaction(async tx => {
+            const secret = typeof options.secret === "string" ? options.secret : undefined;
+            await lockEmailAddresses(tx, [email], secret);
+            const [owner] = await tx.select({ id: schema.user.id }).from(schema.user).where(eq(schema.user.email, email));
+            if (owner) throw invitationRequired();
             await redeemSignupInvitation(tx, id, email, grant);
             return await makeAdapter(tx).create<T, R>(query);
           });

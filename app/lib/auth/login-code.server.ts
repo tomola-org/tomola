@@ -5,7 +5,7 @@ import type { Db } from "~/lib/db/client.server";
 import { rateLimits, verification } from "~/lib/db/schema";
 import { parseInvitationRef, type InvitationRef } from "./invitation-ref.server";
 import { hashMagicLinkToken } from "./plugins";
-import { addressHasher } from "./magic-link.server";
+import { addressHasher, emailAddressLockKey, lockEmailAddressKey } from "./email-address.server";
 import { browserNonceDigest, validBrowserNonce } from "./magic-link-browser.server";
 
 export const loginCodeLinkIdentifier = (token: string) => `magic-link-code-link:${hashMagicLinkToken(token)}`;
@@ -16,7 +16,7 @@ const DAY_MS = 86_400_000;
 // IP comes from clientAddress, including its already normalized IPv6 /64.
 // Browser secrets bind decryption, but cannot serve as an abuse budget.
 const failureKeys = (value: Envelope, ip: string | null) => ({
-  address: `magic-link-code:email:${value.address}`,
+  address: emailAddressLockKey(value.address),
   source: `magic-link-code:email-ip:${createHash("sha256").update(`${value.address}:${ip ?? "unknown"}`).digest("hex")}`,
 });
 async function failureCount(db: Db, key: string, now: Date) {
@@ -46,13 +46,16 @@ export async function decodeLoginCode(db: Db, input: { id: string; code: string;
   const nonce = input.nonce;
   const normalized = input.code.length <= 64 ? input.code.replace(/[\s-]/g, "") : "";
   return db.transaction(async tx => {
+    const lookup = eq(verification.identifier, loginCodeIdentifier(input.id));
+    const [issued] = await tx.select({ value: verification.value }).from(verification).where(lookup);
+    if (!issued) return null;
+    // Match the lock order used by credential invalidation and address changes.
+    const keys = failureKeys(JSON.parse(issued.value) as Envelope, input.ip);
+    await lockEmailAddressKey(tx, keys.address);
     const now = input.now ?? new Date();
-    const [row] = await tx.select().from(verification).where(eq(verification.identifier, loginCodeIdentifier(input.id))).for("update");
+    const [row] = await tx.select().from(verification).where(lookup).for("update");
     if (!row || row.expiresAt <= now) return null;
     const value = JSON.parse(row.value) as Envelope;
-    const keys = failureKeys(value, input.ip);
-    // Different codes and sources must share the recipient's aggregate lock.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${keys.address}, 0))`);
     if (value.failures >= 5 || await failureCount(tx, keys.source, now) >= 20 || await failureCount(tx, keys.address, now) >= 100) return null;
     let token: string | null = null;
     try {

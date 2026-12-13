@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { aiQuestionReports, appeals, chatAccessLog, chatMessages, chatNushiRequests, chatNushiReservations, chatReportSnapshots, chatTranslationReports, draftTranslationRetryUses, entries, entryEditProposals, invitationNoteTranslations, invitations, jobs, llmUsage, media, mediaUploadTickets, moderationActions, notifications, nushiAnswers, nushiReports, nushiRequests, nushiReservations, pushDeliveries, pushSubscriptions, oauthClient, oauthRefreshToken, rateLimits, reports, session, signingChallenges, suspendedEmailHashes, user, verification, villageProposals, villageReportSnapshots, villages, oauthAccessToken, oauthClientAssertion } from "~/lib/db/schema";
+import { aiQuestionReports, appeals, chatAccessLog, chatMessages, chatNushiRequests, chatNushiReservations, chatReportSnapshots, chatTranslationReports, draftTranslationRetryUses, emailChanges, entries, entryEditProposals, invitationNoteTranslations, invitations, jobs, llmUsage, media, mediaUploadTickets, moderationActions, notifications, nushiAnswers, nushiReports, nushiRequests, nushiReservations, pushDeliveries, pushSubscriptions, oauthClient, oauthRefreshToken, rateLimits, reports, session, signingChallenges, suspendedEmailHashes, user, verification, villageProposals, villageReportSnapshots, villages, oauthAccessToken, oauthClientAssertion } from "~/lib/db/schema";
 import { runMaintenanceCleanup } from "~/lib/jobs/maintenance-jobs.server";
 import { addMember, createTestDb } from "./helpers/db";
 import { auditRetentionTransactions, expectBoundedTransactions } from "./helpers/retention";
@@ -91,6 +91,11 @@ it("drains every maintenance category's 350-row backlog within one invocation", 
     expiresAt: OLD, createdAt: new Date(OLD.getTime() - 300_000), ...(i % 2 === 0 ? { consumedAt: new Date(OLD.getTime() - 60_000) } : {}),
   })));
   await db.insert(suspendedEmailHashes).values(each(i => ({ hash: `expired-hash-${i}`, expiresAt: OLD })));
+  const expiredChange = (i: number) => ({ userId: "a", previousEmailHash: `previous-email-${i}`, changedAt: proposalCreated, expiresAt: OLD });
+  await db.insert(emailChanges).values(each(i => ({ ...expiredChange(i), id: `member-change-${i}` })));
+  await db.insert(emailChanges).values(each(i => ({
+    ...expiredChange(i), id: `operator-change-${i}`, operatorId: "a", reason: "Reassignment", identityVerification: "Checked independently",
+  })));
   const imageId = (i: number) => i.toString(16).padStart(64, "0");
   await db.insert(media).values(each(i => ({ id: imageId(i), avatar: true, bytes: Buffer.from("image"), mime: "image/webp", width: 256, height: 256, byteSize: 5, uploadedBy: "a", uploadedAt: OLD })));
   await db.insert(reports).values(each(i => ({ avatarUserId: "a", avatarMediaId: imageId(i), reporterId: "a", reason: "other", status: "resolved", handledAt: OLD })));
@@ -99,7 +104,7 @@ it("drains every maintenance category's 350-row backlog within one invocation", 
   await db.insert(media).values(each(i => ({ id: villageImageId(i), avatar: true, villageId: village.id, bytes: Buffer.from("image"), mime: "image/webp", width: 256, height: 256, byteSize: 5, uploadedBy: "a", uploadedAt: OLD })));
   for (const [i, report] of villageReports.entries()) await db.update(reports).set({ iconMediaId: villageImageId(i) }).where(eq(reports.id, report.id));
   await db.insert(moderationActions).values(each(i => ({ action: "clear_village_icon", targetVillageId: village.id, iconMediaIdBefore: villageImageId(i), actorId: "a", reason: "other", createdAt: OLD })));
-  const tables = [nushiReports, nushiReservations, chatNushiReservations, aiQuestionReports, suspendedEmailHashes, rateLimits, verification, session, chatAccessLog, notifications, pushDeliveries, pushSubscriptions, llmUsage, signingChallenges, jobs, draftTranslationRetryUses, villageReportSnapshots, chatReportSnapshots, chatTranslationReports, invitations, invitationNoteTranslations, oauthClient, oauthRefreshToken, moderationActions, reports, media, entryEditProposals, villageProposals, oauthAccessToken, oauthClientAssertion, mediaUploadTickets];
+  const tables = [nushiReports, nushiReservations, chatNushiReservations, aiQuestionReports, suspendedEmailHashes, emailChanges, rateLimits, verification, session, chatAccessLog, notifications, pushDeliveries, pushSubscriptions, llmUsage, signingChallenges, jobs, draftTranslationRetryUses, villageReportSnapshots, chatReportSnapshots, chatTranslationReports, invitations, invitationNoteTranslations, oauthClient, oauthRefreshToken, moderationActions, reports, media, entryEditProposals, villageProposals, oauthAccessToken, oauthClientAssertion, mediaUploadTickets];
   await auditRetentionTransactions(db, tables);
 
   const results = await runMaintenanceCleanup(db, NOW);
@@ -107,16 +112,16 @@ it("drains every maintenance category's 350-row backlog within one invocation", 
   for (const [category, result] of Object.entries(results)) {
     expect(result, category).toMatchObject({ removed: category === "entry_content" ? 0 : category === "identity_avatar_media" ? SIZE * 2 : SIZE, remaining: 0, stop: "complete" });
   }
-  expect(Object.keys(results)).toHaveLength(tables.length + 8);
+  expect(Object.keys(results)).toHaveLength(tables.length + 9);
   expect(await db.select().from(nushiReports)).toEqual([]);
   expect(await db.select().from(draftTranslationRetryUses)).toEqual([currentRetryUse]);
   expect((await db.select().from(oauthRefreshToken)).every(row => row.rotationReplayResponse === null)).toBe(true);
   // An invitation loses its recipient and then its note in separate batches.
   // Jobs include old finished rows, checkpoint redaction and queued-note removal.
-  await expectBoundedTransactions(db, SIZE * (tables.length + 8));
+  await expectBoundedTransactions(db, SIZE * (tables.length + 9));
   const { rows } = await db.execute(sql`select table_name, count(*)::int as changed from retention_changes group by table_name`) as { rows: { table_name: string; changed: number }[] };
   expect(rows).toHaveLength(tables.length);
-  for (const row of rows) expect(row.changed, row.table_name).toBe(SIZE * (row.table_name === "jobs" ? 3 : ["nushi_reports", "invitations", "oauth_refresh_token", "reports", "moderation_actions", "media"].includes(row.table_name) ? 2 : 1));
+  for (const row of rows) expect(row.changed, row.table_name).toBe(SIZE * (row.table_name === "jobs" ? 3 : ["nushi_reports", "email_changes", "invitations", "oauth_refresh_token", "reports", "moderation_actions", "media"].includes(row.table_name) ? 2 : 1));
 });
 
 it("drains automated chat evidence and assessment copies without protected cases filling the batch", { timeout: 30_000 }, async () => {

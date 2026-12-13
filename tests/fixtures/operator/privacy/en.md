@@ -20,7 +20,7 @@ Test content for Processing services.
 
 ## 5. Retention
 
-Test content for Retention.
+Test content for Retention. Members can change their email address. A notice goes to the previous address and a keyed hash of that address is kept for 30 days.
 
 ## 6. Contact
 

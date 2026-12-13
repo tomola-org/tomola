@@ -58,6 +58,7 @@ const reauthMessages = {
   "connect-google": m.reauth_for_connect_google,
   "disconnect-google": m.reauth_for_disconnect_google,
   tokens: m.reauth_for_tokens,
+  "change-email": m.reauth_for_change_email,
 };
 
 // Account and AI connection flows still identify their purpose by the return page.

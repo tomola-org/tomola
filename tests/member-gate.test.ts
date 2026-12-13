@@ -112,6 +112,7 @@ describe("every write path goes through the writer gate", () => {
       ["Nushi refresh", () => import("~/routes/nushi-action") as never, "/nushi/action", {}, { intent: "refresh", answerId: "1" }],
       ["vote", () => import("~/routes/vote"), "/vote", {}, { entryId: id, on: "1" }],
       ["stance (choose, change, withdraw)", () => import("~/routes/stance"), "/stance", {}, { questionId: id, position: "agree", version: "0" }],
+      ["settings email", () => import("~/routes/settings-email"), "/settings/email", {}, { intent: "confirm", code: "000000" }],
       ["settings-tokens (create)", () => import("~/routes/settings-tokens"), "/settings/tokens", {}, { intent: "create", name: "n", kind: "read" }],
       ["invites-new", () => import("~/routes/invites-new"), "/invites/new", {}, { email: "x@example.com" }],
       ["village address suggestion", () => import("~/routes/village-slug-suggest"), "/villages/suggest-slug", {}, { name: "京都" }],

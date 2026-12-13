@@ -54,7 +54,7 @@ export type Reader = Member | { db: Db; user?: never; profile?: never };
 
 // Browser account controls, draft and proposal review, and suspension and appeals.
 const memberControlPaths = [
-  /^\/settings(?:\/(?:chat|connections|delete-account|media|stances|tokens))?\/?$/i,
+  /^\/settings(?:\/(?:chat|connections|delete-account|email|media|stances|tokens))?\/?$/i,
   /^\/(?:mcp\/consent|suspended)\/?$/i,
   /^\/drafts\/autosave\/?$/i, // The draft editor verifies that its saved draft still exists.
 ];

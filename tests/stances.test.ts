@@ -6,7 +6,7 @@ import { readDistributions } from "~/lib/distribution.server";
 import { createReply, createTopic, editEntry, getEditableEntry, softDeleteEntry } from "~/lib/entries.server";
 import { hideEntry, unhideEntry, type Actor } from "~/lib/moderation.server";
 import { changeHomeArea } from "~/lib/profiles.server";
-import { addressHasher } from "~/lib/auth/magic-link.server";
+import { addressHasher } from "~/lib/auth/email-address.server";
 import { authSecret } from "~/lib/auth/secret.server";
 import { hitMemberLimit, hitStanceQuestionLimit, MEMBER_RATE_LIMITS, STANCE_PER_QUESTION_LIMIT, stanceQuestionLimitKey } from "~/lib/rate-limit.server";
 import { deleteAllStanceRecords, deleteStanceRecord, listOwnStanceRecords, loadOwnStances, rewriteStanceAreas, setStance } from "~/lib/stances.server";

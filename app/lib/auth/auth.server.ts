@@ -11,7 +11,7 @@ import { finishGoogleFlow, googleInvitationRef, prepareGoogleFlow, validateGoogl
 import { getDb, type Db, type Tx } from "~/lib/db/client.server";
 import { sessionAdapter, sessionWriteScope } from "./session-adapter.server";
 import { passkeySessionPlugin } from "./passkey-session.server";
-import { internalLogin, linkedGoogle, markVerifiedLogin, passkeyChallengeRevoked, passkeyChallenges, verifiedEmailLogin, verifiedLogin } from "./login-method.server";
+import { emailLoginIsCurrent, internalLogin, invalidatePendingEmailChange, linkedGoogle, loginEmail, markVerifiedLogin, passkeyChallengeRevoked, passkeyChallenges, verifiedEmailLogin, verifiedLogin } from "./login-method.server";
 import { loginReauthentication } from "./login-reauthentication.server";
 import { enqueuePasskeyNotice } from "./passkeys.server";
 import { lockSigningMember, SigningError } from "~/lib/signing.server";
@@ -54,6 +54,7 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
     if (current?.user.id !== userId || current.session.id !== state.serverContext?.linkSessionId || !await loginReauthentication(tx, userId, current.session.id)) {
       throw new APIError("UNAUTHORIZED", { code: "google_reauth", message: "Reauthentication required" });
     }
+    await invalidatePendingEmailChange(tx, userId);
     await enqueuePasskeyNotice(tx, userId, "google_connected", "", new Date());
   };
   const auth = betterAuth({
@@ -96,8 +97,12 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
         ctx.context.internalAdapter = { ...adapter, consumeVerificationValue: async identifier => {
           const value = await adapter.consumeVerificationValue(identifier);
           if (identifier === expected && value?.identifier === expected && value.expiresAt.getTime() > Date.now()) {
-            const email = verifiedEmailLogin.getStore();
-            markVerifiedLogin(ctx.context, { method: email?.method ?? "email_link", at: email?.fresh === false ? null : new Date(), sourceSessionId: email?.sourceSessionId });
+            const flow = verifiedEmailLogin.getStore();
+            const email = loginEmail(value.value);
+            if (email) markVerifiedLogin(ctx.context, {
+              method: flow?.method ?? "email_link", at: flow?.fresh === false ? null : new Date(),
+              sourceSessionId: flow?.sourceSessionId, emailProof: { email, issuedAt: value.createdAt },
+            });
           }
           if (passkeyAuthentication && value) {
             const challenge = JSON.parse(value.value) as { type?: string; userData?: { id?: string }; sessionId?: string };
@@ -156,6 +161,7 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
             try { await lockSigningMember(tx, value.userId); }
             catch (error) { if (error instanceof SigningError) throw reject(); throw error; }
             const [profile] = await tx.select({ passkeyOnly: profiles.passkeyOnly }).from(profiles).where(eq(profiles.userId, value.userId));
+            if ((proof.method === "email_link" || proof.method === "email_code") && !await emailLoginIsCurrent(tx, value.userId, proof.emailProof)) throw reject();
             if (profile?.passkeyOnly && proof.method !== "passkey") throw reject();
             if (proof.method === "google" && !(await linkedGoogle(tx, value.userId, proof.googleSubject))) throw reject();
             const challenge = proof.credentialId && context ? passkeyChallenges.get(context.context) : undefined;
