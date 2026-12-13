@@ -242,6 +242,7 @@ export default function Invite({ loaderData, actionData }: Route.ComponentProps)
       </> : <>
         <p><span className="block">{m.entry_intro()}</span><span className="block">{m.invite_about()}</span></p>
         {loaderData.email && <p className="break-words">{m.invite_for({ email: loaderData.email })}</p>}
+        {loaderData.trialRequired && <p className="ui-help text-muted-foreground">{participationCopy(policy, getLocale()).invitationRestriction}</p>}
         {loaderData.google && <GoogleLoginError error={loaderData.google.error} />}
         <div className="space-y-4">
           <Form method="post" className="space-y-2">
@@ -265,10 +266,7 @@ export default function Invite({ loaderData, actionData }: Route.ComponentProps)
             </div>
           </>}
         </div>
-        {(loaderData.trialRequired || loaderData.publicReading) && <div className="space-y-2">
-          {loaderData.trialRequired && <p className="ui-help text-muted-foreground">{participationCopy(policy, getLocale()).invitationRestriction}</p>}
-          {loaderData.publicReading && <p className="ui-help text-muted-foreground">{m.public_reading_onboarding()}{" "}<Link to="/" className="whitespace-nowrap underline">{m.invite_read_posts()}</Link></p>}
-        </div>}
+        {loaderData.publicReading && <p className="ui-help text-muted-foreground">{m.public_reading_onboarding()}{" "}<Link to="/" className="whitespace-nowrap underline">{m.invite_read_posts()}</Link></p>}
       </>}
     </main>
     </>

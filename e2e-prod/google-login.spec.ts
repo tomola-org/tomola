@@ -91,7 +91,7 @@ test("Google entrypoints and privacy text follow the feature flag without pre-bu
   await expect(main.getByText(enMessages.login_or, { exact: true })).toHaveCount(enabled ? 1 : 0);
   await expect(main.getByText(googleHelp, { exact: true })).toHaveCount(enabled ? 1 : 0);
   await expect(main.getByText(enMessages.invite_google_shared, { exact: true })).toHaveCount(0);
-  const order = [recipient, enMessages.invite_submit, enMessages.invite_next];
+  const order = [recipient, enMessages.invite_excluded_countries, enMessages.invite_submit, enMessages.invite_next];
   if (enabled) {
     await expect(google).toBeVisible();
     await expect(main.getByText(enMessages.login_or, { exact: true })).toBeVisible();
@@ -150,7 +150,7 @@ test("Google navigation sends no invitation Referer and cancellation preserves e
   await expect(alert.locator(":scope > *")).toHaveText(alertMessages);
   await expect(email).toBeVisible();
   await expect(google).toBeVisible();
-  const order = [...alertMessages, enMessages.invite_submit, enMessages.google_continue];
+  const order = [enMessages.invite_excluded_countries, ...alertMessages, enMessages.invite_submit, enMessages.google_continue];
   expect((await page.locator("main p, main button").allTextContents()).filter(text => order.includes(text))).toEqual(order);
   const log = fs.readFileSync(state().serverLog, "utf8");
   expect(log).not.toContain(new URL(invitation).pathname.split("/").at(-1)!);

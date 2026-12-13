@@ -37,5 +37,5 @@ it.each([true, false])("shows plain residence restrictions only when trial parti
   const html = await renderInRouter(() => routeElement(Invite, { loaderData }), `/invite/${token}`);
   expect(html).not.toContain('href="/terms#s2"');
   expect(html.includes(testOperator.participation.copy.en.invitationRestriction)).toBe(required);
-  if (required) expect(html.indexOf(testOperator.participation.copy.en.invitationRestriction)).toBeGreaterThan(html.indexOf(m.invite_submit()));
+  if (required) expect(html.indexOf(testOperator.participation.copy.en.invitationRestriction)).toBeLessThan(html.indexOf(m.invite_submit()));
 });
