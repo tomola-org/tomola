@@ -4,6 +4,7 @@ import { entries } from "~/lib/db/schema";
 import { principlesIndexVersions } from "~/lib/principles.server";
 import { indexablePage, type IndexableVersion } from "~/lib/search-indexing.server";
 import { loadTopicIndexVersions, publicIndexTopic } from "~/lib/topic-indexing.server";
+import { loadVillageIndexVersions, VILLAGE_INDEX_BATCH } from "~/lib/village-indexing.server";
 import type { SearchIndexing } from "~/lib/search-indexing";
 
 const MAX_URLS = 50_000;
@@ -30,12 +31,23 @@ function editions(origin: string, path: string, versions: readonly IndexableVers
   return [xmlUrl(neutral, neutralModified), ...versions.map(({ lang, lastmod }) => xmlUrl(indexablePage(origin, path, lang, versions)!, lastmod))];
 }
 
-type UrlGroup = { id: number; urls: string[] };
+type Cursor = number | string;
+type UrlGroup = { id: Cursor; urls: string[] };
 
-async function* sitemapGroups(db: Db, origin: string, after: number): AsyncGenerator<UrlGroup> {
-  if (after === 0) {
+async function* sitemapGroups(db: Db, origin: string, cursor: Cursor): AsyncGenerator<UrlGroup> {
+  let after = typeof cursor === "number" ? cursor : 0;
+  if (cursor === 0) {
     yield { id: 0, urls: [xmlUrl(indexablePage(origin, "/", null)!)] };
     yield { id: 0, urls: editions(origin, "/principles", principlesIndexVersions()) };
+  }
+  if (after === 0) {
+    let afterSlug = typeof cursor === "string" ? cursor : "";
+    for (;;) {
+      const batch = await loadVillageIndexVersions(db, { afterSlug });
+      for (const { slug, versions } of batch) yield { id: slug, urls: editions(origin, `/v/${slug}`, versions) };
+      if (batch.length < VILLAGE_INDEX_BATCH) break;
+      afterSlug = batch[batch.length - 1].slug;
+    }
   }
   for (;;) {
     const batch = await db.select({
@@ -52,9 +64,9 @@ async function* sitemapGroups(db: Db, origin: string, after: number): AsyncGener
   }
 }
 
-// Keep language variants together. A child starts after the last topic in the
-// preceding file, so serving one child can seek directly to its batch.
-export async function* sitemapPages(groups: AsyncIterable<UrlGroup>, after: number, limits = { urls: MAX_URLS, bytes: MAX_BYTES }) {
+// Keep language variants together. A child starts after the last village or
+// topic in the preceding file, so it can seek directly to its batch.
+export async function* sitemapPages(groups: AsyncIterable<UrlGroup>, after: Cursor, limits = { urls: MAX_URLS, bytes: MAX_BYTES }) {
   const framing = Buffer.byteLength(URLSET + END);
   let bytes = framing;
   let count = 0;
@@ -79,18 +91,21 @@ export async function* sitemapPages(groups: AsyncIterable<UrlGroup>, after: numb
   if (count > 0) yield { after, body: URLSET + lines.join("") + END };
 }
 
-export async function buildSitemap(db: Db, origin: string, after: number | null): Promise<string | null> {
+export async function buildSitemap(db: Db, origin: string, after: Cursor | null): Promise<string | null> {
   const start = after ?? 0;
   const pages = sitemapPages(sitemapGroups(db, origin, start), start);
   let single: string | null = null;
-  const offsets: number[] = [];
+  const offsets: Cursor[] = [];
   for await (const page of pages) {
     if (after !== null) return page.body;
     offsets.push(page.after);
     single = offsets.length === 1 ? page.body : null;
   }
   if (offsets.length <= 1) return single;
-  const links = offsets.map(offset => `<sitemap><loc>${escapeXml(`${origin}/sitemap.xml?after=${offset}`)}</loc></sitemap>\n`);
+  const links = offsets.map(offset => {
+    const query = typeof offset === "number" ? `after=${offset}` : `after=0&afterVillage=${encodeURIComponent(offset)}`;
+    return `<sitemap><loc>${escapeXml(`${origin}/sitemap.xml?${query}`)}</loc></sitemap>\n`;
+  });
   const index = `${XML}<sitemapindex ${NS}>\n${links.join("")}</sitemapindex>\n`;
   if (links.length > MAX_URLS || Buffer.byteLength(index) > MAX_BYTES) throw new Error("Sitemap index exceeds its file limits");
   return index;

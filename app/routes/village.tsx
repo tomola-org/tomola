@@ -30,6 +30,11 @@ import { Button, buttonVariants } from "~/components/ui/button";
 import { PersistentDetails } from "~/components/persistent-details";
 import { getReader, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
 import { displayLangFor, langCarry, readingLanguageChoice, screenReadLangsFor, villageReaderFor } from "~/lib/display-lang.server";
+import { enabledLangs } from "~/lib/enabled-langs.server";
+import { indexingMeta } from "~/lib/search-indexing";
+import { indexingOriginFor } from "~/lib/search-indexing-config.server";
+import { indexablePage, normalizeIndexLanguage, setDocumentIndexing } from "~/lib/search-indexing.server";
+import { loadVillageIndexVersions } from "~/lib/village-indexing.server";
 import { decideVillageLangOf, localizeVillage, localizeVillages } from "~/lib/village-translations.server";
 import { VillageTranslationNote, VILLAGE_ORIGINAL_PARAM } from "~/components/village-translation-note";
 import { VillageSourceLang } from "~/components/village-source-lang";
@@ -73,26 +78,29 @@ export function meta({ loaderData, location, matches }: Route.MetaArgs) {
   if (!loaderData) return [];
   const { village } = loaderData;
   // The description is in the language of the screen when its translation is shown, and in the language it was written in otherwise.
-  const lang = village.translation?.shown ? getLocale() : loaderData.source.lang ?? getLocale();
+  const lang = village.translation?.shown ? (loaderData.indexing ? loaderData.readingLanguage.current : getLocale()) : loaderData.source.lang ?? getLocale();
   const name = villageName(village);
-  return [...readingRobotsMeta(matches), { title: name },
-    ...sharePreviewMeta(matches, location, { type: "website", title: name, description: villageDescription(village) ? previewText(villageDescription(village), lang) : null, lang }),
+  return [...indexingMeta(loaderData.indexing, readingRobotsMeta(matches)), { title: name },
+    ...sharePreviewMeta(matches, location, { type: "website", title: name, description: villageDescription(village) ? previewText(villageDescription(village), lang) : null, lang }, loaderData.indexing?.canonical),
     { tagName: "link" as const, rel: "alternate", type: "text/markdown", href: `/v/${village.slug}.md${listAlternateQuery(location.search)}` },
     // An ended village has no feed (nothing new will come).
     ...(loaderData.ended ? [] : feedAlternate(matches, `/v/${village.slug}/feed.xml`, name, location))];
 }
-export async function loader({ request, params }: Route.LoaderArgs) {
+export async function loader({ request, params, context }: Route.LoaderArgs) {
   if (!villagesEnabled()) throw data("Not found", { status: 404 });
   const { db, user, profile } = await getReader(request);
   const village = await villageBySlug(db, params.slug);
   if (!village) throw data("Not found", { status: 404 });
+  const url = new URL(request.url);
+  const origin = indexingOriginFor(request);
+  const path = `/v/${village.slug}`;
+  if (origin) normalizeIndexLanguage(url, enabledLangs(), path);
   const order = parseOrder(request);
   const asksOnly = parseAsks(request);
   const titledOnly = !asksOnly && parseLong(request);
   const viewer = user ? await getViewer(db, user) : undefined;
   const membership = user ? await villageMembership(db, village.id, user.id) : null;
   const operator = viewer?.scope.operator ?? false;
-  const url = new URL(request.url);
   const rosterPage = parsePageParam(url.searchParams.get("membersPage"));
   const invitesPage = parsePageParam(url.searchParams.get("invitesPage"));
   if (rosterPage === null || invitesPage === null) throw data("Not found", { status: 404 });
@@ -103,8 +111,19 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const peekId = user ? readPeekParam(url) : null;
   // The name and description in the reader's language when they were written in another; ?vorig=1 keeps the original. `source` is always the original, for the owner's form.
   const nushiPage = await villageNushiAvailable(db, village);
-  const localized = await localizeVillage(db, publicVillage(village), villageReaderFor(request, profile), { original: url.searchParams.get(VILLAGE_ORIGINAL_PARAM) === "1" });
+  const reader = villageReaderFor(request, profile);
+  const localized = await localizeVillage(db, publicVillage(village), reader, { original: url.searchParams.get(VILLAGE_ORIGINAL_PARAM) === "1" });
+  let indexing = null;
+  if (origin && village.slug && [...url.searchParams.keys()].every(key => key === "lang")) {
+    const [result] = await loadVillageIndexVersions(db, { slug: village.slug });
+    const shownLang = localized.translation?.shown ? reader.displayLang : village.sourceLang;
+    // A concurrent edit can make the displayed texts differ from the current edition.
+    if (result?.versions.some(version => version.lang === shownLang && version.name === localized.name && version.description === localized.description)) {
+      indexing = setDocumentIndexing(context, indexablePage(origin, path, url.searchParams.get("lang"), result.versions, shownLang));
+    }
+  }
   return {
+    ...(origin ? { indexing } : {}),
     ...(resolveReportId !== null ? { resolveReportId } : {}),
     ...(villageChatEnabled() ? { chat: { joined: membership?.joined ?? false, unread: user && membership?.joined ? await chatUnreadCount(db, user.id, village.id) : 0 } } : {}),
     ...(user && profile ? { reported: await openVillageReportTargets(db, village.id, user.id) } : {}),

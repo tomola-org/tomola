@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { RouterContextProvider } from "react-router";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { entries, jobs, profiles, translations, villages } from "~/lib/db/schema";
+import { entries, jobs, profiles, translations, villages, villageTranslations } from "~/lib/db/schema";
 import { createTopic } from "~/lib/entries.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { prepareUiLocale } from "~/lib/http/member-locale.server";
@@ -12,11 +12,13 @@ import { searchIndexingMiddleware } from "~/lib/search-indexing.server";
 import { sitemapPages } from "~/lib/sitemap.server";
 import { assertStartupConfig } from "~/lib/startup-checks.server";
 import { topicIndexVersions, type IndexTranslation } from "~/lib/topic-indexing.server";
+import { SAME_AS_SOURCE, villageSourceHash } from "~/lib/village-translations.server";
 import * as home from "~/routes/home";
 import * as principles from "~/routes/principles";
 import * as sitemap from "~/routes/sitemap";
 import * as topic from "~/routes/topic";
 import * as topicTranslations from "~/routes/topic-translations";
+import * as villagePage from "~/routes/village";
 import { routeMeta } from "./helpers/route-fixtures";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { setTestLocale } from "./stubs/paraglide-runtime";
@@ -102,6 +104,7 @@ describe("public search pages", () => {
   let translatedOther: number;
   const sourceBody = "公開の話題です。";
   const rootData = { publicReading: true, siteOrigin: origin, enabledLangs: ["ja", "en", "fr", "zh-Hans"] } as const;
+  const villagePath = "/v/maple-reading";
 
   beforeAll(async () => {
     h = await setupRouteHarness();
@@ -140,6 +143,30 @@ describe("public search pages", () => {
     // A second reply page without rendering a hundred fixture bodies during setup.
     await h.db.insert(entries).values(Array.from({ length: 101 }, () => ({ kind: "reply", threadId: id, authorId: author, lang: "ja", body: "Fixture reply" })));
     await h.db.update(entries).set({ replyCount: 101 }).where(eq(entries.id, id));
+
+    const [maple, empty, ended, river, language, unknown] = await h.db.insert(villages).values([
+      { kind: "open", slug: "maple-reading", sourceLang: "ja", name: "かえでの読書会", description: "本を読みます。" },
+      { kind: "open", slug: "quiet-reading", sourceLang: "ja", name: "静かな読書会" },
+      { kind: "open", slug: "ended-reading", sourceLang: "ja", endedAt: edited, name: "終わった読書会" },
+      { kind: "invite_public", slug: "river-reading", sourceLang: "fr", name: "Lecture au bord de l’eau" },
+      { kind: "open", slug: "fr", language: "fr", sourceLang: "ja", system: true },
+      { kind: "open", slug: "unnamed-language", name: "Source language unset" },
+    ]).returning();
+    const placeTopic = (villageId: string) => ({ kind: "topic", villageId, authorId: author, lang: "ja", title: "読む本", body: "本の紹介です。" });
+    await h.db.insert(entries).values([
+      ...Array.from({ length: 41 }, () => placeTopic(maple.id)),
+      { ...placeTopic(empty.id), hiddenAt: edited }, { ...placeTopic(empty.id), deletedAt: edited },
+      ...[ended, river, language, unknown].map(village => placeTopic(village.id)),
+    ]);
+    const current = { villageId: maple.id, sourceHash: villageSourceHash(maple), state: "ready" } as const;
+    await h.db.insert(villageTranslations).values([
+      { ...current, lang: "en", name: "Maple Reading", description: "We read books." },
+      { ...current, lang: "fr", name: "Lecture sous l’érable", description: "Nous lisons des livres." },
+      { ...current, lang: "de", sourceHash: "a".repeat(64), name: "Lesekreis", description: "Wir lesen Bücher." },
+      { ...current, lang: "es", state: "failed", errorCode: SAME_AS_SOURCE },
+      // A name that came back unchanged is stored as null and read in the original.
+      { ...current, lang: "ko", name: null, description: "책을 읽습니다." },
+    ]);
   });
 
   beforeEach(() => {
@@ -178,6 +205,124 @@ describe("public search pages", () => {
     }))) as Response;
     return { ...result, ui, response };
   }
+
+  const villageArgs = (req: Request) => ({ ...args(req), params: { slug: new URL(req.url).pathname.split("/")[2].replace(/\.data$/, "") } });
+  const loadSitemap = (path = "/sitemap.xml") => sitemap.loader(args(request(path)) as Parameters<typeof sitemap.loader>[0]);
+  async function visitVillage(path: string, init?: RequestInit) {
+    const routeArgs = villageArgs(request(path, init));
+    await prepareUiLocale(routeArgs.request);
+    await prepareSearchUiLocale(routeArgs.request);
+    const ui = negotiateUiLocale(routeArgs.request, enabledLangs(), getRequestUiLocale(routeArgs.request)).locale;
+    setTestLocale(ui);
+    try {
+      const page = await villagePage.loader(routeArgs);
+      const { pathname, search } = routeArgs.url;
+      const tags = routeMeta(villagePage.meta, { loaderData: page, rootData, location: { pathname, search } });
+      const response = await searchIndexingMiddleware(routeArgs, async () => withLocaleHeaders(new Response(null, {
+        headers: { "Content-Type": "text/html", ...villagePage.headers() },
+      }))) as Response;
+      return { page, tags, response, ui };
+    } finally {
+      setTestLocale("en");
+    }
+  }
+
+  describe("village editions", () => {
+    beforeEach(() => {
+      vi.stubEnv("VILLAGES", "1");
+      vi.stubEnv("ENABLED_LANGS", "ja,en,fr,zh-Hans,de,es,ko");
+    });
+
+    it("publishes the default list in its original and translated editions", async () => {
+      for (const [suffix, lang, name, description] of [
+        ["", "ja", "かえでの読書会", "本を読みます。"],
+        ["?lang=ja", "ja", "かえでの読書会", "本を読みます。"],
+        ["?lang=en", "en", "Maple Reading", "We read books."],
+        ["?lang=ko", "ko", "かえでの読書会", "책을 읽습니다."],
+      ]) {
+        const path = suffix ? villagePath + suffix : "/v/MAPLE-READING";
+        const { page, tags, response, ui } = await visitVillage(path);
+        const canonical = `${origin}${villagePath}${suffix}`;
+        expect(ui).toBe(lang);
+        expect(page.village).toMatchObject({ name, description });
+        expect(response.headers.get("X-Robots-Tag")).toBeNull();
+        expect(tags).not.toContainEqual({ name: "robots", content: "noindex" });
+        expect(tags).toContainEqual(expect.objectContaining({ rel: "canonical", href: canonical }));
+        expect(tags).toContainEqual({ property: "og:url", content: canonical });
+        expect(tags.filter(tag => "hrefLang" in tag)).toEqual([
+          expect.objectContaining({ hrefLang: "ja", href: `${origin}${villagePath}?lang=ja` }),
+          expect.objectContaining({ hrefLang: "en", href: `${origin}${villagePath}?lang=en` }),
+          expect.objectContaining({ hrefLang: "ko", href: `${origin}${villagePath}?lang=ko` }),
+          expect.objectContaining({ hrefLang: "x-default", href: `${origin}${villagePath}` }),
+        ]);
+      }
+      expect((await visitVillage(`${villagePath}.data`)).ui).toBe("ja");
+      const subpage = request(`${villagePath}/chat`);
+      await prepareSearchUiLocale(subpage);
+      expect(negotiateUiLocale(subpage, enabledLangs()).locale).toBe("en");
+      const previewOriginal = await visitVillage("/v/river-reading?lang=fr");
+      expect(previewOriginal.page.indexing?.canonical).toBe(`${origin}/v/river-reading?lang=fr`);
+      const explicit = await visitVillage(`${villagePath}?lang=en`, { headers: { Cookie: "PARAGLIDE_LOCALE=ja" } });
+      expect(explicit.ui).toBe("ja");
+      expect(explicit.tags).toContainEqual({ property: "og:locale", content: "en_US" });
+      expect(explicit.response.headers.get("X-Robots-Tag")).toBeNull();
+    });
+
+    it("rejects excluded villages, unavailable editions, alternate lists and other hosts", async () => {
+      for (const path of ["/v/fr", "/v/ended-reading", "/v/quiet-reading", "/v/unnamed-language", ...[
+        "lang=de", "lang=fr", "lang=es", "page=2", "order=activity", "asks=1", "long=1", "lang=en&vorig=1", "peek=1",
+        "membersPage=1", "invitesPage=1", "resolveReport=1", "end=confirm", "sl=en", "rl=en",
+      ].map(query => `${villagePath}?${query}`)]) {
+        const { tags, response } = await visitVillage(path);
+        noIndex(tags, response);
+      }
+      const negotiated = await visitVillage(villagePath, { headers: { "Accept-Language": "fr" } });
+      expect(negotiated.page.village.name).toBe("Lecture sous l’érable");
+      noIndex(negotiated.tags, negotiated.response);
+      const alias = await visitVillage(villagePath, { headers: { Host: "alias.example.org" } });
+      noIndex(alias.tags, alias.response);
+    });
+
+    it("adds village editions after the principles without dates or topic-page duplication", async () => {
+      const xml = await (await loadSitemap()).text();
+      const neutral = `<loc>${origin}${villagePath}</loc>`;
+      expect(xml.indexOf(`<loc>${origin}/principles?lang=en</loc>`)).toBeLessThan(xml.indexOf(neutral));
+      expect(xml.indexOf(neutral)).toBeLessThan(xml.indexOf(`<loc>${origin}/t/${id}</loc>`));
+      const villageItems = Array.from(xml.matchAll(/<url><loc>[^<]+\/v\/[^<]+<\/loc>.*?<\/url>/g), match => match[0]);
+      expect(villageItems.map(item => item.match(/<loc>(.*?)<\/loc>/)?.[1])).toEqual([
+        `${origin}${villagePath}`, `${origin}${villagePath}?lang=ja`, `${origin}${villagePath}?lang=en`, `${origin}${villagePath}?lang=ko`,
+        `${origin}/v/river-reading`, `${origin}/v/river-reading?lang=fr`,
+      ]);
+      for (const item of villageItems.slice(0, 4)) {
+        expect(item).toContain(`hreflang="ja" href="${origin}${villagePath}?lang=ja"`);
+        expect(item).toContain(`hreflang="en" href="${origin}${villagePath}?lang=en"`);
+        expect(item).toContain(`hreflang="x-default" href="${origin}${villagePath}"`);
+        expect(item).not.toContain("<lastmod>");
+      }
+      expect(await (await loadSitemap(`/sitemap.xml?after=${id}`)).text()).not.toContain("/v/");
+      const continued = await (await loadSitemap("/sitemap.xml?after=0&afterVillage=maple-reading")).text();
+      expect(continued).toContain(`<loc>${origin}/v/river-reading</loc>`);
+      expect(continued).not.toContain(neutral);
+      expect(continued).not.toContain("/principles");
+      expect((await loadSitemap(`/sitemap.xml?after=${id}&afterVillage=maple-reading`)).status).toBe(404);
+      vi.stubEnv("VILLAGES", "");
+      expect(await (await loadSitemap()).text()).not.toContain("/v/");
+    });
+
+    it("normalizes explicit language spelling only with indexing enabled", async () => {
+      const req = request("/v/MAPLE-READING?lang=EN&order=activity&lang=ja");
+      expect(await h.outcome(() => villagePage.loader(villageArgs(req)))).toMatchObject({
+        status: 301, location: `${villagePath}?lang=en&order=activity`,
+      });
+      vi.stubEnv("SEARCH_INDEXING", "");
+      const { page, tags, response, ui } = await visitVillage(villagePath);
+      expect(ui).toBe("en");
+      expect(page.village.name).toBe("Maple Reading");
+      noIndex(tags, response);
+      expect((await h.outcome(() => villagePage.loader(villageArgs(request(req.url))))).status).toBe(200);
+      expect((await loadSitemap()).status).toBe(404);
+    });
+  });
 
   it("keeps public topic pages out of search and returns no sitemap when disabled", async () => {
     vi.stubEnv("SEARCH_INDEXING", "");
