@@ -40,6 +40,7 @@
   "auth_origin_mismatch": "Cette page a été ouverte à une autre adresse. Rouvrez-la à la bonne adresse.",
   "onboarding_handle": "Nom d'utilisateur",
   "onboarding_home_area": "Langue principale",
+  "onboarding_display_name_help": "Facultatif. Si vous laissez ce champ vide, seul votre nom d’utilisateur sera affiché. Il apparaîtra avec vos publications et réponses, et les personnes non connectées pourront également le voir. Vous pourrez le modifier ultérieurement dans les paramètres.",
   "onboarding_home_area_help": "Les nouvelles publications utilisent cette langue par défaut. Quand nous comptons de combien de langues viennent les « Éclairant » et les positions, les vôtres comptent pour cette langue ; les décomptes par langue ne sont jamais affichés. Vous pourrez la changer plus tard, mais pas souvent.",
   "onboarding_read_langs": "Langues que vous lisez en original",
   "onboarding_error_handle": "Utilisez entre 2 et 30 lettres minuscules, chiffres, _ ou -. Commencez par une lettre ou un chiffre.",

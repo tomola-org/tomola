@@ -40,6 +40,7 @@
   "auth_origin_mismatch": "Esta página se abrió en una dirección diferente. Por favor, vuelva a abrirla en la dirección correcta.",
   "onboarding_handle": "Nombre de usuario",
   "onboarding_home_area": "Idioma principal",
+  "onboarding_display_name_help": "Opcional. Si lo deja vacío, solo se mostrará su nombre de usuario. Aparece junto a sus temas y respuestas, y las personas que no hayan iniciado sesión también podrán verlo. Puede cambiarlo más adelante en la configuración.",
   "onboarding_home_area_help": "Se usará por defecto para las nuevas publicaciones. Al contar de cuántos idiomas proceden las reacciones Esclarecedor y las posturas, las suyas se contarán bajo este idioma; nunca se muestran los recuentos por idioma. Podrá cambiarlo más adelante, pero no con frecuencia.",
   "onboarding_read_langs": "Idiomas que lee en el original",
   "onboarding_error_handle": "Use de 2 a 30 letras minúsculas, dígitos, _ o -. Comience con una letra o un dígito.",

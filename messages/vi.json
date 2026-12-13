@@ -40,6 +40,7 @@
   "auth_origin_mismatch": "Trang này đã được mở tại một địa chỉ khác. Vui lòng mở lại ở địa chỉ chính xác.",
   "onboarding_handle": "Tên người dùng",
   "onboarding_home_area": "Ngôn ngữ chính",
+  "onboarding_display_name_help": "Không bắt buộc. Nếu bạn để trống, chỉ tên người dùng của bạn sẽ được hiển thị. Tên này xuất hiện cùng với các bài đăng và câu trả lời của bạn, và những người chưa đăng nhập cũng có thể nhìn thấy. Bạn có thể thay đổi sau trong phần cài đặt.",
   "onboarding_home_area_help": "Các bài đăng mới sẽ mặc định dùng ngôn ngữ này. Khi chúng tôi đếm số lượng ngôn ngữ đến từ các phản hồi Có góc nhìn mới và lập trường, phần của bạn sẽ được tính theo ngôn ngữ này; số lượng theo từng ngôn ngữ không bao giờ hiển thị. Bạn có thể thay đổi sau, nhưng không được thường xuyên.",
   "onboarding_read_langs": "Các ngôn ngữ bạn đọc bằng bản gốc",
   "onboarding_error_handle": "Sử dụng từ 2 đến 30 chữ cái viết thường, chữ số, _ hoặc -. Bắt đầu bằng một chữ cái hoặc chữ số.",

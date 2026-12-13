@@ -40,6 +40,7 @@
   "auth_origin_mismatch": "此页面是在其他地址打开的。请在正确的地址重新打开。",
   "onboarding_handle": "用户名",
   "onboarding_home_area": "主要语言",
+  "onboarding_display_name_help": "选填。如果留空，将仅显示您的用户名。它会随您的帖子和回复一同显示，未登录的用户也能看到。您稍后可以在设置中进行更改。",
   "onboarding_home_area_help": "新帖子默认使用这种语言。统计“有启发”和立场来自多少种语言时，你的部分算作这种语言的人。不会显示各语言的数量。之后可以更改，但不能频繁更改。",
   "onboarding_read_langs": "您阅读原文的语言",
   "onboarding_error_handle": "使用 2 到 30 个小写字母、数字、_ 或 -。以字母或数字开头。",

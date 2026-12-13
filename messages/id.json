@@ -40,6 +40,7 @@
   "auth_origin_mismatch": "Halaman ini dibuka di alamat yang berbeda. Silakan buka kembali di alamat yang benar.",
   "onboarding_handle": "Nama pengguna",
   "onboarding_home_area": "Bahasa utama",
+  "onboarding_display_name_help": "Opsional. Jika Anda mengosongkannya, hanya nama pengguna Anda yang akan ditampilkan. Nama tampilan ini muncul bersama unggahan dan balasan Anda, dan orang yang belum masuk juga dapat melihatnya. Anda dapat mengubahnya nanti di pengaturan.",
   "onboarding_home_area_help": "Unggahan baru menggunakan bahasa ini secara default. Saat kami menghitung dari berapa banyak bahasa reaksi Wawasan baru dan sikap berasal, milik Anda dihitung dalam bahasa ini; jumlah per bahasa tidak pernah ditampilkan. Anda dapat mengubahnya nanti, tetapi tidak sering.",
   "onboarding_read_langs": "Bahasa yang Anda baca dalam teks asli",
   "onboarding_error_handle": "Gunakan 2 hingga 30 huruf kecil, angka, _ atau -. Awali dengan huruf atau angka.",

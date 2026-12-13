@@ -40,6 +40,7 @@
   "auth_origin_mismatch": "此頁面是在其他網址開啟的。請在正確的網址重新開啟。",
   "onboarding_handle": "使用者名稱",
   "onboarding_home_area": "主要語言",
+  "onboarding_display_name_help": "非必填。若留空，則僅會顯示您的使用者名稱。此名稱會與您的話題和回覆一同顯示，未登入的使用者也能看見。您日後可以隨時在設定中更改。",
   "onboarding_home_area_help": "新貼文預設使用這種語言。統計「有啟發」和立場來自多少種語言時，你的部分算作這種語言的人。不會顯示各語言的數量。之後可以變更，但不能頻繁變更。",
   "onboarding_read_langs": "您閱讀原文的語言",
   "onboarding_error_handle": "請使用 2 到 30 個小寫字母、數字、_ 或 -。開頭必須為字母或數字。",
