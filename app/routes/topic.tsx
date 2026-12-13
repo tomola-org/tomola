@@ -970,6 +970,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
                   address={topicShareUrl(topic.id, topicShareLanguage(view.lang, enabled), siteOrigin)} details={<>
                     <ArticleVillageLink village={loaderData.village} />
                     <LocalTime iso={topic.createdAt.toISOString()} style="date" />
+                    {topic.editedAt && <span data-print-updated="">{m.history_updated()} <LocalTime iso={topic.editedAt.toISOString()} style="date" /></span>}
                     {info && info.minutes >= 3 && <span data-reading-time="">{m.reading_minutes({ minutes: info.minutes })}</span>}
                     {languageMenu}
                     {topic.own && <>

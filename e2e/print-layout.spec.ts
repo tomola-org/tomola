@@ -4,6 +4,8 @@ import { expect, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
 import { enMessages as en, state, useMember, waitForHydration } from "./helpers";
 
+test.use({ timezoneId: "UTC" });
+
 async function contrast(page: Page) {
   return page.locator("[data-reading-body] p").first().evaluate(paragraph => {
     const canvas = document.createElement("canvas");
@@ -37,7 +39,9 @@ test("reading pages print the text and replies with a light palette and prepare 
   const answer = page.locator("[data-nushi-answer]");
   const readings = answer.locator("[data-nushi-readings]");
   const quotes = answer.locator("[data-nushi-quotes]");
-  const updated = page.locator("[data-article-updated] time");
+  const updated = topic.locator("[data-article-updated]");
+  const printUpdated = topic.locator("[data-reading-byline] [data-print-updated]");
+  const printUpdatedTime = printUpdated.locator("time");
   await expect(guestControls.first()).toBeVisible();
   await expect(page.locator(".guest-header-account a[href*='/login']")).toBeVisible();
   await expect(actions.first()).toBeVisible();
@@ -55,6 +59,9 @@ test("reading pages print the text and replies with a light palette and prepare 
   await expect(readings).toHaveJSProperty("open", false);
   await expect(quotes).toHaveJSProperty("open", false);
   await expect(updated).toBeVisible();
+  await expect(printUpdated).toBeHidden();
+  const editedAt = (await updated.locator("time").getAttribute("datetime"))!;
+  const updatedYear = new Date(editedAt).getUTCFullYear().toString();
   expect(await images.evaluateAll(nodes => nodes.some(node => !(node as HTMLImageElement).naturalWidth))).toBe(true);
   expect(await contrast(page)).toBeLessThan(0);
 
@@ -74,7 +81,12 @@ test("reading pages print the text and replies with a light palette and prepare 
     await expect(reply.locator(`#reply-meta-${replyId}`)).toBeVisible();
     await expect(reply.locator(".longread")).toBeVisible();
     await expect(page.locator(`[data-reply-branch="${replyId}"] #c-${branchId} .longread`)).toBeVisible();
-    await expect(updated).toBeVisible();
+    await expect(printUpdated).toBeVisible();
+    await expect(printUpdatedTime).toHaveAttribute("datetime", editedAt);
+    await expect(printUpdatedTime).toContainText(updatedYear);
+    await expect(updated).toBeHidden();
+    await expect(topic.locator("[data-article-details]")).toBeHidden();
+    expect(await topic.locator("[data-article-end]").evaluate(end => end.checkVisibility())).toBe(false);
     await expect(answer.locator("[data-nushi-excerpt]")).toBeHidden();
     await expect(answer.locator("[data-nushi-about]")).toBeHidden();
     await expect(readings.locator(":scope > summary")).toBeHidden();
@@ -109,6 +121,8 @@ test("reading pages print the text and replies with a light palette and prepare 
   await page.goto(translated);
   await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark");
   await expect(topic.locator("[data-reading-body]")).toHaveAttribute("lang", "en");
+  await expect(updated).toBeVisible();
+  await expect(printUpdated).toBeHidden();
   expect(await contrast(page)).toBeLessThan(0);
   await page.emulateMedia({ media: "print" });
   expect(await contrast(page)).toBeGreaterThan(0);
@@ -118,7 +132,10 @@ test("reading pages print the text and replies with a light palette and prepare 
   await expect(page.locator(`a[href="/t/${topicId}/ai-materials/edit"]`)).toBeHidden();
   await expect(page.locator(`a[href^="/t/${topicId}/ask?"]`)).toBeHidden();
   await expect(page.locator(`[data-article-details] a[href="/t/${topicId}/edit"]`)).toBeHidden();
-  await expect(updated).toBeVisible();
+  await expect(printUpdated).toBeVisible();
+  await expect(printUpdatedTime).toHaveAttribute("datetime", editedAt);
+  await expect(printUpdatedTime).toContainText(updatedYear);
+  await expect(updated).toBeHidden();
   await expect(page.locator(".member-header .logo")).toBeVisible();
   await expect(page.locator(".member-header [data-member-menu-trigger]")).toBeHidden();
 
@@ -138,6 +155,7 @@ test("printing reveals the text in a collapsed reply branch", async ({ page }) =
   await expect(branch).toHaveJSProperty("open", false);
   await expect(lastReply).toBeHidden();
   await page.emulateMedia({ media: "print" });
+  await expect(page.locator(`#p-${topicId} [data-reading-byline] [data-print-updated]`)).toHaveCount(0);
   await expect(lastReply).toBeVisible();
   await expect(branch.locator(":scope > summary")).toBeHidden();
 });

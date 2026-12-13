@@ -516,7 +516,8 @@ main:focus {
   gap: .25rem;
   margin-block: 1rem 4.5rem;
 }
-.reading-print-address { display: none; }
+.reading-print-address,
+[data-print-updated] { display: none; }
 /* Documents have no byline; keep the same space between the title block and the text. */
 .reading-column:not(.reading-topic) .reading-title { margin-bottom: 4.5rem; }
 .article-author { font-family: var(--font-ui); font-weight: 700; color: var(--reading-ink); }
@@ -1129,7 +1130,7 @@ form[action="/save"] button[aria-pressed="true"] svg { fill: currentColor; }
   .reading-column > footer,
   .reading-topic :is(
     #reply, #related, #stance, [data-reply-summary],
-    [data-article-actions], [data-article-views], [data-reply-actions], [data-reading-switch],
+    [data-article-actions], [data-article-details], [data-article-views], [data-reply-actions], [data-reading-switch],
     [data-nushi-excerpt], [data-nushi-actions],
     .reading-inline-actions, .reading-mobile-fallback,
     form, button, details:not([data-reply-tail], [data-nushi-readings], [data-nushi-quotes])
@@ -1137,14 +1138,18 @@ form[action="/save"] button[aria-pressed="true"] svg { fill: currentColor; }
   body:has(.reading-column) :is([data-reading-action-owner], [data-topic-share], .fixed):not(.longread *) {
     display: none;
   }
-  .reading-topic [data-article-details] > a:not([data-article-updated]),
+  .reading-topic [data-article-end]:not(:has(> [role="status"], > [role="alert"])),
   .reading-topic :is([data-reply-tail], [data-nushi-readings], [data-nushi-quotes]) > summary { display: none; }
   .reading-topic :is([data-reply-tail], [data-nushi-readings], [data-nushi-quotes])::details-content { content-visibility: visible; }
+  /* Keep the spacing with the end section so it disappears with the section. */
+  .reading-topic .reading-article-content:has(+ [data-article-end]) { margin-block-end: 0; }
+  .reading-topic [data-article-end] { margin-block-start: calc(var(--spacing) * 2); }
 
   .reading-title { margin-block-start: 1.5rem; }
   .reading-column:not(.reading-topic) .reading-title,
   .reading-byline { margin-block-end: 2rem; }
   .reading-print-address { display: block; overflow-wrap: anywhere; }
+  [data-print-updated] { display: block; }
   .reading-discussion::before { display: none; }
   .reading-topic #replies:has(> [data-reply-list]:empty) { display: none; }
 
