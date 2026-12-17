@@ -529,6 +529,30 @@ describe("the routes: /mod and the thread page", () => {
     expect(await cards("opal")).toContain(own.id);
   });
 
+  it("routes a report on an operator's post to the other operator and blocks self-review", async () => {
+    const { loader, action } = await import("~/routes/mod");
+    const previous = process.env.OPERATOR_EMAILS;
+    process.env.OPERATOR_EMAILS = "opal@example.com,hana@example.com";
+    try {
+      const post = await createTopic(h.db, h.ids.opal, { lang: "en", title: "An operator's post", body: "Text." });
+      if (!post.ok) throw new Error("topic failed");
+      const note = "A confidential report about this post";
+      expect((await createReport(h.db, h.ids.taro, { entryId: post.id, reason: "spam", note })).ok).toBe(true);
+      const queue = async (as: string) => h.outcome(() => loader(h.args(h.request("/mod", { as }))));
+      const dismiss = (as: string) => h.outcome(() => action(h.args(h.request("/mod", { as, form: { intent: "dismiss", entryId: String(post.id), reason: "other" } }))));
+      const own = await queue("opal");
+      expect(own.status).toBe(200);
+      expect(JSON.stringify(own.value)).not.toContain(note);
+      expect(await dismiss("opal")).toMatchObject({ status: 400, value: { data: { error: "own_entry" } } });
+      expect(JSON.stringify((await queue("hana")).value)).toContain(note);
+      expect(await dismiss("hana")).toMatchObject({ status: 302 });
+      expect(JSON.stringify((await queue("hana")).value)).not.toContain(note);
+    } finally {
+      if (previous === undefined) delete process.env.OPERATOR_EMAILS;
+      else process.env.OPERATOR_EMAILS = previous;
+    }
+  });
+
   it("the moderator shows it again from the handled tab", async () => {
     const { action, loader } = await import("~/routes/mod");
     const handled = (await h.outcome(async () => (await loader(h.args(h.request("/mod?tab=handled", { as: "moriko" })))))).value as { cards: Array<{ entryId: number; hidden: boolean }> };
