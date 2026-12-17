@@ -180,6 +180,7 @@ test("OAuth consent, draft publication, post and village review, and immediate r
     await expect(ja.getByRole("main").getByRole("link", { name: jaMessages.mcp_connections_link, exact: true })).toHaveAttribute("href", "/connect");
     const connection = ja.locator("section").filter({ has: ja.getByRole("heading", { name: "Fictional second client", exact: true }) });
     await expect(connection.getByText(second, { exact: true })).toBeVisible();
+    await expect(connection).toContainText(jaMessages.mcp_scope_draft);
     await expect(connection.locator("time[datetime]")).toBeVisible();
     await connection.getByRole("button", { name: jaMessages.mcp_revoke, exact: true }).click();
     await expect(ja.getByRole("status")).toHaveText(jaMessages.mcp_revoked);
