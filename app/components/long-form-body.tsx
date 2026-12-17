@@ -1,4 +1,4 @@
-import { bodyWithinLimits } from "~/lib/body-length";
+import { validateEditorBody } from "~/lib/editor-body";
 import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Button } from "~/components/ui/button";
 import { FieldLabel } from "~/components/ui/field";
@@ -49,7 +49,7 @@ export function LongFormBody({ children, id, lang, pasteFrontmatter, placeholder
     const input = () => {
       setBlocked(requiresMarkdownEditor(body.value));
       setProblem(null);
-      if (body.validity.customError && bodyWithinLimits(body.value, body.dataset.bodyKind === "reply" ? "reply" : "topic")) body.setCustomValidity("");
+      if (body.validity.customError) validateEditorBody(body);
     };
     const invalid = (event: Event) => {
       // The textarea is hidden while the visual editor is in use, so the browser cannot point at it. Say what is wrong below the editor and put the cursor there;

@@ -1,4 +1,4 @@
-import { localDraftKey, olderLocalDraftKey, orBlank, readLocalDraft, writeLocalDraft, removeLocalDraft, type DraftStore, type LocalDraft } from "./local-draft";
+import { localDraftKey, olderLocalDraftKey, orBlank, pendingDraftPrefix, readLocalDraft, writeLocalDraft, removeLocalDraft, type DraftStore, type LocalDraft } from "./local-draft";
 import { sameDraft } from "./set-aside-drafts";
 
 let firstEntry = true;
@@ -13,8 +13,8 @@ function undelivered(record: LocalDraft): boolean {
   } catch { return true; }
 }
 
-// The fixed device slot is a fallback for undelivered writing. Each history
-// entry keeps its own complete copy in this tab, including acknowledged saves.
+// Each history entry has its own device backup while unsent. The tab copy
+// also keeps acknowledged saves for reload and back navigation.
 export function newPostDraftStore(owner: string, scope: string): DraftStore & { remember(): void } {
   const arrival = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
   // An explicit visit to the same URL may retain history.state. Only reloads
@@ -29,20 +29,55 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
   // new identity now so both initializations select the same empty editor.
   remember();
   const key = localDraftKey(owner, scope);
+  const pending = pendingDraftPrefix(key);
+  const deviceKey = `${pending}${editor}`;
   const tabKey = (name: string) => `${name}:${editor}`;
   let storage: Storage | undefined;
   try { storage = sessionStorage; } catch { /* Storage is optional. */ }
   const memory = new Map<string, LocalDraft>();
   // Set-aside records belong to the member and screen, across editors. Keep
   // them durable and read legacy slots live, rather than caching a tab copy.
-  const aside = (name: string) => name.startsWith(olderLocalDraftKey(key));
+  const aside = (name: string) => name.startsWith(olderLocalDraftKey(key)) || name.startsWith(pending);
   const read = (name: string) => aside(name) ? readLocalDraft(name) ?? (storage ? readLocalDraft(name, storage) : null) : memory.get(name) ?? (storage ? readLocalDraft(tabKey(name), storage) : null);
   const write = (name: string, value: LocalDraft) => { memory.set(name, value); return storage ? writeLocalDraft(tabKey(name), value, storage) : false; };
-  const backup = readLocalDraft(key);
-  if (!read(key) && backup && undelivered(backup)) {
+  // Offer other pending records through the existing set-aside controls.
+  // Only consider slots present on arrival, not other tabs' later keystrokes.
+  const others = new Set<string>();
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i);
+      if (name?.startsWith(pending) && name !== deviceKey) others.add(name);
+    }
+  } catch { /* The tab and legacy copies may still be available. */ }
+  const legacy = readLocalDraft(key);
+  const current = read(key);
+  let source: { name: string; record: LocalDraft } | undefined;
+  const releaseSource = () => {
+    if (source && sameDraft(readLocalDraft(source.name), source.record)) removeLocalDraft(source.name);
+    source = undefined;
+  };
+  if (!current || legacy?.editor === editor) {
+    let backup = current ?? readLocalDraft(deviceKey);
+    if (legacy && undelivered(legacy) && (!backup || legacy.editor === editor)) {
+      source = { name: key, record: legacy };
+      backup ??= legacy;
+    }
+    if (!backup) {
+      for (const name of others) {
+        const record = readLocalDraft(name);
+        if (record && (!source || record.savedAt > source.record.savedAt)) source = { name, record };
+      }
+      if (source) {
+        others.delete(source.name);
+        backup = source.record;
+      }
+    }
+    if (backup) {
       const recovered = { ...backup, editor };
       write(key, recovered);
-      writeLocalDraft(key, recovered);
+      // A full device must not turn recovery into a tab-only copy.
+      if (source && (!undelivered(recovered) || writeLocalDraft(deviceKey, recovered))) releaseSource();
+    }
   }
   return {
     remember,
@@ -50,14 +85,21 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
     // Earlier versions also kept single-slot set-asides in history entries.
     // Their exact session keys are now independently addressable, too.
     keys() {
-      try { return Array.from({ length: storage?.length ?? 0 }, (_, i) => storage!.key(i)!).filter(name => name?.startsWith(`${olderLocalDraftKey(key)}:`)); }
-      catch { return []; }
+      const keys = [...others];
+      try {
+        for (let i = 0; storage && i < storage.length; i++) {
+          const name = storage.key(i);
+          if (name?.startsWith(`${olderLocalDraftKey(key)}:`)) keys.push(name);
+        }
+      } catch { /* Keep the device records. */ }
+      return keys;
     },
     // Opening a set-aside consumes its source only after the device backup,
     // rather than merely the tab copy, is confirmed. It is now unsent writing.
     writeDurable(name, value) {
       const record = { ...value, pending: true, editor };
-      if (!writeLocalDraft(name, record)) return false;
+      if (name !== key || !writeLocalDraft(deviceKey, record)) return false;
+      releaseSource();
       write(name, record);
       return true;
     },
@@ -68,11 +110,14 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
       const record = { ...same, ...value, editor };
       if (value.pending === undefined && same && (same.body !== value.body || orBlank(same.title) !== orBlank(value.title))) record.pending = true;
       const written = write(name, record);
-      const backup = readLocalDraft(name);
+      if (name !== key) return written;
       if (undelivered(record) && (record.body.trim() || orBlank(record.title).trim())) {
-        return writeLocalDraft(name, record) || written;
+        if (!writeLocalDraft(deviceKey, record)) return false;
+        releaseSource();
+        return true;
       }
-      if (backup?.editor === editor) removeLocalDraft(name);
+      removeLocalDraft(deviceKey);
+      releaseSource();
       return written;
     },
     remove(name) {
@@ -82,11 +127,12 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
         if (storage && tab && (!saved || sameDraft(saved, tab))) removeLocalDraft(name, storage);
         return;
       }
-      const record = read(name);
       memory.delete(name);
       if (storage) removeLocalDraft(tabKey(name), storage);
-      const backup = readLocalDraft(name);
-      if (backup?.editor === editor || backup && !backup.editor && record?.body === backup.body && orBlank(record.title) === orBlank(backup.title)) removeLocalDraft(name);
+      if (name === key) {
+        removeLocalDraft(deviceKey);
+        releaseSource();
+      }
     },
   };
 }

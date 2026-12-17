@@ -84,6 +84,7 @@ export function EntryFields({
     id={bodyId}
     name="body"
     data-body-kind={previewKind ?? "topic"}
+    data-paste-frontmatter={pasteFrontmatter}
     dir="auto"
     {...bodyError}
     required

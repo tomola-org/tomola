@@ -46,6 +46,7 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
   useEffect(() => { statusRef.current = status; }, [status]);
   const [copied, setCopied] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [unsavedMaterial, setUnsavedMaterial] = useState(false);
   const [localFailed, setLocalFailed] = useState(false);
   const recoverMissing = useRef<(() => void) | null>(null);
   const navigation = useNavigation();
@@ -114,8 +115,9 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
     let fork = false;
     let previewQueued = false;
     previewSubmitted.current = false;
-    let observed = capture(form);
     const initial = new FormData(form);
+    let observed = snapshotOf(initial);
+    setUnsavedMaterial(Boolean(initial.get("aiMaterial")?.toString().trim()));
     if (initial.has("title")) initial.set("title", startTitle);
     initial.set("body", startBody);
     const pristine = snapshotOf(initial);
@@ -126,9 +128,9 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
     let recoveryProtected = newTopic;
     const cannotPersist = () => stopped.current || disposed || !ownedStore.active();
     const cannotWrite = () => paused.current || cannotPersist();
-    const persist = () => {
+    const persist = (values?: FormData, captured?: string) => {
       if (cannotPersist() || !newTopic && !link.current) return;
-      const current = new FormData(form);
+      const current = values ?? new FormData(form);
       const title = String(current.get("title") ?? ""), body = String(current.get("body") ?? "");
       // Unchanged loader text must wait for recovery. New edits can be kept
       // immediately, but first protect any writing the keeper has not restored.
@@ -140,8 +142,9 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
           && !keep(previous)) return;
         recoveryProtected = true;
       }
+      const draftFields = newTopic ? captured ?? snapshotOf(current) : undefined;
       const written = writeLocalDraft(key, { title, body, base, savedAt: Date.now(),
-        ...(newTopic ? { fields: capture(form), pending: capture(form) !== snapshot } : {}),
+        ...(draftFields !== undefined ? { fields: draftFields, pending: draftFields !== snapshot } : {}),
         ...(link.current ? { server: { ...link.current, snapshot, attempted } } : {}) });
       setLocalFailed(!written);
     };
@@ -209,8 +212,8 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
         await pending;
         return save(leaving, force, round, recovering);
       }
-      const captured = capture(form);
       const values = new FormData(form);
+      const captured = snapshotOf(values);
       if (newTopic && !link.current && !force && baseOf(String(values.get("title") ?? ""), String(values.get("body") ?? "")) === base) { setStatus(""); return null; }
       if (!String(values.get("title") ?? "").trim() && !String(values.get("body") ?? "").trim()) { setStatus(""); return null; }
       if (captured === snapshot && !force && !fork) {
@@ -236,7 +239,9 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
       }
       const previous = attempted;
       attempted = captured;
-      persist();
+      persist(values, captured);
+      // Only publication accepts supplementary material.
+      values.delete("aiMaterial");
       values.set("ownerId", owner);
       if (newTopic) values.set("newTopic", "1");
       if (link.current) { values.set("draftId", String(link.current.id)); values.set("version", String(link.current.version)); }
@@ -310,11 +315,13 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
     recoverMissing.current = () => { if (!pending) void save(false, true, 0, true); };
     const changed = () => {
       if (cannotPersist()) return;
-      const current = capture(form);
+      const values = new FormData(form);
+      if (newTopic) setUnsavedMaterial(Boolean(values.get("aiMaterial")?.toString().trim()));
+      const current = snapshotOf(values);
       if (current === observed) return;
       observed = current;
       previewSubmitted.current = false;
-      if (!stopped.current) { if (newTopic) persist(); setStatus("saving"); schedule(); }
+      if (!stopped.current) { if (newTopic) persist(values, current); setStatus("saving"); schedule(); }
     };
     const observer = new MutationObserver(changed);
     const online = () => schedule();
@@ -330,7 +337,7 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
       const values = new FormData(form);
       if (newTopic && !link.current && baseOf(String(values.get("title") ?? ""), String(values.get("body") ?? "")) === base) { (event as CustomEvent<{ dirty: boolean }>).detail.dirty = false; return; }
       (event as CustomEvent<{ dirty: boolean }>).detail.dirty = snapshot || newTopic && !link.current
-        ? comparable(capture(form)) !== comparable(snapshot || pristine)
+        ? comparable(snapshotOf(values)) !== comparable(snapshot || pristine)
         : Boolean(String(values.get("title") ?? "").trim() || String(values.get("body") ?? "").trim());
     };
     const discard = () => { stopped.current = true; clearTimeout(timer); forgetLocal.current(); };
@@ -438,13 +445,14 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
     }
     if (navigation.state === "idle") paused.current = false;
   }, [navigation.state, navigation.location, navigation.formData, location.pathname, owner, scope, removeLocalDraft]);
-  const saveStatus = status === "saving" ? m.draft_autosave_saving() : status === "saved" ? m.draft_autosave_saved() : "";
+  const saveStatus = status === "saving" ? m.draft_autosave_saving() : status === "saved" ? unsavedMaterial ? m.draft_saved() : m.draft_autosave_saved() : "";
   useEffect(() => { onSaveStatus?.(saveStatus); }, [onSaveStatus, saveStatus]);
-  const warning = status === "failed" || status === "missing" || copied || localFailed || missing;
+  const warning = status === "failed" || status === "missing" || copied || localFailed || missing || unsavedMaterial;
   return <p ref={holder} data-draft-autosave={status} className={onSaveStatus && !warning ? "sr-only" : "basis-full ui-help text-muted-foreground"}>
     {!onSaveStatus && <span aria-live="off">{saveStatus}</span>}
     <span aria-live="polite">{status === "failed" ? m.draft_autosave_failed() : status === "missing" ? m.ai_write_gone() : ""}</span>
     <span aria-live="polite">{copied && <> {m.draft_autosave_copied()}</>}</span>
+    {unsavedMaterial && <span role="status"> {m.ai_material_unsaved()}</span>}
     {localFailed && <span role="alert"> {m.local_draft_failed()}</span>}
     {!newTopic && recoveryToken && missing && <> <Button type="button" variant="outline" disabled={status === "saving"} onClick={() => recoverMissing.current?.()}>{m.save_draft_as_new()}</Button></>}
   </p>;

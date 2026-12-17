@@ -33,6 +33,9 @@ export function UnsavedFormGuard({ form, mode, bypass, initial, retainOnSamePath
   const result = useActionData<{ saved?: boolean; error?: string | null }>();
   const dirty = useCallback(() => {
     if (!form.current) return false;
+    // Supplementary material is sent only on publication, even after a draft save.
+    const material = form.current.elements.namedItem("aiMaterial");
+    if (mode === "new" && material instanceof HTMLTextAreaElement && material.value.trim()) return true;
     const managed = draftIsDirty(form.current);
     if (managed !== undefined) return managed;
     const values = readValues(form.current, basis.current);

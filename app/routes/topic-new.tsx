@@ -76,9 +76,10 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   return {
     ownerId: user.id,
     connectDraftLabel: m.connect_draft_link(),
-    // Unfinished topics the member has saved: offered as a link above the form.
     aiMaterialLabels: { add: m.ai_material_add(), title: m.ai_material_title(), help: m.ai_material_input_help({ count: POST_AI_MATERIAL_CHARS }), error: m.ai_material_error() },
+    // Unfinished topics the member has saved: offered as a link above the form.
     draftIds: await ownTopicDraftIds(db, user.id),
+    draftButtons: { save: m.save_draft(), saveAsNew: m.save_draft_as_new() },
     previewFailureLabel: m.draft_autosave_failed(),
     ...(posting ? { posting } : {}),
     defaultLang,
@@ -279,8 +280,8 @@ function TopicNewForm({ loaderData, actionData }: Route.ComponentProps) {
             {/* Post is the first submit button and remains the default for Enter. */}
             <SendButton>{m.submit_post()}</SendButton>
             {!intro && <DraftPreviewButton />}
-            <noscript><SendButton variant="outline" intent="draft" formNoValidate>{m.save_draft()}</SendButton>
-            {error === "draft_conflict" && <SendButton variant="outline" intent="draft" formAction={loaderData.newDraftAction} formNoValidate>{m.save_draft_as_new()}</SendButton>}</noscript>
+            <noscript><SendButton variant="outline" intent="draft" formNoValidate>{loaderData.draftButtons.save}</SendButton>
+            {error === "draft_conflict" && <SendButton variant="outline" intent="draft" formAction={loaderData.newDraftAction} formNoValidate>{loaderData.draftButtons.saveAsNew}</SendButton>}</noscript>
             {store && recovery && <DraftAutosave inline key={recovery.round} recovered={recovery.record} owner={loaderData.ownerId} scope={screen} store={store} {...loaderData.draftStart} newTopic onLinked={setLinkedId} onRestore={fields => {
               setAsksStance(fields.get("asksStance") === "1");
               setIntro(fields.get("intro") === "1");

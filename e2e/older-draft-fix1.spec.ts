@@ -1,6 +1,7 @@
+import { readDeviceDraft as read } from "./support/device-draft";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
-import { baseOf, localDraftKey, olderLocalDraftKey, type LocalDraft } from "../app/lib/local-draft";
+import { baseOf, localDraftKey, olderLocalDraftKey, pendingDraftPrefix, type LocalDraft } from "../app/lib/local-draft";
 import { enMessages as en, useMember, waitForFormReady } from "./helpers";
 import { routeModule } from "./support/module-route";
 
@@ -9,7 +10,6 @@ const form = (page: Page) => page.locator("form", { has: body(page) }).first();
 const keeper = (page: Page) => page.locator("[data-draft-keeper]");
 const offered = (page: Page) => keeper(page).locator("p").filter({ has: page.getByRole("button", { name: en.local_draft_open, exact: true }) });
 const record = (text: string, base = "earlier-base"): LocalDraft => ({ body: text, base, savedAt: 1000 });
-const read = (page: Page, key: string): Promise<LocalDraft | null> => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? "null"), key);
 const ready = async (page: Page) => {
   await waitForFormReady(form(page));
   await expect(form(page)).toHaveAttribute("data-draft-recovery", "ready");
@@ -167,14 +167,14 @@ test("opening a set-aside needs one durable write and leaves autosave running", 
   await put(page, { [olderLocalDraftKey(key)]: record("Writing opened without a second durable write") });
   await page.goto(path); await ready(page);
   await expect(form(page)).toHaveAttribute("data-autosave", "ready");
-  await page.evaluate(key => {
+  await page.evaluate(prefix => {
     let writes = 0;
     const set = Storage.prototype.setItem;
     Storage.prototype.setItem = function(name, value) {
-      if (this === localStorage && name === key && ++writes > 1) throw new DOMException("Full", "QuotaExceededError");
+      if (this === localStorage && name === prefix + history.state.draftEditorId && ++writes > 1) throw new DOMException("Full", "QuotaExceededError");
       return set.call(this, name, value);
     };
-  }, key);
+  }, pendingDraftPrefix(key));
   await offered(page).getByRole("button", { name: en.local_draft_open, exact: true }).click();
   await expect(body(page)).toHaveValue("Writing opened without a second durable write");
   await saved(page);

@@ -1,4 +1,4 @@
-import { localDraftStore, olderLocalDraftKey, type DraftStore, type LocalDraft } from "./local-draft";
+import { localDraftStore, olderLocalDraftKey, pendingDraftPrefix, type DraftStore, type LocalDraft } from "./local-draft";
 
 export type SetAsideDraft = { key: string; record: LocalDraft };
 
@@ -12,7 +12,7 @@ export function sameDraft(a: LocalDraft | null, b: LocalDraft): boolean {
 
 export function setAsideDrafts(key: string, store: DraftStore = localDraftStore): SetAsideDraft[] {
   const legacy = olderLocalDraftKey(key);
-  const keys = new Set([legacy, ...(store.keys?.() ?? []).filter(name => name.startsWith(`${legacy}:`))]);
+  const keys = new Set([legacy, ...(store.keys?.() ?? []).filter(name => name.startsWith(`${legacy}:`) || name.startsWith(pendingDraftPrefix(key)))]);
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const name = localStorage.key(i);

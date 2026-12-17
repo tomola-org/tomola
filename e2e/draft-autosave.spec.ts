@@ -3,7 +3,7 @@ import { routeModule } from "./support/module-route";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
 import { captureScreenshot, chooseEditorMode, clientHeaders, enMessages as en, formatMessage, messagePattern, openPostSettings, state, useMember as restoreAutosaveMember, waitForClientRoute, waitForFormReady } from "./helpers";
-import { baseOf } from "../app/lib/local-draft";
+import { baseOf, localDraftKey, pendingDraftPrefix } from "../app/lib/local-draft";
 import { LANG_LABELS } from "../app/lib/languages";
 import { beforeHydration } from "./support/prehydration";
 
@@ -501,12 +501,57 @@ test("stale device versions do not write on opening, fork another editor, or rej
   } finally { await cloud.close(); }
 });
 
+test("saving the second tab cannot remove the offline changes in the first", async ({ page, context }) => {
+  await open(page, "offline_pair");
+  await body(page).fill("First version on the server");
+  await saved(page);
+  const firstId = await draftId(page);
+  const other = await autosavePage(context);
+  await other.goto("/t/new");
+  await expect(other.locator('form[data-autosave="ready"]')).toHaveCount(1);
+  await expect(body(other)).toHaveValue("");
+  await page.route("**/drafts/autosave**", route => route.abort());
+  await body(page).fill("New changes while offline");
+  await autosaveState(page, "failed");
+  await body(other).fill("Second draft saved independently");
+  await saved(other);
+  const secondId = await draftId(other);
+  expect(secondId).not.toBe(firstId);
+  await other.close();
+  await page.close();
+
+  const reopened = await autosavePage(context);
+  await reopened.goto("/t/new");
+  await expect(body(reopened)).toHaveValue("New changes while offline");
+  await saved(reopened);
+  expect(await draftId(reopened)).toBe(firstId);
+  expect((await ownDraftIds(reopened)).sort()).toEqual([firstId, secondId].sort());
+  expect(await (await reopened.request.get(`/drafts/${firstId}`)).text()).toContain("New changes while offline");
+  expect(await (await reopened.request.get(`/drafts/${secondId}`)).text()).toContain("Second draft saved independently");
+});
+
+test("a maximum-size topic with pasted metadata can be saved and submitted", async ({ page }) => {
+  await open(page, "paste_limit");
+  const text = "---\ntitle: Full article\nlang: ja\n---\n" + "あ".repeat(50_000);
+  const field = body(page);
+  await field.fill(text + "あ");
+  await expect.poll(() => field.evaluate(node => (node as HTMLTextAreaElement).validity.customError)).toBe(true);
+  await field.fill(text);
+  await expect.poll(() => field.evaluate(node => (node as HTMLTextAreaElement).validity.valid)).toBe(true);
+  await saved(page);
+  await page.getByRole("button", { name: en.submit_post, exact: true }).click();
+  await expect(page).toHaveURL(/\/t\/\d+\?posted=/);
+  await expect(page.getByRole("heading", { level: 1, name: "Full article" })).toBeVisible();
+});
+
 test("a closed offline tab and legacy fixed records restore writing on a fresh visit", async ({ page, context }) => {
   await context.route("**/drafts/autosave**", route => route.abort());
   await open(page, "reopen"); await body(page).fill("Writing kept while offline");
   await autosaveState(page, "failed");
-  const key = await page.evaluate(() => Object.keys(localStorage).find(k => k.includes(":topic-new:") && !k.endsWith("~older") && !k.includes("~older:"))!);
-  expect(key).toMatch(/topic-new:::$/);
+  const owner = await page.evaluate(() => sessionStorage.getItem("tomola:draft-owner"));
+  expect(owner).toBeTruthy();
+  const key = localDraftKey(owner!, "topic-new:::");
+  expect(await page.evaluate(prefix => JSON.parse(localStorage.getItem(prefix + history.state.draftEditorId)!).body, pendingDraftPrefix(key))).toBe("Writing kept while offline");
   await page.close();
   const fresh = await autosavePage(context); await fresh.goto("/t/new");
   await waitForFormReady(fresh.locator("form", { has: body(fresh) }));

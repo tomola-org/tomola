@@ -1,3 +1,4 @@
+import { readDeviceDraft as read } from "./support/device-draft";
 import { expect, type Page, type Route, type TestInfo } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import { test } from "./editor-fixture";
@@ -26,9 +27,6 @@ async function put(page: Page, records: Record<string, LocalDraft>) {
   }, records);
 }
 
-async function read(page: Page, key: string): Promise<LocalDraft | null> {
-  return page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? "null"), key);
-}
 
 async function evidence(page: Page, key: string, info: TestInfo) {
   const archived = await page.evaluate(prefix => Object.keys(localStorage).filter(name => name.startsWith(prefix)).map(name => JSON.parse(localStorage.getItem(name)!)), `${olderLocalDraftKey(key)}:`) as LocalDraft[];

@@ -1,5 +1,4 @@
-import { bodyLength, bodyLimit, bodyWithinLimits, MAX_BODY_BYTES } from "~/lib/body-length";
-import { bodyLimitMessage } from "~/lib/entry-error-message";
+import { validateEditorBody } from "~/lib/editor-body";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Editor, commandsCtx, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx, parserCtx } from "@milkdown/kit/core";
@@ -260,15 +259,9 @@ export function RichTextEditor({ invalid, describedBy, placeholder, tall = false
     let unregisterMedia: (() => void) | undefined;
     let activationFrame = 0;
     const editor = Editor.make();
-    const validateBody = () => {
-      const value = body.value;
-      const kind = body.dataset.bodyKind === "reply" ? "reply" : "topic";
-      const bytesOnly = new TextEncoder().encode(value).byteLength > MAX_BODY_BYTES && bodyLength(value, kind) <= bodyLimit(kind);
-      body.setCustomValidity(bodyWithinLimits(value, kind) ? "" : bodyLimitMessage(kind, bytesOnly));
-    };
     const write = (value: string) => {
       body.value = value;
-      validateBody();
+      validateEditorBody(body);
       body.dispatchEvent(new Event("input", { bubbles: true }));
     };
     const synchronize = () => {
@@ -362,7 +355,7 @@ export function RichTextEditor({ invalid, describedBy, placeholder, tall = false
         catch { /* Native insertion is unavailable. */ }
         if (!inserted) body.setRangeText(insertion, start, end, "end");
         if (caret !== undefined) body.setSelectionRange(caret, caret);
-        validateBody();
+        validateEditorBody(body);
         if (!inserted) body.dispatchEvent(new Event("input", { bubbles: true }));
         return true;
       }

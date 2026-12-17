@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { bodyLength, bodyLimit, bodyWithinLimits, MAX_BODY_BYTES, type BodyKind } from "~/lib/body-length";
-import { bodyLimitMessage } from "~/lib/entry-error-message";
+import { bodyLimit, type BodyKind } from "~/lib/body-length";
+import { validateEditorBody } from "~/lib/editor-body";
 import { QUOTE_REFUSED_EVENT } from "~/lib/quote-events";
 import { m } from "~/paraglide/messages.js";
 import { getLocale } from "~/paraglide/runtime.js";
@@ -18,13 +18,10 @@ export default function BodyCounterContent() {
     if (!(body instanceof HTMLTextAreaElement)) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const update = () => {
-      const kind = body.dataset.bodyKind === "reply" ? "reply" : "topic";
-      const length = bodyLength(body.value, kind);
-      const bytesOver = new TextEncoder().encode(body.value).byteLength > MAX_BODY_BYTES;
+      const { kind, length, bytesOver } = validateEditorBody(body);
       setKind(kind);
-      setLength(length);
+      setLength(length ?? 0);
       setBytesOver(bytesOver);
-      body.setCustomValidity(bodyWithinLimits(body.value, kind) ? "" : bodyLimitMessage(kind, bytesOver && length <= bodyLimit(kind)));
     };
     const refuse = () => { setRefused(true); clearTimeout(timer); timer = setTimeout(() => setRefused(false), 6000); };
     update();

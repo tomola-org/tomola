@@ -113,6 +113,27 @@ describe("the new topic and reply forms with pasted frontmatter", () => {
   const reply = async (fields: Record<string, string>) =>
     h.outcome(async () => (await import("~/routes/topic")).action(h.args(h.request(`/t/${topicId}`, { as: "hana", form: fields }), { id: String(topicId) })));
 
+  it.each([
+    ["title: Full article\nlang: ja", 50_000, true],
+    ["title: Oversize article\nlang: ja", 50_001, false],
+    ["not_title: Ordinary text", 50_000, false],
+  ] as const)("applies the same length limit for %s and %i wide characters", async (header, count, fits) => {
+    const body = md(header, "あ".repeat(count));
+    const fields = { title: "", lang: "", body };
+    const { action: preview } = await import("~/routes/preview");
+    const rendered = await preview(h.args(h.request("/preview", { as: "hana", form: { ...fields, kind: "topic", frontmatter: "topic" } }))) as Response;
+    expect(rendered.status).toBe(fits ? 200 : 400);
+    const { action: autosave } = await import("~/routes/draft-autosave");
+    const saved = await autosave(h.args(h.request("/drafts/autosave", { as: "hana", form: { ...fields, newTopic: "1", ownerId: h.ids.hana } })));
+    expect(saved.status).toBe(fits ? 200 : 400);
+    expect((await newTopic({ ...fields, intent: "draft" })).status).toBe(fits ? 302 : 400);
+    expect((await newTopic(fields)).status).toBe(fits ? 302 : 400);
+    if (fits) {
+      const [row] = await h.db.select().from(entries).where(eq(entries.title, "Full article"));
+      expect(row.body).toBe("あ".repeat(count));
+    }
+  });
+
   it("posts a topic whose title, language and AI declaration come from the pasted frontmatter", async () => {
     const res = await newTopic({ title: "", body: md("title: From frontmatter\nlang: en\nai_assistance: coauthor", "Hello there."), lang: "" });
     expect(res.status).toBe(302);
@@ -257,6 +278,7 @@ describe("the new topic form drawn again after a refusal (no JavaScript)", () =>
   const formData = loaderFixture<Props["loaderData"]>(() => ({
     ownerId: "fixture", connectDraftLabel: m.connect_draft_link(),
     aiMaterialLabels: { add: m.ai_material_add(), title: m.ai_material_title(), help: m.ai_material_input_help({ count: POST_AI_MATERIAL_CHARS }), error: m.ai_material_error() },
+    draftButtons: { save: m.save_draft(), saveAsNew: m.save_draft_as_new() },
     previewFailureLabel: m.draft_autosave_failed(),
     defaultLang: "ja", prefill: null, asksStance: false, alt: null, altNotFound: false, draftIds: [],
     formKey: "plain", initialValues: { title: undefined, body: undefined },

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { baseOf, clearLocalDrafts, draftStoreForOwner, localDraftStore, localDraftKey, olderLocalDraftKey, readLocalDraft, writeLocalDraft, type LocalDraft } from "../app/lib/local-draft";
+import { setAsideDrafts } from "../app/lib/set-aside-drafts";
 import { newPostDraftStore } from "../app/lib/new-post-draft";
 
 function memoryStorage(): Storage {
@@ -13,6 +14,9 @@ function record(body: string, pending: boolean, id = 1): LocalDraft {
   return { body, base: baseOf("", ""), savedAt: 1, pending,
     server: { id, version: 1, snapshot: JSON.stringify([["body", "Saved text"]]) } };
 }
+function deviceDrafts() {
+  return Array.from({ length: localStorage.length }, (_, i) => readLocalDraft(localStorage.key(i)!)).filter(Boolean);
+}
 function fresh() { window.history.replaceState({}, ""); const store = newPostDraftStore("writer", "topic-new:::"); store.remember(); return store; }
 beforeEach(() => {
   const local = memoryStorage(), session = memoryStorage();
@@ -25,7 +29,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it("keeps acknowledged writing for reload and back, while a fresh visit starts empty", () => {
   const first = fresh(), entry = window.history.state;
   first.write(key, record("Saved text", false));
-  expect(readLocalDraft(key)).toBeNull();
+  expect(deviceDrafts()).toEqual([]);
   expect(newPostDraftStore("writer", "topic-new:::").read(key)?.server?.id).toBe(1);
   expect(fresh().read(key)).toBeNull();
   window.history.replaceState(entry, "");
@@ -38,7 +42,7 @@ it("recovers an undelivered update with its link after closing the tab and clear
   const recovered = fresh();
   expect(recovered.read(key)).toMatchObject({ body: "Offline change", server: { id: 7, version: 1 } });
   recovered.write(key, { ...record("Offline change", false, 7), server: { id: 7, version: 2 } });
-  expect(readLocalDraft(key)).toBeNull();
+  expect(deviceDrafts()).toEqual([]);
   expect(fresh().read(key)).toBeNull();
 });
 
@@ -46,18 +50,36 @@ it("a delayed keeper write cannot reintroduce an acknowledged device backup", ()
   const store = fresh(); store.write(key, record("Saved text", false));
   const keeper = record("Saved text", false); delete keeper.pending;
   store.write(key, keeper);
-  expect(readLocalDraft(key)).toBeNull();
+  expect(deviceDrafts()).toEqual([]);
   store.write(key, { ...keeper, body: "Next keystroke" });
-  expect(readLocalDraft(key)).toMatchObject({ body: "Next keystroke", pending: true });
+  expect(deviceDrafts()).toMatchObject([{ body: "Next keystroke", pending: true }]);
 });
 
-it("one editor acknowledging a save cannot erase another editor's undelivered writing", () => {
-  const first = fresh(), second = fresh();
-  first.write(key, record("First tab", true));
-  second.write(key, record("Second tab", true, 2));
-  first.write(key, record("First tab", false));
-  expect(readLocalDraft(key)).toMatchObject({ body: "Second tab", server: { id: 2 } });
-  expect(first.read(key)?.server?.id).toBe(1);
+for (const order of [[1, 2], [2, 1]]) {
+  it.each([0, 1, 2])("recovers every unsent draft after writing " + order + " and acknowledging %i", delivered => {
+    const stores = [fresh(), fresh()];
+    for (const id of order) stores[id - 1].write(key, { ...record(`Tab ${id}`, true, id), savedAt: id });
+    if (delivered) stores[delivered - 1].write(key, record(`Tab ${delivered}`, false, delivered));
+    expect(stores.map(store => store.read(key)?.server?.id)).toEqual([1, 2]);
+    sessionStorage.clear();
+    const reopened = draftStoreForOwner("writer", fresh());
+    const drafts = [reopened.read(key), ...setAsideDrafts(key, reopened).map(item => item.record)];
+    expect(drafts.map(d => [d?.body, d?.server?.id])).toEqual([2, 1].filter(id => id !== delivered).map(id => [`Tab ${id}`, id]));
+    reopened.remove(key);
+    sessionStorage.clear();
+    expect(fresh().read(key)?.body).toBe(delivered ? undefined : "Tab 1");
+  });
+}
+
+it("reports tab-only saves and preserves the source while the device is full", () => {
+  fresh().write(key, record("Device copy", true));
+  sessionStorage.clear();
+  vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("Full"); });
+  const tab = fresh();
+  expect(tab.read(key)?.body).toBe("Device copy");
+  expect(tab.write(key, record("Tab only", true))).toBe(false);
+  expect(tab.read(key)?.body).toBe("Tab only");
+  expect(deviceDrafts()).toMatchObject([{ body: "Device copy" }]);
 });
 
 it("replacing a record does not inherit another draft's link or controls", () => {
@@ -67,7 +89,8 @@ it("replacing a record does not inherit another draft's link or controls", () =>
     store.write(name, { body: "Unlinked writing", base: baseOf("", ""), savedAt: 2 });
     expect(store.read(name)?.server).toBeUndefined();
     expect(store.read(name)?.fields).toBeUndefined();
-    expect(readLocalDraft(name)?.body).toBe("Unlinked writing");
+    expect(deviceDrafts()).toHaveLength(name === key ? 1 : 2);
+    expect(deviceDrafts().every(draft => draft?.body === "Unlinked writing" && !draft.server && !draft.fields)).toBe(true);
   }
 });
 

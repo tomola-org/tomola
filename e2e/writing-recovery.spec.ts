@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
-import { baseOf } from "../app/lib/local-draft";
+import { baseOf, localDraftKey, olderLocalDraftKey, pendingDraftPrefix } from "../app/lib/local-draft";
 import { beforeHydration } from "./support/prehydration";
 import { captureScreenshot, clientHeaders, enMessages as m, state, useMember as restoreWritingMember, waitForClientRoute, waitForFormReady } from "./helpers";
 import { pressAcrossHydration } from "./support/early-actions";
@@ -16,13 +16,18 @@ async function open(page: Page, scenario: string, path = "/t/new") {
   await waitForFormReady(form(page));
   await expect(form(page)).toHaveAttribute("data-autosave", "ready");
 }
+async function screenKey(page: Page) {
+  const owner = await page.evaluate(() => sessionStorage.getItem("tomola:draft-owner"));
+  if (!owner) throw new Error("Missing draft owner");
+  return localDraftKey(owner, "topic-new:::");
+}
 async function putRecovery(page: Page, fields: [string, string][] = []) {
-  await page.evaluate(({ fields, base }) => {
-    const key = Object.keys(sessionStorage).find(key => key.includes(":topic-new:") && key.endsWith(`:${history.state.draftEditorId}`));
-    const owner = key?.split(":")[2];
-    if (!owner) throw new Error("Missing editor identity");
-    localStorage.setItem(`tomola:draft:${owner}:topic-new:::`, JSON.stringify({ title: "Recovered", body: "Recovered writing", base, savedAt: Date.now(), fields: JSON.stringify([["title", "Recovered"], ["body", "Recovered writing"], ...fields]), pending: true }));
-  }, { fields, base: baseOf("", "") });
+  const prefix = pendingDraftPrefix(await screenKey(page));
+  await page.evaluate(({ fields, base, prefix }) => {
+    const key = prefix + history.state.draftEditorId;
+    if (!localStorage.getItem(key)) throw new Error("Missing device copy");
+    localStorage.setItem(key, JSON.stringify({ title: "Recovered", body: "Recovered writing", base, savedAt: Date.now(), fields: JSON.stringify([["title", "Recovered"], ["body", "Recovered writing"], ...fields]), pending: true }));
+  }, { fields, prefix, base: baseOf("", "") });
 }
 async function prepareRecovery(page: Page) {
   // A failed request gives the test an owned, unsent device record.
@@ -37,6 +42,31 @@ async function screenshots(page: Page, screen: string) {
     await captureScreenshot(page, { path: `${screen}-${width}.png`, fullPage: true, animations: "disabled" }, "writing-recovery");
   }
 }
+
+test("both offline posts can be opened after closing their tabs, without losing the displaced text", async ({ page, context }) => {
+  await context.route("**/drafts/autosave**", route => route.abort());
+  await open(page, "pair");
+  const other = await context.newPage();
+  await other.goto("/t/new");
+  await expect(form(other)).toHaveAttribute("data-autosave", "ready");
+  const posts = ["Offline article one", "Offline article two"];
+  await body(page).fill(posts[0]);
+  await body(other).fill(posts[1]);
+  for (const tab of [page, other]) {
+    await expect(tab.locator("[data-draft-autosave]")).toHaveAttribute("data-draft-autosave", "failed");
+    await tab.close();
+  }
+  const reopened = await context.newPage();
+  await reopened.goto("/t/new");
+  await expect(form(reopened)).toHaveAttribute("data-autosave", "ready");
+  const first = await body(reopened).inputValue();
+  expect(posts).toContain(first);
+  const offered = reopened.getByRole("button", { name: m.local_draft_open, exact: true });
+  await offered.click();
+  await expect(body(reopened)).toHaveValue(posts.find(text => text !== first)!);
+  await offered.click();
+  await expect(body(reopened)).toHaveValue(first);
+});
 
 test("discarding recovered writing restores language, question, introduction and destination controls", async ({ page, context }) => {
   await open(page, "discard");
@@ -90,10 +120,9 @@ test("held activation cannot overwrite a recovered server link with early keystr
 test("opening older writing preserves the last unsaved edits and controls for recovery", async ({ page }) => {
   await open(page, "older");
   await prepareRecovery(page);
-  await page.evaluate(({ base }) => {
-    const key = Object.keys(localStorage).find(key => key.includes(":topic-new:") && !key.endsWith("~older") && !key.includes("~older:"))!;
-    localStorage.setItem(`${key}~older`, JSON.stringify({ title: "Older", body: "Older offered writing", base, savedAt: Date.now() }));
-  }, { base: baseOf("", "") });
+  await page.evaluate(({ base, key }) => {
+    localStorage.setItem(key, JSON.stringify({ title: "Older", body: "Older offered writing", base, savedAt: Date.now() }));
+  }, { base: baseOf("", ""), key: olderLocalDraftKey(await screenKey(page)) });
   await page.reload();
   await expect(page.getByRole("button", { name: m.local_draft_open, exact: true })).toBeVisible();
   await body(page).fill("Final keystrokes before opening");

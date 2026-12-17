@@ -56,6 +56,9 @@ export function removeLocalDraft(key: string, storage?: Storage) {
   try { (storage ?? localStorage).removeItem(key); } catch { /* Storage is optional. */ }
 }
 
+// Unsent new posts can coexist in separate editors of the same screen.
+export const pendingDraftPrefix = (key: string) => `${key}~pending:`;
+
 export const localDraftStore: DraftStore = { read: readLocalDraft, write: writeLocalDraft, remove: removeLocalDraft };
 
 // An editor keeps its generation for its whole lifetime. Reading storage on
