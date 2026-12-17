@@ -6,7 +6,7 @@ import { and, eq, getTableColumns, inArray, isNotNull, or } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { entries, translations } from "~/lib/db/schema";
 import { decideShown, isStale, pickOlderTranslation, pickTranslation, SHOWN_KINDS, wantsTranslation, type ShownKind, type Shown } from "~/lib/display";
-import { renderTranslationHtml } from "~/lib/entries.server";
+import { renderTranslationHtml } from "~/lib/entry-render.server";
 import { headlineFromBody } from "~/lib/headline.server";
 import { originalLanguageOf, type Lang, type SourceLang } from "~/lib/languages";
 import { RENDER_VERSION, type RenderedEntry } from "~/lib/markdown.server";

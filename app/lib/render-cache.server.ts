@@ -2,7 +2,7 @@ import { withMarkdownPersistedRead } from "./markdown-budget.server";
 import { and, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { entries, translations } from "~/lib/db/schema";
-import { renderEntryHtml, renderTranslationHtml } from "~/lib/entries.server";
+import { renderEntryHtml, renderTranslationHtml } from "~/lib/entry-render.server";
 import { DeferJob, enqueue, defineJobHandlers, type TypedJobHandler } from "~/lib/jobs/queue.server";
 import { RENDER_VERSION } from "~/lib/markdown.server";
 import { resolveSavedMentionsFor, resolveTranslationMentionsFor } from "~/lib/mentions.server";
