@@ -23,8 +23,11 @@ export const rootTopicOn = (): SQL => eq(rootTopic.id, sql`coalesce(${entries.th
 export const undeletedTopic = (topic: { kind: AnyPgColumn; deletedAt: AnyPgColumn } = entries): SQL =>
   and(eq(topic.kind, "topic"), isNull(topic.deletedAt))!;
 
+export const visibleRootTopic = (): SQL =>
+  and(undeletedTopic(rootTopic), isNull(rootTopic.hiddenAt), publicTopicPlace(rootTopic))!;
+
 export const visibleWithTopic = (): SQL =>
-  and(isNull(entries.deletedAt), isNull(entries.hiddenAt), undeletedTopic(rootTopic), isNull(rootTopic.hiddenAt), publicTopicPlace(rootTopic)) as SQL;
+  and(isNull(entries.deletedAt), isNull(entries.hiddenAt), visibleRootTopic())!;
 
 // A visible reply remains readable under a hidden topic. Review its translation
 // using that same policy; the root must exist and must never be deleted.

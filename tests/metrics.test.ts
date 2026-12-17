@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { entries, profiles, translationReports, user } from "~/lib/db/schema";
+import { entries, profiles, translationReports, user, villages } from "~/lib/db/schema";
 import { createReply, createTopic } from "~/lib/entries.server";
 import { AREAS, type Lang } from "~/lib/languages";
 import {
@@ -633,7 +633,41 @@ describe("fourWeekRetention", () => {
   });
 });
 
+it("uses the same topic visibility for replies, stances and active members", async () => {
+  const w = await engage();
+  const [closed] = await w.db.insert(villages).values({ kind: "closed", slug: "closed-place" }).returning();
+  const when = "2026-09-29T00:00:00Z";
+  for (const place of ["visible", "closed", "hidden", "deleted"]) {
+    const q = await w.question("ko1", OLD);
+    await w.reply("ja1", q, w.at(when));
+    if (place !== "visible") await w.reply("en1", q, w.at(when));
+    await w.stance(place === "visible" ? "ja1" : "th1", q, "agree", when);
+    if (place === "closed") await w.db.update(entries).set({ villageId: closed.id }).where(eq(entries.id, q));
+    if (place === "hidden") await w.hide(q);
+    if (place === "deleted") await w.remove(q);
+  }
+  expect((await crossAreaReplyRate(w.db, now, 1))[0]).toMatchObject({ topics: 1, crossArea: 0, people: 1 });
+  expect((await weeklyActiveMembers(w.db, now, 1))[0].members).toBe(1);
+});
+
 describe("firstParticipation", () => {
+  it("takes the first eligible activity after joining, ignoring earlier dates", async () => {
+    const w = await engage();
+    const q = await w.question("ko1", OLD);
+    const joined = "2026-08-10T00:00:00Z";
+    for (const id of ["ja1", "ja2", "en1"]) {
+      await w.startOf(id, joined);
+      await w.topic(id, OLD);
+      await w.stance(id, q, "agree", OLD.toISOString());
+    }
+    await w.reply("ja1", q, w.at(joined));
+    await w.stance("ja1", q, "disagree", "2026-08-11T00:00:00Z");
+    await w.topic("ja2", w.at("2026-08-25T00:00:00Z"));
+    const [cohort] = await firstParticipation(w.db, now);
+    expect(cohort.post).toMatchObject({ numerator: 1, denominator: 3 });
+    expect(cohort.stance).toMatchObject({ numerator: 1, denominator: 3 });
+  });
+
   it("is, per cohort week, the share of members whose first stance and whose first post come within 14 days of the start; the two are counted apart (by hand)", async () => {
     const w = await engage();
     const q = await w.question("ko1", OLD);

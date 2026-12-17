@@ -5,12 +5,14 @@ import type { Db } from "~/lib/db/client.server";
 import { entries, profiles, stanceChanges, translationReports, votes } from "~/lib/db/schema";
 import { AREAS, LANGS, type Area, type Lang } from "~/lib/languages";
 import { POSITIONS, type Position } from "~/lib/stances";
-import { rootTopic, rootTopicOn, visibleWithTopic } from "~/lib/visibility.server";
+import { rootTopic, rootTopicOn, visibleRootTopic, visibleWithTopic } from "~/lib/visibility.server";
 
 // Operator metrics (/admin/metrics): observations computed from stored data.
 // Count language areas at posting time (entries.author_area). Later membership-area changes do not alter past counts.
 // Posts without author profiles (null author_area) do not contribute to per-area counts.
 // Exclude deleted/moderation-hidden posts from every metric, including replies to deleted/hidden topics (app/lib/visibility.server.ts).
+
+const visibleQuestionOn = () => and(eq(rootTopic.id, stanceChanges.questionId), visibleRootTopic());
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
@@ -39,18 +41,16 @@ export function weekStartOf(at: Date): Date {
 // during the week. Numerator: those with repliers from at least two areas, irrespective of the topic author's area.
 export async function crossAreaReplyRate(db: Db, now: Date, weeks = 8): Promise<WeeklyCrossAreaRate[]> {
   const first = new Date(weekStartOf(now).getTime() - (weeks - 1) * WEEK_MS);
-  const topic = alias(entries, "topic");
   // Week index from the oldest start: 0 oldest, weeks-1 current.
   const week = sql<number>`floor(extract(epoch from (${entries.createdAt} - ${first.toISOString()}::timestamptz)) / ${WEEK_MS / 1000})::int`;
   const rows = await db
     .selectDistinct({ week, threadId: entries.threadId, area: entries.authorArea, authorId: entries.authorId })
     .from(entries)
-    .innerJoin(topic, and(eq(topic.id, entries.threadId), eq(topic.kind, "topic"), isNull(topic.deletedAt), isNull(topic.hiddenAt)))
+    .innerJoin(rootTopic, eq(rootTopic.id, entries.threadId))
     .where(
       and(
         eq(entries.kind, "reply"),
-        isNull(entries.deletedAt),
-        isNull(entries.hiddenAt),
+        visibleWithTopic(),
         isNotNull(entries.authorArea),
         gte(entries.createdAt, first),
         lte(entries.createdAt, now),
@@ -246,7 +246,7 @@ export async function crossAreaUpdateRate(db: Db, now: Date, weeks = 8): Promise
   const rows = await db
     .select({ userId: stanceChanges.userId, area: stanceChanges.area, triggerEntryId: stanceChanges.triggerEntryId, triggerArea: stanceChanges.triggerArea, createdAt: stanceChanges.createdAt })
     .from(stanceChanges)
-    .innerJoin(rootTopic, and(eq(rootTopic.id, stanceChanges.questionId), isNull(rootTopic.deletedAt), isNull(rootTopic.hiddenAt)))
+    .innerJoin(rootTopic, visibleQuestionOn())
     .innerJoin(profiles, and(eq(profiles.userId, stanceChanges.userId), isNull(profiles.reactionsExcludedAt)))
     .where(and(isNotNull(stanceChanges.fromPosition), isNotNull(stanceChanges.toPosition), gte(stanceChanges.createdAt, starts[0]), lte(stanceChanges.createdAt, now)));
   const perWeek = starts.map(() => ({ changes: 0, numerator: 0, denominator: 0, people: new Set<string>() }));
@@ -282,7 +282,7 @@ async function activityEvents(db: Db, from: Date, to: Date): Promise<ActivityEve
     db
       .select({ userId: stanceChanges.userId, at: stanceChanges.createdAt })
       .from(stanceChanges)
-      .innerJoin(rootTopic, and(eq(rootTopic.id, stanceChanges.questionId), isNull(rootTopic.deletedAt), isNull(rootTopic.hiddenAt)))
+      .innerJoin(rootTopic, visibleQuestionOn())
       .innerJoin(profiles, and(eq(profiles.userId, stanceChanges.userId), isNull(profiles.reactionsExcludedAt)))
       .where(and(gte(stanceChanges.createdAt, from), lte(stanceChanges.createdAt, to))),
   ]);
@@ -342,14 +342,17 @@ export async function firstParticipation(db: Db, now: Date, cohorts = 8): Promis
           db
             .select({ userId: stanceChanges.userId, at: sql<Date>`min(${stanceChanges.createdAt})`.mapWith(stanceChanges.createdAt) })
             .from(stanceChanges)
-            .innerJoin(rootTopic, and(eq(rootTopic.id, stanceChanges.questionId), isNull(rootTopic.deletedAt), isNull(rootTopic.hiddenAt)))
-            .where(inArray(stanceChanges.userId, ids))
+            .innerJoin(rootTopic, visibleQuestionOn())
+            .innerJoin(profiles, eq(profiles.userId, stanceChanges.userId))
+            .where(and(inArray(stanceChanges.userId, ids), gte(stanceChanges.createdAt, memberStartAt)))
             .groupBy(stanceChanges.userId),
           db
             .select({ userId: entries.authorId, at: sql<Date>`min(${entries.createdAt})`.mapWith(entries.createdAt) })
             .from(entries)
             .innerJoin(rootTopic, rootTopicOn())
-            .where(and(visibleWithTopic(), inArray(entries.kind, ["topic", "reply"]), inArray(entries.authorId, ids)))
+            // Imported posts may carry an original date before membership.
+            .innerJoin(profiles, eq(profiles.userId, entries.authorId))
+            .where(and(visibleWithTopic(), inArray(entries.kind, ["topic", "reply"]), inArray(entries.authorId, ids), gte(entries.createdAt, memberStartAt)))
             .groupBy(entries.authorId),
         ]);
   const firstStance = new Map(stanceRows.map((r) => [r.userId, r.at.getTime()]));
@@ -469,7 +472,7 @@ export async function stanceDistanceByAreaPair(db: Db, now: Date, weeks = 8): Pr
   const rows = await db
     .select({ questionId: stanceChanges.questionId, userId: stanceChanges.userId, position: stanceChanges.toPosition, area: stanceChanges.area, at: stanceChanges.createdAt })
     .from(stanceChanges)
-    .innerJoin(rootTopic, and(eq(rootTopic.id, stanceChanges.questionId), isNull(rootTopic.deletedAt), isNull(rootTopic.hiddenAt)))
+    .innerJoin(rootTopic, visibleQuestionOn())
     .innerJoin(profiles, and(eq(profiles.userId, stanceChanges.userId), isNull(profiles.reactionsExcludedAt)))
     .where(lte(stanceChanges.createdAt, now))
     .orderBy(stanceChanges.createdAt, stanceChanges.id);
@@ -543,7 +546,7 @@ export async function firstStancesByArea(db: Db, now: Date, weeks = 8): Promise<
       at: stanceChanges.createdAt,
     })
     .from(stanceChanges)
-    .innerJoin(rootTopic, and(eq(rootTopic.id, stanceChanges.questionId), isNull(rootTopic.deletedAt), isNull(rootTopic.hiddenAt)))
+    .innerJoin(rootTopic, visibleQuestionOn())
     .innerJoin(profiles, and(eq(profiles.userId, stanceChanges.userId), isNull(profiles.reactionsExcludedAt)))
     .where(lte(stanceChanges.createdAt, now))
     .orderBy(stanceChanges.questionId, stanceChanges.userId, stanceChanges.createdAt, stanceChanges.id);
