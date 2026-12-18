@@ -3,7 +3,7 @@ import { QuietBoundary, usePageReady } from "~/components/quiet-boundary";
 import { FormLanguageChangeContext } from "~/components/form-contexts";
 import type { DraftKeeperProps } from "~/components/draft-keeper-content";
 
-const Content = lazy(() => import("./draft-keeper-content"));
+const Content = lazy(() => import("./editor-draft-keeper"));
 
 function RecoveryUnavailable() {
   const holder = useRef<HTMLSpanElement>(null);

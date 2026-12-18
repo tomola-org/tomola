@@ -1,8 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
 import { baseOf, localDraftKey, olderLocalDraftKey, pendingDraftPrefix } from "../app/lib/local-draft";
+import { LANG_LABELS } from "../app/lib/languages";
+import { routeModule } from "./support/module-route";
 import { beforeHydration } from "./support/prehydration";
-import { captureScreenshot, clientHeaders, enMessages as m, formatMessage, state, useMember as restoreWritingMember, waitForClientRoute, waitForFormReady } from "./helpers";
+import { captureScreenshot, clientHeaders, enMessages as m, formatMessage, state, openPostSettings, useMember as restoreWritingMember, waitForClientRoute, waitForFormReady } from "./helpers";
 import { pressAcrossHydration } from "./support/early-actions";
 
 const body = (page: Page) => page.locator('textarea[name="body"]').first();
@@ -239,4 +241,215 @@ test("the top destination accepts a press spanning hydration", async ({ page }) 
   await expect(page.getByRole("menu")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-village-target]").getByRole("button")).toBeFocused();
+});
+
+async function resumeWriting(page: Page, path: string) {
+  await page.goto(path);
+  await waitForFormReady(form(page));
+  await expect(form(page)).toHaveAttribute("data-draft-recovery", "ready");
+}
+
+const openCopy = (page: Page) => page.getByRole("button", { name: m.local_draft_open, exact: true });
+const copies = (page: Page) => page.evaluate(() => Object.entries(localStorage)
+  .filter(([name]) => name.startsWith("tomola:draft:")).map(([, value]) => JSON.parse(value).body));
+
+async function createArticle(page: Page) {
+  await body(page).fill("Original article");
+  await page.getByRole("button", { name: m.submit_post, exact: true }).click();
+  await expect(page).toHaveURL(/\/t\/\d+\?posted=/);
+  return new URL(page.url()).pathname;
+}
+
+for (const kind of ["topic", "reply", "same", "send"] as const) {
+  test(`two tabs keep independent unsent writing for ${kind}`, async ({ page, context }) => {
+    await open(page, `tab_${kind}`);
+    const article = await createArticle(page);
+    let path = `${article}/edit`;
+    if (kind === "reply") {
+      const posted = await page.request.post(article, { headers: { Origin: state().baseURL }, form: { body: "Original reply", lang: "en" }, maxRedirects: 0 });
+      expect(posted.status()).toBe(302);
+      path = `/c/${/#c-(\d+)/.exec(posted.headers().location)![1]}/edit`;
+    } else if (kind === "same") path = article;
+    await resumeWriting(page, path);
+    const other = await context.newPage();
+    await resumeWriting(other, path);
+    const texts = ["A private revision", "Another unsent revision"];
+    for (const i of kind === "reply" ? [1, 0] : [0, 1]) {
+      await body([page, other][i]).fill(texts[i]);
+      await expect.poll(() => copies(page)).toContain(texts[i]);
+    }
+    if (kind === "send") {
+      await page.getByRole("button", { name: m.save_changes, exact: true }).click();
+      await expect(page).not.toHaveURL(/\/edit$/);
+      expect(await copies(page)).toContain(texts[1]);
+    }
+    await other.close();
+    await page.close();
+    const fresh = await context.newPage();
+    await resumeWriting(fresh, path);
+    const first = await body(fresh).inputValue();
+    if (kind === "send") expect(first).toBe(texts[0]);
+    else expect(texts).toContain(first);
+    await openCopy(fresh).click();
+    await expect(body(fresh)).toHaveValue(texts.find(text => text !== first)!);
+    if (kind !== "send") {
+      await openCopy(fresh).click();
+      await expect(body(fresh)).toHaveValue(first);
+    }
+  });
+}
+
+async function createSavedDraft(page: Page, scenario: string) {
+  await open(page, scenario);
+  const ownerId = await page.locator('input[name="ownerId"]').first().inputValue();
+  const headers = { Origin: state().baseURL };
+  const response = await page.request.post("/drafts/autosave", { headers, form: { ownerId, newTopic: "1", title: "Initial title", body: "Initial body", lang: "en" } });
+  expect(response.ok()).toBe(true);
+  const { id, version } = await response.json() as { id: number; version: number };
+  return { id, version, path: `/drafts/${id}`, ownerId };
+}
+
+async function offlineDraft(page: Page, path: string) {
+  // Block keepalive requests too, even when the document is closing.
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (url, init) => String(url).includes("/drafts/autosave") && init?.method === "POST"
+      ? Promise.reject(new TypeError("offline")) : fetch(url, init);
+  });
+  await resumeWriting(page, path);
+  await expect(form(page)).toHaveAttribute("data-autosave", "ready");
+}
+
+for (const kind of ["body", "options", "stale"] as const) {
+  test(`an offline draft recovers its destination, question and language (${kind})`, async ({ page, context }) => {
+    const { path, id, version, ownerId } = await createSavedDraft(page, `draft_${kind}`);
+    const headers = { Origin: state().baseURL };
+    expect((await page.request.post("/v/ja", { form: { intent: "join" }, headers })).ok()).toBe(true);
+    await offlineDraft(page, path);
+    const question = (tab: Page) => tab.getByRole("checkbox", { name: m.asks_stance_checkbox, exact: true });
+    await question(page).check();
+    await page.locator("[data-village-target]").getByRole("button").click();
+    await page.getByRole("menuitemradio", { name: formatMessage(m.village_language_name, { language: new Intl.DisplayNames(["en"], { type: "language" }).of("ja")! }), exact: true }).click();
+    await openPostSettings(page);
+    await page.getByRole("combobox", { name: m.field_lang, exact: true }).click();
+    await page.getByRole("option", { name: LANG_LABELS.ja, exact: true }).click();
+    const text = kind === "body" ? "Revised while offline" : "Initial body";
+    if (kind === "body") await body(page).fill(text);
+    await expect(page.locator("[data-draft-autosave]")).toHaveAttribute("data-draft-autosave", "failed");
+    if (kind === "stale") {
+      const update = await page.request.post("/drafts/autosave", { headers, form: { ownerId, draftId: String(id), version: String(version), title: "Initial title", body: "Newer saved copy", lang: "fr" } });
+      expect(update.ok()).toBe(true);
+    }
+    await page.close();
+    const fresh = await context.newPage();
+    await resumeWriting(fresh, path);
+    if (kind === "stale") {
+      await expect(body(fresh)).toHaveValue("Newer saved copy");
+      await expect(question(fresh)).not.toBeChecked();
+      await expect(fresh.locator('input[name="lang"]')).toHaveValue("fr");
+      await openCopy(fresh).click();
+    }
+    await expect(body(fresh)).toHaveValue(text);
+    await expect(question(fresh)).toBeChecked();
+    await expect(fresh.locator('input[name="lang"]')).toHaveValue("ja");
+    await expect(fresh.locator('input[name="village"]')).toHaveValue("ja");
+    await saved(fresh);
+    await fresh.close();
+    const next = await context.newPage();
+    await resumeWriting(next, path);
+    await expect(question(next)).toBeChecked();
+    await expect(next.locator('input[name="lang"]')).toHaveValue("ja");
+    await expect(next.locator('input[name="village"]')).toHaveValue("ja");
+    await expect(body(next)).toHaveValue(text);
+    if (kind === "stale") {
+      await openCopy(next).click();
+      await expect(body(next)).toHaveValue("Newer saved copy");
+      await expect(question(next)).not.toBeChecked();
+      await expect(next.locator('input[name="lang"]')).toHaveValue("fr");
+    }
+  });
+}
+
+test("reopening a closed draft tab cannot adopt another editor's live writing", async ({ page, context }) => {
+  const { path } = await createSavedDraft(page, "draft_pair");
+  const other = await context.newPage();
+  await offlineDraft(page, path);
+  await offlineDraft(other, path);
+  await body(other).fill("Second draft tab");
+  await body(page).fill("First draft tab");
+  await expect.poll(() => copies(page)).toEqual(expect.arrayContaining(["First draft tab", "Second draft tab"]));
+  await other.close();
+  const next = await context.newPage();
+  await offlineDraft(next, path);
+  await expect(body(next)).toHaveValue("Second draft tab");
+  await expect(openCopy(next)).toHaveCount(0);
+  await next.close();
+  await page.close();
+  const fresh = await context.newPage();
+  await offlineDraft(fresh, path);
+  const first = await body(fresh).inputValue();
+  await openCopy(fresh).click();
+  const second = await body(fresh).inputValue();
+  expect([first, second].sort()).toEqual(["First draft tab", "Second draft tab"]);
+});
+
+test("prehydration text and an earlier edit both survive immediate departure", async ({ page, context }) => {
+  await open(page, "tab_early");
+  const path = `${await createArticle(page)}/edit`;
+  await resumeWriting(page, path);
+  await body(page).fill("Original correction");
+  await expect.poll(() => copies(page)).toContain("Original correction");
+  await beforeHydration(page, path, async () => { await body(page).fill("Typed before recovery"); });
+  await expect(form(page)).toHaveAttribute("data-draft-recovery", "ready");
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide")));
+  await page.close();
+  const fresh = await context.newPage();
+  await resumeWriting(fresh, path);
+  await expect(body(fresh)).toHaveValue("Typed before recovery");
+  await openCopy(fresh).click();
+  await expect(body(fresh)).toHaveValue("Original correction");
+});
+
+test("a settings-only edit before autosave loads reaches the server", async ({ page, context }) => {
+  const { path } = await createSavedDraft(page, "draft_early");
+  let release!: () => void;
+  const pause = new Promise<void>(resolve => { release = resolve; });
+  const intercept = await routeModule(page, "app/components/draft-autosave-content.tsx", async route => {
+    await pause;
+    await route.continue();
+  });
+  try {
+    await resumeWriting(page, path);
+    await intercept.assertHit();
+    await page.getByRole("checkbox", { name: m.asks_stance_checkbox, exact: true }).check();
+    release();
+    await saved(page);
+    const next = await context.newPage();
+    await resumeWriting(next, path);
+    await expect(next.getByRole("checkbox", { name: m.asks_stance_checkbox, exact: true })).toBeChecked();
+  } finally {
+    release();
+    await intercept.dispose();
+  }
+});
+
+test("without Web Locks, independent reply copies remain available on request", async ({ page, context }) => {
+  await context.addInitScript(() => { Object.defineProperty(navigator, "locks", { value: undefined }); });
+  await open(page, "tab_fallback");
+  const path = await createArticle(page);
+  const other = await context.newPage();
+  await resumeWriting(page, path);
+  await resumeWriting(other, path);
+  await body(page).fill("First offline reply");
+  await body(other).fill("Second offline reply");
+  await expect.poll(() => copies(page)).toEqual(expect.arrayContaining(["First offline reply", "Second offline reply"]));
+  await other.close();
+  await page.close();
+  const fresh = await context.newPage();
+  await resumeWriting(fresh, path);
+  await openCopy(fresh).click();
+  const first = await body(fresh).inputValue();
+  await openCopy(fresh).click();
+  const second = await body(fresh).inputValue();
+  expect([first, second].sort()).toEqual(["First offline reply", "Second offline reply"]);
 });

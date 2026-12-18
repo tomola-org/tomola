@@ -1,5 +1,6 @@
-import { lazy, Suspense, useId } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 import { BodyCounter } from "~/components/body-counter";
+import type { DraftKeeperProps } from "~/components/draft-keeper-content";
 import { DraftKeeper } from "~/components/draft-keeper";
 import { MentionTextarea } from "~/components/mention-autocomplete";
 import { QuietBoundary, usePageReady } from "~/components/quiet-boundary";
@@ -18,8 +19,10 @@ const Extras = lazy(() => import("./reply-extras-content"));
 // `actions` replaces the reply button (the draft screen has its own); `keeper` names the local copy and the text the screen starts from (a reply form starts empty); `autoLang` false
 // is for a saved draft, whose language is already chosen.
 export function ReplyFields({ owner, threadId, error, errorId, errorText, defaultLang, defaultBody = "", selectedLang, above, aiTools, actions, keeper, nushiAvailable, autoLang = true, invalidatePreviewOnEdit = false }: {
-  owner: string; threadId: number; error?: string; errorId?: string; errorText?: string; defaultBody?: string; above?: ReactNode; actions?: ReactNode; keeper?: { scope: string; startBody: string; family?: string };
+  owner: string; threadId: number; error?: string; errorId?: string; errorText?: string; defaultBody?: string; above?: ReactNode; actions?: ReactNode; keeper?: Omit<DraftKeeperProps, "owner"> | null;
 } & Omit<ReplyExtrasProps, "autoLang" | "invalidatePreviewOnEdit"> & { autoLang?: boolean; invalidatePreviewOnEdit?: boolean }) {
+  const [restoredLang, setRestoredLang] = useState<string>();
+  selectedLang = restoredLang ?? selectedLang;
   const bodyId = useId();
   const bodyError = entryFieldError(error, "body", errorId);
   const ready = usePageReady();
@@ -27,7 +30,9 @@ export function ReplyFields({ owner, threadId, error, errorId, errorText, defaul
   const language = <input type="hidden" name="lang" value={autoLang ? (selectedLang ?? "") : (selectedLang || defaultLang)} />;
   return <>
     {above}
-    <DraftKeeper owner={owner} scope={keeper?.scope ?? `reply:${threadId}`} family={keeper?.family} startBody={keeper?.startBody ?? ""} />
+    {keeper !== null && <DraftKeeper {...keeper} onSwitch={fields => {
+      if (fields?.has("lang")) setRestoredLang(String(fields.get("lang")));
+    }} owner={owner} scope={keeper?.scope ?? `reply:${threadId}`} family={keeper?.family} startBody={keeper?.startBody ?? ""} />}
     <Field>
       <FieldLabel htmlFor={bodyId} className="sr-only">{m.field_body()}</FieldLabel>
       <MentionTextarea id={bodyId} name="body" data-body-kind="reply" data-paste-frontmatter={autoLang ? "reply" : undefined} dir="auto" {...bodyError} required rows={1} placeholder={m.field_body_placeholder_reply()} defaultValue={defaultBody}

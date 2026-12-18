@@ -8,6 +8,7 @@ import { EntryFields, EntryLanguage, type BodyEditorProps } from "~/components/e
 import { TitleField } from "~/components/title-field";
 import { PostSettings } from "~/components/post-settings";
 import { VillageTarget } from "~/components/village-target";
+import type { DraftKeeperProps } from "~/components/draft-keeper-content";
 import { DraftKeeper } from "~/components/draft-keeper";
 import type { PostingVillages } from "~/lib/villages.server";
 import { LANG_LABELS, isLang, type Lang, type SourceLang } from "~/lib/languages";
@@ -39,7 +40,7 @@ export function TopicFields({ defaultLang, defaultTitle = "", defaultBody = "", 
   BodyEditor?: ComponentType<BodyEditorProps>;
   posting?: { data: PostingVillages; selected: string; explicit: boolean; error?: string; reviewedBody?: string; reset?: number };
   // owner and scope name the local record; start* is the text the screen starts from (the prefill, or the saved draft), not what a refused form shows again.
-  keeper?: { owner: string; scope: string; startTitle?: string; startBody: string };
+  keeper?: DraftKeeperProps;
   notices?: ReactNode;
   actions: ReactNode;
   children?: ReactNode;

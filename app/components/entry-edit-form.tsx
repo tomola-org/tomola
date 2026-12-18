@@ -14,13 +14,12 @@ import { TitleField } from "~/components/title-field";
 import type { EditableEntry } from "~/lib/entries.server";
 import { languageLabel } from "~/lib/language-label";
 import { LANG_LABELS, isLang } from "~/lib/languages";
-import type { StanceTag } from "~/lib/stances";
+import { isStanceTag, type StanceTag } from "~/lib/stances";
 import { m } from "~/paraglide/messages.js";
 import { EntryForm, SendButton } from "~/components/entry-form";
 import { WriteActions } from "~/components/write-actions";
 
 const AiImport = lazy(() => import("~/components/edit-ai-import"));
-const RefusedEditKeeper = lazy(() => import("~/components/refused-edit-keeper"));
 
 // Shared author editor; moderator typo corrections keep the source language fixed.
 // warning: the notice below the title (a question becomes uneditable once a stance is recorded; the typo-correction notice). stanceTag: reply-tag choices, only when editing a reply to a question; current is its existing tag.
@@ -73,6 +72,7 @@ export function EntryEditForm({
   const noteRef = usePrehydrationTextarea(fixNote && values?.note ? noteId : undefined);
   const ready = usePageReady();
   const [candidate, setCandidate] = useState("");
+  const [restoredTag, setRestoredTag] = useState<{ tag: StanceTag | null; round: number }>();
   const [lang, setLang] = useState(values?.lang ?? entry.lang);
   // Loader revalidation must not advance the base under the member's unsent text.
   const [opened] = useState({ ...entry, editVersion: values?.editVersion ?? editVersion });
@@ -91,8 +91,10 @@ export function EntryEditForm({
       <EntryForm protectUnsaved="edit" unsavedInitialValues={{ title: base.title, body: base.body, lang: base.lang, stanceTag: stanceTag?.current ?? "" }} method="post" className="space-y-3" key={baseSourceHash}>
         {baseSourceHash !== undefined && <input type="hidden" name="sourceHash" value={baseSourceHash} />}
         {opened.editVersion !== undefined && <input type="hidden" name="editVersion" value={opened.editVersion} />}
-        {keeper && <DraftKeeper {...keeper} startTitle={entry.kind === "topic" ? orBlank(base.title) : undefined} startBody={base.body} />}
-        {keeper && ready && <QuietBoundary><Suspense fallback={null}><RefusedEditKeeper {...keeper} startTitle={entry.kind === "topic" ? orBlank(base.title) : undefined} startBody={base.body} refused={error ? values : undefined} /></Suspense></QuietBoundary>}
+        {keeper && <DraftKeeper {...keeper} refused={error ? values : undefined} onSwitch={fields => {
+          const tag = fields?.get("stanceTag");
+          if (tag === "" || isStanceTag(tag)) setRestoredTag(previous => ({ tag: tag || null, round: (previous?.round ?? 0) + 1 }));
+        }} startTitle={entry.kind === "topic" ? orBlank(base.title) : undefined} startBody={base.body} />}
         {destination}
         {entry.kind === "topic" && <TitleField error={error} errorId={errorId} required={entry.asksStance === true} defaultValue={values?.title ?? entry.title ?? undefined} />}
         {warning && <p className="ui-help text-muted-foreground">{warning}</p>}
@@ -102,7 +104,7 @@ export function EntryEditForm({
           <EntryLanguage error={error} errorId={errorId} defaultLang={entry.lang} value={lang} onChange={setLang} />
         </PostSettings>}
         {!fixNote && ready && <QuietBoundary><Suspense fallback={null}><AiImport candidate={candidate} onCandidateChange={setCandidate} /></Suspense></QuietBoundary>}
-        {stanceTag && <StanceTagSelect error={error} errorId={errorId} defaultValue={values?.stanceTag === undefined ? stanceTag.current : values.stanceTag} />}
+        {stanceTag && <StanceTagSelect key={restoredTag?.round} error={error} errorId={errorId} defaultValue={restoredTag !== undefined ? restoredTag.tag : values?.stanceTag === undefined ? stanceTag.current : values.stanceTag} />}
         {fixNote && (
           <FieldLabel className="w-full flex-col items-start">
             {m.mod_fix_note()}

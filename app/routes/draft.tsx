@@ -3,7 +3,7 @@ import { useRestoreDraftPreviewPosition } from "~/lib/draft-preview-position";
 import { withMarkdownRead } from "~/lib/markdown-budget.server";
 import { PersistentDetails } from "~/components/persistent-details";
 import { Button } from "~/components/ui/button";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { data, Form, Link, useLocation, type ShouldRevalidateFunctionArgs } from "react-router";
 import type { Route } from "./+types/draft";
 import { entryErrorMessage } from "~/components/entry-fields";
@@ -27,6 +27,7 @@ import { isStanceTag } from "~/lib/stances";
 import { EntryForm, SendButton } from "~/components/entry-form";
 import { AiEditorTools } from "~/components/ai-editor-tools";
 import { titleOrNull } from "~/lib/text";
+import { useEditorDraftStore } from "~/lib/editor-draft";
 import { orBlank } from "~/lib/local-draft";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
 import { villageReaderFor } from "~/lib/display-lang.server";
@@ -74,7 +75,7 @@ export default function DraftPage(props: Route.ComponentProps) {
 }
 
 function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
-  const originalDraft = useRef(loaderData.draft);
+  const [originalDraft] = useState(loaderData.draft);
   const submitted = actionData?.values;
   const [draft, setDraft] = useState(() => {
     const stanceTag = submitted?.stanceTag;
@@ -83,6 +84,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
     } : loaderData.draft;
   });
   const requiresReview = draft.requiresReview;
+  const [copied, setCopied] = useState(false);
   const [version, setVersion] = useState(submitted ? Number(submitted.version) : draft.version);
   const [signingView, setSigningView] = useState(submitted ? submitted.signingView : loaderData.signingView);
   const [resolvedConflict, setResolvedConflict] = useState<typeof actionData>();
@@ -118,7 +120,19 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
   }, [actionData]);
   const [asksStance, setAsksStance] = useState(draft.asksStance);
   const [intro, setIntro] = useState(false);
-  const guardDraft = editorRound > 0 || draft.id !== loaderData.draft.id ? draft : originalDraft.current;
+  const store = useEditorDraftStore(loaderData.ownerId, `draft:${draft.id}`);
+  const [restoredPosting, setRestoredPosting] = useState<{ village: string; explicit: boolean; reset: number }>();
+  const restoreControls = (fields?: FormData) => {
+    if (!fields || draft.kind !== "topic") return;
+    setAsksStance(draft.altOf !== null || fields.get("asksStance") === "1");
+    if (fields.has("village")) setRestoredPosting(previous => ({
+      village: String(fields.get("village")), explicit: fields.get("villageExplicit") === "1", reset: (previous?.reset ?? 0) + 1,
+    }));
+  };
+  const guardDraft = editorRound > 0 || draft.id !== loaderData.draft.id ? draft : originalDraft;
+  const options = useMemo(() => ({
+    lang: guardDraft.lang, asksStance: guardDraft.asksStance, stanceTag: guardDraft.stanceTag, village: guardDraft.village,
+  }), [guardDraft]);
   const error = feedback?.error ?? undefined;
   const errorText = feedback?.error ? (feedback.error === "draft_conflict" ? m.ai_write_conflict() : feedback.error === "not_found" ? m.ai_write_gone() : entryErrorMessage(feedback.error, draft.kind)) : undefined;
   const showSaved = savedHere && !feedback || feedback?.saved && !feedback.error;
@@ -140,7 +154,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
         const latest = feedback.latest!;
         setRetained(main.current?.querySelector<HTMLTextAreaElement>('textarea[name="body"]')?.value ?? "");
         setDraft(latest.draft); setVersion(latest.draft.version); setSigningView(latest.signingView);
-        setAsksStance(latest.draft.asksStance); setEditorRound(round => round + 1);
+        setRestoredPosting(undefined); setAsksStance(latest.draft.asksStance); setEditorRound(round => round + 1);
         setResolvedConflict(actionData);
       }}>{m.ai_write_use_latest()}</Button>
     </div>;
@@ -151,10 +165,11 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
     <noscript><SendButton variant="outline" intent="save" formNoValidate>{m.save_draft()}</SendButton></noscript>
   </>;
   const ai = browserDraft && <AiEditorTools ownerId={loaderData.ownerId} connectDraftLabel={loaderData.connectDraftLabel} kind={draft.kind} threadId={draft.threadId ?? undefined} parentId={draft.parentId} draft={{ id: draft.id, version }} onSaved={saved => { setVersion(saved.version); setSigningView(saved.signingView); }} candidate={candidate} onCandidateChange={setCandidate} />;
-  const autosave = <DraftAutosave inline={draft.kind === "topic"} notice={savedInRow ? m.draft_autosave_saved() : undefined} owner={loaderData.ownerId} recoveryToken={loaderData.recoveryToken} scope={`draft:${draft.id}`} startTitle={orBlank(guardDraft.title)} startBody={guardDraft.body} draft={{ id: draft.id, version }} onSaved={saved => {
+  const autosave = store && <DraftAutosave store={store} initialCopied={copied} inline={draft.kind === "topic"} notice={savedInRow ? m.draft_autosave_saved() : undefined} owner={loaderData.ownerId} recoveryToken={loaderData.recoveryToken} scope={`draft:${draft.id}`} startTitle={orBlank(guardDraft.title)} startBody={guardDraft.body} draft={{ id: draft.id, version, options }} onSaved={saved => {
     setVersion(saved.version); setSigningView(saved.signingView);
     setResolvedConflict(actionData);
     if (saved.id !== draft.id) {
+      setCopied(Boolean(saved.copied));
       setDraft(current => ({ ...current, id: saved.id, title: saved.title, body: saved.body, lang: saved.lang as typeof current.lang, asksStance: saved.asksStance, via: "web", tokenName: null, rawFrontmatter: null }));
       window.history.replaceState(window.history.state, "", `/drafts/${saved.id}`);
     }
@@ -197,8 +212,8 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
           BodyEditor={LongFormBody}
           autoLang={false}
           actions={<WriteActions status={status}>{buttons}{autosave}</WriteActions>}
-          posting={loaderData.posting ? { data: loaderData.posting, selected: feedback?.values?.village ?? (editorRound > 0 ? draft.village : undefined) ?? loaderData.posting.selected, explicit: loaderData.posting.explicit, error: loaderData.posting.error ?? undefined } : undefined}
-          keeper={{ owner: loaderData.ownerId, scope: `draft:${draft.id}`, startTitle: orBlank(guardDraft.title), startBody: guardDraft.body }}
+          posting={loaderData.posting ? { data: loaderData.posting, reset: restoredPosting?.reset, selected: restoredPosting?.explicit ? restoredPosting.village : feedback?.values?.village ?? (editorRound > 0 ? draft.village : undefined) ?? loaderData.posting.selected, explicit: restoredPosting?.explicit ?? loaderData.posting.explicit, error: loaderData.posting.error ?? undefined } : undefined}
+          keeper={store ? { store, options, onSwitch: restoreControls, owner: loaderData.ownerId, scope: `draft:${draft.id}`, startTitle: orBlank(guardDraft.title), startBody: guardDraft.body } : undefined}
           defaultLang={draft.lang}
           selectedLang={(editorRound === 0 ? submitted?.lang : undefined) || draft.lang}
           defaultTitle={orBlank(draft.title)}
@@ -223,7 +238,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
           </div>
         </TopicFields> : <>
           <ReplyFields
-            owner={loaderData.ownerId} threadId={draft.threadId ?? 0} keeper={{ scope: `draft:${draft.id}`, startBody: guardDraft.body }}
+            owner={loaderData.ownerId} threadId={draft.threadId ?? 0} keeper={store ? { store, options, scope: `draft:${draft.id}`, startBody: guardDraft.body } : null}
             error={error} errorId="draft-error" autoLang={false} invalidatePreviewOnEdit={browserDraft}
             defaultLang={draft.lang} selectedLang={(editorRound === 0 ? submitted?.lang : undefined) || draft.lang} defaultBody={draft.body}
             above={draft.threadAsksStance ? <StanceTagChips defaultValue={draft.stanceTag} /> : undefined}
