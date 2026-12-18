@@ -64,6 +64,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     distance: pairs,
     firstStances: metrics.firstStances,
     questionLangs: metrics.questionLangs.map((r) => ({ ...r, weekStart: r.weekStart === null ? null : day(r.weekStart) })),
+    publications: metrics.publications,
     sustainedWriters: metrics.sustainedWriters,
     reports: metrics.reports,
     aiAssistance: metrics.aiAssistance,
@@ -169,7 +170,7 @@ function DirectionTable({ cells, rows }: { cells: DirectionCell[]; rows: Array<{
 }
 
 export default function AdminMetrics({ loaderData }: Route.ComponentProps) {
-  const { weeks, crossAreaReplyRate, insightful, update, active, retention, firstParticipation, direction, distance, firstStances, questionLangs, sustainedWriters, reports, aiAssistance, postsByVia } = loaderData;
+  const { weeks, crossAreaReplyRate, insightful, update, active, retention, firstParticipation, publications, direction, distance, firstStances, questionLangs, sustainedWriters, reports, aiAssistance, postsByVia } = loaderData;
   const langs = [...new Set(questionLangs.map((r) => r.lang))];
   const langRows = [...weeks, null].map((week) => ({ week, cells: questionLangs.filter((r) => r.weekStart === week) }));
   return (
@@ -317,6 +318,24 @@ export default function AdminMetrics({ loaderData }: Route.ComponentProps) {
             </TableBody>
           </Table>
         </div>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-lg font-semibold">{m.metrics_publications_title()}</h2>
+        <p className="ui-help text-muted-foreground">{m.metrics_publications_help()}</p>
+        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1 sm:w-fit">
+          <dt>{m.metrics_publications_topics()}</dt>
+          <dd className="text-end">{int(publications.topics)}</dd>
+          <dt>{m.metrics_publications_replies()}</dt>
+          <dd className="text-end">{int(publications.replies)}</dd>
+          <dt>{m.metrics_publications_first()}</dt>
+          <dd className="text-end">{int(publications.firstAuthors)}</dd>
+          <dt>{m.metrics_publications_second()}</dt>
+          <dd className="text-end">{int(publications.secondAuthors)}</dd>
+        </dl>
+        <p className="ui-help text-muted-foreground">
+          {m.metrics_publications_unknown({ topics: int(publications.undatedTopics), replies: int(publications.undatedReplies) })}
+        </p>
       </section>
 
       <section className="space-y-2">

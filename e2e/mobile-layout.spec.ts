@@ -69,6 +69,11 @@ test("390px pages stay within the viewport and timestamps hydrate to Tokyo time"
     for (const [path, title] of [["/admin/metrics", ja.metrics_title], ["/admin/observation", ja.observation_title], ["/admin/roles?q=mobile_ui", ja.admin_roles_title]]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+      if (path === "/admin/metrics") {
+        const publications = page.locator("section", { has: page.getByRole("heading", { name: ja.metrics_publications_title }) });
+        await expect(publications.getByText(ja.metrics_publications_second)).toBeVisible();
+        await expect(publications.locator("dd").first()).toHaveText(/^[1-9][0-9,]*$/);
+      }
       await withinViewport(path);
     }
     expect(hydrationErrors).toEqual([]);
