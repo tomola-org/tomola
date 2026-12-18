@@ -53,6 +53,28 @@ it.each(["/invites/new?lang=en", "/invites/new.data?lang=en&_routes=routes%2Finv
   });
 });
 
+it("keeps the issuer's live interrupted sends reachable beyond the history limit", async () => {
+  const createdAt = new Date(Date.now() - 11 * 86400_000);
+  const expiresAt = new Date(Date.now() + 3 * 86400_000);
+  const invitation = (id: string) => ({ id, tokenHash: hashInvitationToken(id), email: `${id}@example.com`,
+    createdBy: h.ids.bulk_operator, createdAt, expiresAt });
+  await h.db.insert(invitations).values([
+    { ...invitation("queued"), deliveryStatus: "pending", deliveryLocale: "en" },
+    { ...invitation("uncertain"), deliveryStatus: "unknown" },
+    { ...invitation("revoked"), deliveryStatus: "pending", revokedAt: new Date() },
+    { ...invitation("expired"), deliveryStatus: "unknown", expiresAt: new Date(0) },
+    { ...invitation("another"), deliveryStatus: "pending", createdBy: h.ids.bulk_member },
+    ...Array.from({ length: 200 }, (_, i) => ({ ...invitation(`recent_${i}`), createdAt: new Date() })),
+  ]);
+  const result = await loader(h.args(h.request("/invites/new", { as: "bulk_operator" })));
+  const ids = result.invitations.map(row => row.id);
+  expect(ids).toHaveLength(202);
+  expect(ids).toContain("queued");
+  expect(ids).toContain("uncertain");
+  expect(ids).toContain("recent_0");
+  for (const id of ["another", "expired", "revoked"]) expect(ids).not.toContain(id);
+});
+
 it("requires a recent sign-in before sending a batch of operator invitations", async () => {
   const form = { email: "reauth_invite_a@example.com\nreauth_invite_b@example.com", sendEmail: "1", mailLocale: "en" };
   await withStaleSession(h, "bulk_operator", async () => {

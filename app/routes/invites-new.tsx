@@ -38,7 +38,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   const operator = isOperatorEmail(user.email);
   if (!canCreateInvitations(operator)) throw data("Not found", { status: 404 });
   if (operator) await requireFreshSessionToOpen(request);
-  const rows = await listInvitations(db, { createdBy: user.id });
+  const rows = await listInvitations(db, { createdBy: user.id, includeUnresolved: operator });
   // Account identities linked to recipient addresses are operator-only data.
   return { operator, mailLanguages: operator ? enabledLangs() : [], locale: getLocale(), batchMax: OPERATOR_INVITATION_BATCH_MAX,
     villages: await signupVillageChoices(db, user.id), ttlDays: INVITATION_TTL_DAYS, invitations: rows.map(({ id, email, status, deliveryStatus, createdAt, expiresAt }) => ({

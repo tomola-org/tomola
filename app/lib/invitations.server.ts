@@ -3,7 +3,7 @@ import { isSuspendedDeletedAddress } from "./suspended-email.server";
 import { RETENTION, daysBefore } from "~/lib/retention";
 import { drainRetentionRows, type RetentionResults } from "~/lib/retention-batch.server";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "~/lib/db/client.server";
 import { invitations, profiles, user } from "~/lib/db/schema";
@@ -154,11 +154,20 @@ export type InvitationRow = {
 };
 
 // Operator invitation list, newest first. Invitation URLs/tokens cannot be shown because they are not stored.
-export async function listInvitations(db: Db, opts: { limit?: number; now?: Date; createdBy?: string } = {}): Promise<InvitationRow[]> {
+export async function listInvitations(db: Db, opts: { limit?: number; now?: Date; createdBy?: string; includeUnresolved?: boolean } = {}): Promise<InvitationRow[]> {
   const now = opts.now ?? new Date();
   const inviter = alias(profiles, "inviter");
   const usedByProfile = alias(profiles, "used_by_profile");
   const usedByUser = alias(user, "used_by_user");
+  const issuer = opts.createdBy === undefined ? undefined : eq(invitations.createdBy, opts.createdBy);
+  const order = [desc(invitations.createdAt), desc(invitations.id)];
+  const latest = db.select({ id: invitations.id }).from(invitations).where(issuer).orderBy(...order).limit(opts.limit ?? 200);
+  // The history cap can be reached before a link expires. Its issuer must
+  // still be able to resolve interrupted sends without seeing anyone else's.
+  const unresolved = issuer && opts.includeUnresolved ? and(
+    inArray(invitations.deliveryStatus, ["pending", "unknown"]),
+    isNull(invitations.usedAt), isNull(invitations.revokedAt), gt(invitations.expiresAt, now),
+  ) : undefined;
   const rows = await db
     .select({
       id: invitations.id,
@@ -176,9 +185,8 @@ export async function listInvitations(db: Db, opts: { limit?: number; now?: Date
     .leftJoin(inviter, eq(inviter.userId, invitations.createdBy))
     .leftJoin(usedByProfile, eq(usedByProfile.userId, invitations.usedBy))
     .leftJoin(usedByUser, eq(usedByUser.id, invitations.usedBy))
-    .where(opts.createdBy === undefined ? undefined : eq(invitations.createdBy, opts.createdBy))
-    .orderBy(desc(invitations.createdAt), desc(invitations.id))
-    .limit(opts.limit ?? 200);
+    .where(and(issuer, or(inArray(invitations.id, latest), unresolved)))
+    .orderBy(...order);
   return rows.map((r) => ({
     id: r.id,
     email: r.email,
