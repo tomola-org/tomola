@@ -102,7 +102,7 @@ export function cleanupBrowserRuns(root, { now = Date.now(), retentionMs = 7 * 2
       try {
         const directory = path.join(parent, name), stat = fs.lstatSync(directory);
         if (stat.isSymbolicLink() || fs.existsSync(path.join(directory, ".keep"))) continue;
-        if (kind === "browser-workspaces" && (!stat.isDirectory() || !/^([a-e]|public|prod-google|prod-motion)-/.test(name))) continue;
+        if (kind === "browser-workspaces" && (!stat.isDirectory() || !/^([a-e]|public|prod-google|prod-motion|prod-village-embed)-/.test(name))) continue;
         // Another runner may be between mkdir and writing its owner marker.
         if (kind === "browser-workspaces" && now - stat.mtimeMs < 60_000) continue;
         if (stat.isDirectory() && hasLiveOwner(directory)) continue;

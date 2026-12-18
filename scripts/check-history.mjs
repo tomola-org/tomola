@@ -52,6 +52,7 @@ function browserMode(detail) {
   const mode = detail.browser?.mode ?? (/public/i.test(detail.name) ? "public" : /production/i.test(detail.name) ? "production" : "private");
   if (detail.settings?.E2E_GOOGLE_LOGIN === "1") return `${mode} (Google sign-in)`;
   if (detail.settings?.E2E_MOTION_FIXTURES === "1") return `${mode} (motion figures)`;
+  if (detail.settings?.E2E_VILLAGES === "1" && detail.settings?.PUBLIC_READING === "1") return `${mode} (village embeds)`;
   if (detail.settings?.VILLAGE_NUSHI_VOICE === "1") return `${mode} (speaking style)`;
   return mode;
 }

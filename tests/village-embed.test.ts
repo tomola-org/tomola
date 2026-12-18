@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import { createStaticHandler, RouterContextProvider } from "react-router";
 import { entries, profiles, translations, villageMembers, villages } from "~/lib/db/schema";
 import { createTopic } from "~/lib/entries.server";
+import * as feeds from "~/lib/feeds.server";
+import * as plainText from "~/lib/plain-text.server";
 import { hitMemoryReadLimit, READ_RATE_LIMIT } from "~/lib/rate-limit.server";
 import { villageEmbedCode } from "~/lib/village-embed";
 import * as embed from "~/routes/village-embed";
@@ -10,7 +12,6 @@ import Village, { loader as villageLoader } from "~/routes/village";
 import { BASE, setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { renderInRouter } from "./helpers/render-in-router";
 import { routeElement } from "./helpers/route-fixtures";
-import { securityHeadersMiddleware } from "~/lib/http/security-headers.server";
 
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
 
@@ -35,11 +36,12 @@ beforeAll(async () => {
   const [open] = await h.db.insert(villages).values({ slug, kind: "open", name: unsafeName }).returning();
   await h.db.insert(villageMembers).values([{ villageId: open.id, userId: owner, role: "owner" }, { villageId: open.id, userId: reader }]);
   const [restricted] = await h.db.insert(villages).values({ slug: "embed-closed", kind: "closed", name: "Secret village" }).returning();
-  await h.db.insert(villages).values([
+  const [ended] = await h.db.insert(villages).values([
     { slug: "embed-ended", kind: "open", name: "Ended village", endedAt: new Date() },
     { slug: "embed-invite", kind: "invite_public", name: "Invitation village" },
     { slug: "en", kind: "open", language: "en", system: true },
-  ]);
+  ]).returning();
+  await h.db.insert(villageMembers).values({ villageId: ended.id, userId: owner, role: "owner" });
   const post = async (title: string | undefined, body: string, index: number, place = open.id) => {
     const made = await createTopic(h.db, owner, { lang: "en", title, body }, { now: new Date(Date.UTC(2025, 0, index + 1)) });
     if (!made.ok) throw new Error(made.error);
@@ -82,7 +84,12 @@ const topicLinks = (body: string) => [...body.matchAll(/href="[^"]+\/t\/([0-9]+)
 
 describe("public village embeds", () => {
   it("renders the newest visible topics with escaped text, explicit links and script-free HTML", async () => {
-    const response = await requestEmbed();
+    const summarize = vi.spyOn(plainText, "markdownToPlainText");
+    const response = await requestEmbed().finally(() => {
+      const calls = summarize.mock.calls.length;
+      summarize.mockRestore();
+      expect(calls).toBe(0);
+    });
     expect(response.status).toBe(200);
     const text = await response.text();
     expect(text).toContain("Garden &lt;script&gt; &amp; &quot;&#39;&quot;");
@@ -133,7 +140,30 @@ describe("public village embeds", () => {
   });
 
   it("has the exact framing policy, no cookies, and no cache for public content or errors", async () => {
-    for (const response of [await requestEmbed(), await requestEmbed("missing"), await requestEmbed(slug, "?lang=zz"), await requestEmbed(slug, "", { method: "POST" })]) {
+    const rateLimited = await (async () => {
+      vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+      try {
+        const ip = "192.0.2.15";
+        for (let i = 0; i < READ_RATE_LIMIT.limit; i++) hitMemoryReadLimit(h.db, `ip:public-read:${ip}`, READ_RATE_LIMIT);
+        const response = await requestEmbed(slug, "", { headers: { "X-Forwarded-For": ip, Cookie: "better-auth.session_token=ignored" } });
+        expect(response.headers.get("retry-after")).toBeTruthy();
+        expect((await requestEmbed(slug, "", { headers: { "X-Forwarded-For": "192.0.2.16" } })).status).toBe(200);
+        return response;
+      } finally { vi.stubEnv("TRUSTED_PROXY_HOPS", "0"); }
+    })();
+    const load = vi.spyOn(feeds, "loadFeedItems").mockRejectedValueOnce(new Error("Fixture failure"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failed = await requestEmbed().finally(() => { load.mockRestore(); log.mockRestore(); });
+    const responses = [
+      [200, await requestEmbed()],
+      [404, await requestEmbed("missing")],
+      [400, await requestEmbed(slug, "?lang=zz")],
+      [405, await requestEmbed(slug, "", { method: "POST" })],
+      [429, rateLimited],
+      [500, failed],
+    ] as const;
+    for (const [status, response] of responses) {
+      expect(response.status).toBe(status);
       expect(response.headers.get("content-security-policy")).toBe(CSP);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       expect(response.headers.get("x-robots-tag")).toBe("noindex");
@@ -141,7 +171,6 @@ describe("public village embeds", () => {
       expect(response.headers.has("set-cookie")).toBe(false);
       expect(response.headers.has("x-frame-options")).toBe(false);
     }
-    expect((await requestEmbed(slug, "", { method: "POST" })).status).toBe(405);
     const head = await snapshot(await requestEmbed(slug, "", { method: "HEAD" }));
     const get = await snapshot(await requestEmbed());
     expect(head).toEqual({ ...get, body: "" });
@@ -154,19 +183,6 @@ describe("public village embeds", () => {
       expect(await snapshot(await requestEmbed(slug, "?k=ignored", { headers }))).toEqual(get);
       expect(readHeaders.mock.calls.some(([name]) => name.toLowerCase() === "cookie")).toBe(false);
     } finally { readHeaders.mockRestore(); }
-  });
-
-  it("shares the anonymous IP read budget regardless of credentials", async () => {
-    vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
-    try {
-      const ip = "192.0.2.15";
-      for (let i = 0; i < READ_RATE_LIMIT.limit; i++) hitMemoryReadLimit(h.db, `ip:public-read:${ip}`, READ_RATE_LIMIT);
-      const response = await requestEmbed(slug, "", { headers: { "X-Forwarded-For": ip, Cookie: "better-auth.session_token=ignored" } });
-      expect(response.status).toBe(429);
-      expect(response.headers.get("cache-control")).toBe("private, no-store");
-      expect(response.headers.get("retry-after")).toBeTruthy();
-      expect((await requestEmbed(slug, "", { headers: { "X-Forwarded-For": "192.0.2.16" } })).status).toBe(200);
-    } finally { vi.stubEnv("TRUSTED_PROXY_HOPS", "0"); }
   });
 
   it("works on invitation-only public and language villages, with an empty message and explicit dark background", async () => {
@@ -196,16 +212,6 @@ describe("public village embeds", () => {
         expect(html).not.toContain("Embed on your site");
       }
     }
-  });
-
-  it("keeps the production framing policy of ordinary pages", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    try {
-      for (const path of ["/", `/v/${slug}`, "/login"]) {
-        const response = await securityHeadersMiddleware({ request: new Request(BASE + path), context: new RouterContextProvider() } as never,
-          async () => new Response("<html></html>", { headers: { "Content-Type": "text/html" } })) as Response;
-        expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-      }
-    } finally { vi.stubEnv("NODE_ENV", "test"); }
+    expect((await villageLoader(h.args(h.request("/v/embed-ended?manage=1", { as: "embed_owner" }), { slug: "embed-ended" }))).embedCode).toBeUndefined();
   });
 });

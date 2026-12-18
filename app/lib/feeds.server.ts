@@ -36,7 +36,7 @@ const topicScope = (scope: FeedScope): TopicScope =>
   scope.kind === "village" ? { kind: "village", villageId: scope.village.id } : { kind: "all" };
 
 // `lang`: the language the titles and descriptions are asked in (the translation of each item, the original when there is none yet); null: the originals.
-export async function loadFeedItems(db: Db, scope: FeedScope, lang: Lang | null, limit = FEED_ITEMS): Promise<FeedItem[]> {
+export async function loadFeedItems(db: Db, scope: FeedScope, lang: Lang | null, limit = FEED_ITEMS, { description = true } = {}): Promise<FeedItem[]> {
   const { topics } = await listTopics(db, topicScope(scope), { page: 1, limit, order: "created" });
   if (topics.length === 0) return [];
   const rows = await db.select({ id: entries.id, body: entries.body, villageId: entries.villageId }).from(entries).where(inArray(entries.id, topics.map(topic => topic.id)));
@@ -56,7 +56,7 @@ export async function loadFeedItems(db: Db, scope: FeedScope, lang: Lang | null,
       title,
       link: `${threadCanonical(topic.id)}${lang ? `?lang=${lang}` : ""}`,
       pubDate: topic.createdAt,
-      description: previewText(await markdownToPlainText(bodyText), bodyLang),
+      description: description ? previewText(await markdownToPlainText(bodyText), bodyLang) : "",
       creator: selectDisplayName(names.get(topic.authorHandle), locale) ?? authorLabel(topic.authorHandle),
       ...(row.villageId && categories.get(row.villageId) ? { category: categories.get(row.villageId) } : {}),
     };

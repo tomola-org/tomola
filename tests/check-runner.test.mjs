@@ -113,6 +113,7 @@ test("cleanup reclaims interrupted copies and old evidence while protecting live
   };
   const dead = Number(spawnSync(process.execPath, ["-p", "process.pid"], { encoding: "utf8" }).stdout.trim());
   const stale = make("browser-workspaces", "a-stale", dead);
+  const staleEmbed = make("browser-workspaces", "prod-village-embed-stale", dead);
   const legacy = make("browser-workspaces", "b-legacy");
   const active = make("browser-workspaces", "public-live", process.pid);
   const creating = make("browser-workspaces", "b-creating", undefined, false, false);
@@ -125,7 +126,7 @@ test("cleanup reclaims interrupted copies and old evidence while protecting live
   const oldLog = make("browser-logs", "old-run", dead);
   const liveLog = make("browser-logs", "live-run", process.pid);
   cleanupBrowserRuns(root, { now });
-  for (const directory of [stale, legacy, oldArtifact, oldLog, oldUnitLog]) assert.equal(fs.existsSync(directory), false, directory);
+  for (const directory of [stale, staleEmbed, legacy, oldArtifact, oldLog, oldUnitLog]) assert.equal(fs.existsSync(directory), false, directory);
   for (const directory of [active, creating, kept, liveArtifact, recent, liveLog, liveUnitLog]) assert.equal(fs.existsSync(directory), true, directory);
 });
 
@@ -333,7 +334,7 @@ test("release includes isolated feature variants after the same build", t => {
     const plan = planChecks(["release"], root, { ...pgEnv, E2E_SERIAL, E2E_GROUPS: "3", E2E_PORT: "5311" });
     const stages = plan.steps.flatMap(check => check.parallel ?? [check]);
     const production = stages.filter(check => check.args.includes("test:e2e:prod"));
-    assert.equal(production.length, 3);
+    assert.equal(production.length, 4);
     for (const check of production) {
       assert.equal(check.env.E2E_PROD_PG, "1");
       assert.equal(check.env.E2E_PROD_SKIP_BUILD, "1");
@@ -343,16 +344,21 @@ test("release includes isolated feature variants after the same build", t => {
     const motion = production.find(check => check.env.E2E_MOTION_FIXTURES === "1");
     assert.equal(motion.env.FIGURE_TRANSLATION, "1");
     assert.ok(motion.args.includes("e2e-prod/motion-figures.spec.ts") && motion.partial);
+    const embed = production.find(check => check.env.E2E_VILLAGES === "1");
+    assert.equal(embed.env.PUBLIC_READING, "1");
+    assert.deepEqual(embed.args, ["test:e2e:prod", "e2e-prod/village-embed.spec.ts", "--forbid-only"]);
+    assert.ok(embed.partial);
     const voice = stages.find(check => check.env.VILLAGE_NUSHI_VOICE === "1");
     assert.ok(voice.args.includes("playwright.public.config.ts") && voice.args.includes("e2e/nushi-voice.spec.ts") && voice.partial);
     const batch = plan.steps.find(check => check.parallel?.includes(google));
     assert.equal(Boolean(batch), E2E_SERIAL === "0");
     if (batch) {
-      assert.ok(batch.parallel.includes(motion) && batch.parallel.includes(voice));
-      const ports = [google.env.E2E_PROD_PORT, motion.env.E2E_PROD_PORT, voice.env.E2E_PORT];
-      assert.ok(ports.every(Boolean));
+      assert.ok(batch.parallel.includes(motion) && batch.parallel.includes(voice) && batch.parallel.includes(embed));
+      const ports = [google, motion, embed].flatMap(({ env }) => [env.E2E_PROD_PORT, env.E2E_PROD_APP_PORT, env.E2E_PROD_SMTP_PORT]);
+      ports.push(...[0, 1, 2].map(offset => String(Number(voice.env.E2E_PORT) + offset)));
+      assert.ok(ports.every(port => Number.isInteger(Number(port)) && Number(port) > 0));
       assert.equal(new Set(ports).size, ports.length);
-    }
+    } else assert.ok(plan.steps.includes(embed));
     assert.ok(stages.findIndex(check => check.args.includes("drizzle-kit")) < stages.findIndex(check => check.args.includes("typecheck")));
   }
 });

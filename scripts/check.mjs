@@ -25,7 +25,7 @@ const bundleSize = { name: "page JavaScript budget", command: "node", args: ["sc
 const isBrowserCheck = check => check.command === "pnpm" && (check.args[0]?.startsWith("test:e2e") || check.args[0] === "exec" && check.args[1] === "playwright");
 const hasBrowserChecks = check => isBrowserCheck(check) || Boolean(check.parallel?.some(isBrowserCheck));
 const reusesBuild = check => check.env.E2E_PROD_SKIP_BUILD === "1" || check.env.E2E_SERVER === "build";
-const releaseFeatures = ["E2E_GOOGLE_LOGIN", "E2E_MOTION_FIXTURES", "FIGURE_TRANSLATION", "VILLAGE_NUSHI_VOICE"];
+const releaseFeatures = ["E2E_GOOGLE_LOGIN", "E2E_MOTION_FIXTURES", "FIGURE_TRANSLATION", "VILLAGE_NUSHI_VOICE", "E2E_VILLAGES", "PUBLIC_READING"];
 
 export function planChecks(argv, root, environment = process.env) {
   const [mode, ...options] = argv;
@@ -79,14 +79,16 @@ export function planChecks(argv, root, environment = process.env) {
     })),
   }] : [step("browser (build)", ["test:e2e"], buildEnv), publicBrowser("browser (public reading)")];
   const prodEnv = { E2E_PROD_SKIP_BUILD: "1", E2E_PROD_PG: "1" };
-  const prodPorts = (group) => {
+  const prodPorts = (group, offset = 0) => {
     if (!ports) return {};
-    const port = Number(ports[group]);
+    const port = Number(ports[group]) + offset;
     return { E2E_PROD_PORT: String(port), E2E_PROD_APP_PORT: String(port + 1), E2E_PROD_SMTP_PORT: String(port + 2) };
   };
   const releaseVariants = [
     { ...step("browser (production PostgreSQL, Google sign-in)", ["test:e2e:prod"], { ...prodEnv, ...prodPorts("a"), E2E_GOOGLE_LOGIN: "1" }), group: "prod-google" },
     { ...step("browser (production PostgreSQL, motion figures)", ["test:e2e:prod", "e2e-prod/motion-figures.spec.ts"], { ...prodEnv, ...prodPorts("b"), E2E_MOTION_FIXTURES: "1", FIGURE_TRANSLATION: "1" }), group: "prod-motion", partial: true },
+    // Leave room for other runs' nearby base ports, even with only three browser groups.
+    { ...step("browser (production PostgreSQL, village embeds)", ["test:e2e:prod", "e2e-prod/village-embed.spec.ts"], { ...prodEnv, ...prodPorts("a", 1000), E2E_VILLAGES: "1", PUBLIC_READING: "1" }), group: "prod-village-embed", partial: true },
     { ...publicBrowser("browser (public reading, speaking style)", ["e2e/nushi-voice.spec.ts"], { ...(ports ? { E2E_PORT: ports.public } : {}), VILLAGE_NUSHI_VOICE: "1" }), group: "public-voice", partial: true },
   ];
   const variantChecks = ports ? [{ name: "browser (release feature variants)", command: "parallel", args: [], env: buildEnv, parallel: releaseVariants }] : releaseVariants;

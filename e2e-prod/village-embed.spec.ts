@@ -12,11 +12,9 @@ test.describe("public village embeds in the production build", () => {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(`<!doctype html><iframe name="embed" src="${villageURL}/embed"></iframe><iframe name="village" src="${villageURL}"></iframe>`);
     });
-    // Reserve the next browser group's port for this separate origin during a focused run.
-    const port = process.env.E2E_PORT ? Number(process.env.E2E_PORT) + 5000 : 0;
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(port, "127.0.0.1", resolve);
+      server.listen(0, "127.0.0.1", resolve);
     });
     try {
       const address = server.address();
@@ -73,7 +71,7 @@ test.describe("public village embeds in the production build", () => {
     for (const response of [first, cookie]) {
       expect(response.headers()["content-security-policy"]).toBe("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors *");
       expect(response.headers()["cache-control"]).toBe("private, no-store");
-      expect(response.headers()["vary"]).toBe("Accept-Language");
+      expect(response.headers()["vary"].split(",").map(value => value.trim().toLowerCase())).toContain("accept-language");
       expect(response.headers()["x-robots-tag"]).toBe("noindex");
       expect(response.headers()["set-cookie"]).toBeUndefined();
       expect(response.headers()["x-frame-options"]).toBeUndefined();

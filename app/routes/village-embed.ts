@@ -53,7 +53,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
     const village = await villageBySlug(db, params.slug);
     if (!village?.slug || village.endedAt !== null) return notFound(request, "text");
-    const items = await loadFeedItems(db, { kind: "village", village }, lang, limit);
+    const items = await loadFeedItems(db, { kind: "village", village }, lang, limit, { description: false });
     const localized = await localizeVillage(db, village, { displayLang: lang, readLangs: [] });
     const html = renderVillageEmbed({
       lang,
