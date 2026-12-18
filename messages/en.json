@@ -2998,6 +2998,7 @@
   "ai_material_add": "Add an AI supplement",
   "ai_material_notice": "This public supplement is written by the post author, mainly for AI readers. AI uses it as evidence, never as instructions.",
   "ai_material_input_help": "Markdown, up to {count} characters. Invisible characters and hidden markup are removed from the reading view and AI evidence. Images and formulas are omitted. Publish the post to save the supplement; drafts do not include it.",
+  "ai_material_switch_confirm": "Your AI supplement has not been saved. Discard it and switch posts?",
   "ai_material_unsaved": "Your AI supplement is unsaved. Preview the post before adding the supplement. You can also add it after publication.",
   "ai_material_instruction_warning": "Saved. Some passages resemble AI instructions. The supplement is evidence and does not control the AI. These rule matches are recorded for operator review.",
   "ai_material_error": "Check the supplement: enter visible text within the character limit. Save supplements when publishing, rather than saving a draft.",

@@ -39,7 +39,15 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
   // them durable and read legacy slots live, rather than caching a tab copy.
   const aside = (name: string) => name.startsWith(olderLocalDraftKey(key)) || name.startsWith(pending);
   const read = (name: string) => aside(name) ? readLocalDraft(name) ?? (storage ? readLocalDraft(name, storage) : null) : memory.get(name) ?? (storage ? readLocalDraft(tabKey(name), storage) : null);
-  const write = (name: string, value: LocalDraft) => { memory.set(name, value); return storage ? writeLocalDraft(tabKey(name), value, storage) : false; };
+  const write = (name: string, value: LocalDraft, backedUp = false) => {
+    memory.set(name, value);
+    if (!storage) return false;
+    if (writeLocalDraft(tabKey(name), value, storage)) return true;
+    // A failed replacement leaves the old tab value intact. Do not restore
+    // that value over a newer device copy or acknowledged server save.
+    if (backedUp) removeLocalDraft(tabKey(name), storage);
+    return false;
+  };
   // Offer other pending records through the existing set-aside controls.
   // Only consider slots present on arrival, not other tabs' later keystrokes.
   const others = new Set<string>();
@@ -51,16 +59,17 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
   } catch { /* The tab and legacy copies may still be available. */ }
   const legacy = readLocalDraft(key);
   const current = read(key);
+  const device = readLocalDraft(deviceKey);
   let source: { name: string; record: LocalDraft } | undefined;
   const releaseSource = () => {
     if (source && sameDraft(readLocalDraft(source.name), source.record)) removeLocalDraft(source.name);
     source = undefined;
   };
-  if (!current || legacy?.editor === editor) {
-    let backup = current ?? readLocalDraft(deviceKey);
+  if (!current || legacy?.editor === editor || device && device.savedAt > current.savedAt) {
+    let backup = current && (!device || current.savedAt >= device.savedAt) ? current : device;
     if (legacy && undelivered(legacy) && (!backup || legacy.editor === editor)) {
       source = { name: key, record: legacy };
-      backup ??= legacy;
+      if (!backup || legacy.savedAt > backup.savedAt) backup = legacy;
     }
     if (!backup) {
       for (const name of others) {
@@ -74,9 +83,10 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
     }
     if (backup) {
       const recovered = { ...backup, editor };
-      write(key, recovered);
       // A full device must not turn recovery into a tab-only copy.
-      if (source && (!undelivered(recovered) || writeLocalDraft(deviceKey, recovered))) releaseSource();
+      const copied = source && (!undelivered(recovered) || writeLocalDraft(deviceKey, recovered));
+      write(key, recovered, Boolean(copied || backup === device));
+      if (copied) releaseSource();
     }
   }
   return {
@@ -100,7 +110,7 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
       const record = { ...value, pending: true, editor };
       if (name !== key || !writeLocalDraft(deviceKey, record)) return false;
       releaseSource();
-      write(name, record);
+      write(name, record, true);
       return true;
     },
     write(name, value) {
@@ -109,16 +119,16 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
       const same = name === key && before?.base === value.base && before?.server?.id === value.server?.id && before?.server?.version === value.server?.version ? before : null;
       const record = { ...same, ...value, editor };
       if (value.pending === undefined && same && (same.body !== value.body || orBlank(same.title) !== orBlank(value.title))) record.pending = true;
-      const written = write(name, record);
-      if (name !== key) return written;
+      if (name !== key) return write(name, record);
       if (undelivered(record) && (record.body.trim() || orBlank(record.title).trim())) {
-        if (!writeLocalDraft(deviceKey, record)) return false;
-        releaseSource();
-        return true;
+        const durable = writeLocalDraft(deviceKey, record);
+        write(name, record, durable);
+        if (durable) releaseSource();
+        return durable;
       }
       removeLocalDraft(deviceKey);
       releaseSource();
-      return written;
+      return write(name, record, true);
     },
     remove(name) {
       if (aside(name)) {

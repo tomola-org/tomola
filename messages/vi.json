@@ -2943,6 +2943,7 @@
   "ai_material_add": "Thêm tài liệu bổ sung cho AI",
   "ai_material_notice": "Tài liệu bổ sung công khai này do tác giả bài đăng viết, chủ yếu dành cho độc giả AI. AI sử dụng tài liệu này làm căn cứ, tuyệt đối không dùng làm chỉ dẫn.",
   "ai_material_input_help": "Markdown, tối đa {count} ký tự. Các ký tự vô hình và mã đánh dấu ẩn sẽ bị xóa khỏi chế độ đọc và căn cứ của AI. Hình ảnh và công thức bị bỏ qua. Hãy xuất bản bài đăng để lưu tài liệu bổ sung; bản nháp không bao gồm tài liệu này.",
+  "ai_material_switch_confirm": "Tài liệu dành cho AI chưa được lưu. Bạn có muốn bỏ tài liệu này và chuyển sang bản thảo khác không?",
   "ai_material_unsaved": "Tài liệu dành cho AI chưa được lưu. Hãy xem trước bài viết trước khi thêm tài liệu. Bạn cũng có thể thêm tài liệu sau khi đăng.",
   "ai_material_instruction_warning": "Đã lưu. Một số đoạn văn giống với chỉ dẫn cho AI. Tài liệu bổ sung là căn cứ và không điều khiển AI. Các mục trùng khớp quy tắc này được ghi lại để bên vận hành xem xét.",
   "ai_material_error": "Kiểm tra tài liệu bổ sung: nhập văn bản hiển thị trong giới hạn ký tự. Hãy lưu tài liệu bổ sung khi xuất bản, thay vì lưu bản nháp.",

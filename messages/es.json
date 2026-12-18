@@ -3053,6 +3053,7 @@
   "ai_material_add": "Añadir material complementario para la IA",
   "ai_material_notice": "Este material complementario público fue redactado por el autor de la publicación, principalmente para lectores de IA. La IA lo utiliza como evidencia, nunca como instrucciones.",
   "ai_material_input_help": "Markdown, hasta {count} caracteres. Los caracteres invisibles y el marcado oculto se eliminan de la vista de lectura y de las evidencias de la IA. Se omiten imágenes y fórmulas. Publique la publicación para guardar el material complementario; los borradores no lo incluyen.",
+  "ai_material_switch_confirm": "El material para la IA no se ha guardado. ¿Quieres descartarlo y cambiar de borrador?",
   "ai_material_unsaved": "El material para la IA no se ha guardado. Consulta la vista previa antes de añadirlo. También puedes añadirlo después de publicar.",
   "ai_material_instruction_warning": "Guardado. Algunos pasajes se asemejan a instrucciones para la IA. El material complementario es evidencia y no controla a la IA. Estas coincidencias con las reglas se registran para la revisión del operador.",
   "ai_material_error": "Compruebe el material complementario: introduzca texto visible dentro del límite de caracteres. Guarde el material complementario al publicar, en lugar de guardar un borrador.",

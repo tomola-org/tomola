@@ -2943,6 +2943,7 @@
   "ai_material_add": "Tambahkan suplemen AI",
   "ai_material_notice": "Suplemen publik ini ditulis oleh penulis unggahan, terutama untuk pembaca AI. AI menggunakannya sebagai bukti, bukan sebagai instruksi.",
   "ai_material_input_help": "Markdown, hingga {count} karakter. Karakter tak terlihat dan markup tersembunyi akan dihapus dari tampilan baca dan bukti AI. Gambar dan rumus ditiadakan. Terbitkan unggahan untuk menyimpan suplemen; draf tidak menyertakannya.",
+  "ai_material_switch_confirm": "Materi untuk AI belum disimpan. Buang materi ini dan beralih ke draf lain?",
   "ai_material_unsaved": "Materi untuk AI belum disimpan. Pratinjau tulisan sebelum menambahkan materi. Anda juga dapat menambahkannya setelah tulisan diterbitkan.",
   "ai_material_instruction_warning": "Disimpan. Beberapa bagian menyerupai instruksi AI. Suplemen ini adalah bukti dan tidak mengontrol AI. Kecocokan aturan ini dicatat untuk ditinjau oleh pengelola.",
   "ai_material_error": "Periksa suplemen: masukkan teks yang terlihat dalam batas karakter. Simpan suplemen saat menerbitkan, bukan saat menyimpan draf.",

@@ -76,7 +76,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   return {
     ownerId: user.id,
     connectDraftLabel: m.connect_draft_link(),
-    aiMaterialLabels: { add: m.ai_material_add(), title: m.ai_material_title(), help: m.ai_material_input_help({ count: POST_AI_MATERIAL_CHARS }), error: m.ai_material_error() },
+    aiMaterialLabels: { add: m.ai_material_add(), title: m.ai_material_title(), help: m.ai_material_input_help({ count: POST_AI_MATERIAL_CHARS }), error: m.ai_material_error(), switchWarning: m.ai_material_switch_confirm() },
     // Unfinished topics the member has saved: offered as a link above the form.
     draftIds: await ownTopicDraftIds(db, user.id),
     draftButtons: { save: m.save_draft(), saveAsNew: m.save_draft_as_new() },
@@ -227,7 +227,10 @@ function NewTopicDraftKeeper(props: DraftKeeperProps) {
 export const handle = { writing: true };
 
 
-function TopicNewForm({ loaderData, actionData }: Route.ComponentProps) {
+function TopicNewForm({ loaderData, actionData: result }: Route.ComponentProps) {
+  // A rejected submission belongs to the writing it was sent from.
+  const [previousResult, setPreviousResult] = useState<typeof result>();
+  const actionData = previousResult === result ? undefined : result;
   const location = useLocation();
   const aiMaterialRef = usePrehydrationTextarea(actionData?.values?.aiMaterial ? "new-ai-material" : undefined);
   const screen = loaderData.draftScope;
@@ -237,14 +240,14 @@ function TopicNewForm({ loaderData, actionData }: Route.ComponentProps) {
   useEffect(() => { store?.remember(); }, [store, location.key]);
   const [linkedId, setLinkedId] = useState<number>();
   const [restoredPosting, setRestoredPosting] = useState<{ village: string; explicit: boolean }>();
-  const [discarded, setDiscarded] = useState(0);
+  const [switches, setSwitches] = useState(0);
   const draftCount = loaderData.draftIds.filter(id => id !== linkedId).length;
   // The title is optional, except for a question ("ask for stances", or an alternative framing, which is always a question).
   const [asksStance, setAsksStance] = useState(actionData?.values?.asksStance ?? loaderData.asksStance);
   const [intro, setIntro] = useState(actionData?.values?.intro ?? loaderData.intro);
   const error = actionData?.error ?? loaderData.posting?.error ?? undefined;
   const previewFailed = actionData && "previewFailed" in actionData && actionData.previewFailed;
-  const posting = loaderData.posting ? { data: loaderData.posting, reset: discarded, selected: actionData?.values?.village ?? (restoredPosting?.explicit ? restoredPosting.village : loaderData.posting.selected), explicit: actionData?.values?.villageExplicit ?? restoredPosting?.explicit ?? loaderData.posting.explicit, error: actionData?.error ?? loaderData.posting.error ?? undefined, reviewedBody: actionData?.error === "village_changed" ? actionData.values?.body : undefined } : undefined;
+  const posting = loaderData.posting ? { data: loaderData.posting, reset: switches, selected: actionData?.values?.village ?? (restoredPosting?.explicit ? restoredPosting.village : loaderData.posting.selected), explicit: actionData?.values?.villageExplicit ?? restoredPosting?.explicit ?? loaderData.posting.explicit, error: actionData?.error ?? loaderData.posting.error ?? undefined, reviewedBody: actionData?.error === "village_changed" ? actionData.values?.body : undefined } : undefined;
   const status = error && (previewFailed || !(posting && isVillageTargetError(error))) && <p id="topic-new-error" role="alert" className={previewFailed ? "ui-help text-muted-foreground" : "text-destructive"}>{previewFailed && error !== "ai_material_invalid" ? loaderData.previewFailureLabel : error === "ai_material_invalid" ? loaderData.aiMaterialLabels.error : entryErrorMessage(error)}</p>;
   return (
     <main className="space-y-4">
@@ -253,11 +256,12 @@ function TopicNewForm({ loaderData, actionData }: Route.ComponentProps) {
       <EntryForm protectUnsaved="new" unsavedInitialValues={loaderData.initialValues} method="post" key={loaderData.formKey} className="group/compose space-y-3">
         <input type="hidden" {...loaderData.responseField} />
         <input type="hidden" name="ownerId" value={loaderData.ownerId} />
-        {store && <NewTopicDraftKeeper owner={loaderData.ownerId} scope={screen} store={store} onRecovery={record => setRecovery(current => ({ record, round: (current?.round ?? 0) + 1 }))} onDiscard={fields => {
-          setAsksStance(fields.get("asksStance") === "1");
-          setIntro(fields.get("intro") === "1");
-          setRestoredPosting({ village: String(fields.get("village") ?? ""), explicit: fields.get("villageExplicit") === "1" });
-          setDiscarded(round => round + 1);
+        {store && <NewTopicDraftKeeper owner={loaderData.ownerId} scope={screen} store={store} onRecovery={record => setRecovery(current => ({ record, round: (current?.round ?? 0) + 1 }))} onSwitch={fields => {
+          setPreviousResult(result);
+          setAsksStance(fields ? fields.get("asksStance") === "1" : loaderData.asksStance);
+          setIntro(fields ? fields.get("intro") === "1" : loaderData.intro);
+          setRestoredPosting(fields ? { village: String(fields.get("village") ?? ""), explicit: fields.get("villageExplicit") === "1" } : undefined);
+          setSwitches(round => round + 1);
         }} {...loaderData.draftStart} />}
         <TopicFields
           error={actionData?.error ?? undefined} errorId="topic-new-error"
@@ -291,7 +295,7 @@ function TopicNewForm({ loaderData, actionData }: Route.ComponentProps) {
         >
           <details open={!!actionData?.values?.aiMaterial}><summary className="ui-meta">{loaderData.aiMaterialLabels.add}</summary>
             <label className="block" htmlFor="new-ai-material">{loaderData.aiMaterialLabels.title}</label>
-            <Textarea ref={aiMaterialRef} id="new-ai-material" name="aiMaterial" rows={8} maxLength={POST_AI_MATERIAL_CHARS} defaultValue={actionData?.values?.aiMaterial ?? ""} />
+            <Textarea ref={aiMaterialRef} data-switch-warning={loaderData.aiMaterialLabels.switchWarning} id="new-ai-material" name="aiMaterial" rows={8} maxLength={POST_AI_MATERIAL_CHARS} defaultValue={actionData?.values?.aiMaterial ?? ""} />
             <p className="ui-help">{loaderData.aiMaterialLabels.help}</p>
           </details>
           {!intro && <AiEditorTools ownerId={loaderData.ownerId} connectDraftLabel={loaderData.connectDraftLabel} kind="topic" />}

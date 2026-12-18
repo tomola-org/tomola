@@ -13,7 +13,13 @@ const OlderDraftNavigation = lazy(() => import("./older-draft-navigation"));
 const lastKeyOfFamily = new Map<string, string>();
 
 // `family`: the front part of `scope` shared by the records of one screen that keeps one per state (the reply field keeps one per reply target); all of them go when the form is sent or discarded.
-export type DraftKeeperProps = { owner: string; scope: string; family?: string; startTitle?: string | null; startBody: string; store?: DraftStore; onRecovery?: (record: LocalDraft | null) => void; onDiscard?: (fields: FormData) => void; onLanguageChange?: (lang: string) => void };
+export type DraftKeeperProps = { owner: string; scope: string; family?: string; startTitle?: string | null; startBody: string; store?: DraftStore; onRecovery?: (record: LocalDraft | null) => void; onSwitch?: (fields?: FormData) => void; onLanguageChange?: (lang: string) => void };
+
+// Supplements are never part of device recovery. Never carry one to another post.
+function unsavedSupplement(form?: HTMLFormElement | null) {
+  const field = form?.elements.namedItem("aiMaterial");
+  return field instanceof HTMLTextAreaElement && field.value.trim() ? field : null;
+}
 
 function fieldsOf(form: HTMLFormElement | null | undefined) {
   const title = form?.elements.namedItem("title");
@@ -26,7 +32,7 @@ function fieldsOf(form: HTMLFormElement | null | undefined) {
 // (it answers with a redirect), when the member leaves the page and chooses to discard what was typed, and when the member logs out. A refused form (an error shown in place) and a failed request keep it.
 // `scope` names the screen (a new topic, the reply form of one thread, the edit of one entry, one draft); `startTitle` and `startBody` are the text the screen
 // starts from (not what a refused form shows again), so that a record is offered back only onto the same starting text.
-export default function DraftKeeperContent({ owner, scope, family, startTitle, startBody, store = localDraftStore, onRecovery, onDiscard, onLanguageChange }: DraftKeeperProps) {
+export default function DraftKeeperContent({ owner, scope, family, startTitle, startBody, store = localDraftStore, onRecovery, onSwitch, onLanguageChange }: DraftKeeperProps) {
   const ownedStore = useMemo(() => draftStoreForOwner(owner, store), [owner, store]);
   const { read: readLocalDraft, write: writeLocalDraft, remove: removeLocalDraft } = ownedStore;
   const recovery = useRef(onRecovery);
@@ -190,7 +196,7 @@ export default function DraftKeeperContent({ owner, scope, family, startTitle, s
       // (or a refused form's text, which is the record itself) is more recent.
       const sameWriting = current.title === orBlank(record.title) && current.body === record.body;
       // History traversal may already have restored these exact fields before scripts load.
-      if (record.base !== currentBase || recovery.current && baseOf(current.title, current.body) !== currentBase && !sameWriting) {
+      if (record.base !== currentBase || recovery.current && !sameWriting && (baseOf(current.title, current.body) !== currentBase || unsavedSupplement(form))) {
         if (keep(record)) { removeLocalDraft(key); refreshOlder(); }
         else { recovery.current?.(null); return; }
         if (recovery.current) { if (baseOf(current.title, current.body) !== currentBase) write(); recovery.current(null); }
@@ -256,6 +262,8 @@ export default function DraftKeeperContent({ owner, scope, family, startTitle, s
     const form = holder.current?.closest("form");
     const { title, body } = fieldsOf(form);
     if (!ownedStore.active() || !record || !body) return;
+    const supplement = unsavedSupplement(form);
+    if (supplement && !window.confirm(supplement.dataset.switchWarning)) return;
     const currentBase = form?.dataset.draftBase ?? base;
     const original = { title: title?.value ?? "", body: body.value };
     const originalFields = new FormData(form!);
@@ -271,8 +279,10 @@ export default function DraftKeeperContent({ owner, scope, family, startTitle, s
     const writeOpened = () => ownedStore.active() && (store.writeDurable ?? writeLocalDraft)(key, { ...record, base: currentBase });
     if (!writeOpened()) { setFailed(true); return; }
     if (recovery.current) form?.dispatchEvent(new Event("tomola:draft-detached"));
-    if (title && record.title !== undefined) {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, record.title);
+    if (supplement) supplement.value = "";
+    onSwitch?.();
+    if (title && (recovery.current || record.title !== undefined)) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, record.title ?? "");
       title.dispatchEvent(new Event("input", { bubbles: true }));
     }
     replaceEditorBody(body, record.body);
@@ -287,10 +297,13 @@ export default function DraftKeeperContent({ owner, scope, family, startTitle, s
 
   function discard() {
     if (!restored || !ownedStore.active()) return;
-    if (recovery.current) holder.current?.closest("form")?.dispatchEvent(new Event("tomola:draft-detached"));
+    const form = holder.current?.closest("form");
+    const supplement = unsavedSupplement(form);
+    if (supplement && !window.confirm(supplement.dataset.switchWarning)) return;
+    if (recovery.current) form?.dispatchEvent(new Event("tomola:draft-detached"));
+    if (supplement) supplement.value = "";
     clearTimeout(timer.current);
     timer.current = undefined;
-    const form = holder.current?.closest("form");
     const { title, body } = fieldsOf(form);
     if (title) {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, restored.original.title);
@@ -304,7 +317,7 @@ export default function DraftKeeperContent({ owner, scope, family, startTitle, s
     if (family) removeLocalDraftFamily(owner, family);
     setRestored(null);
     setSaved(false);
-    onDiscard?.(restored.fields);
+    onSwitch?.(restored.fields);
     if (recovery.current) onLanguageChange?.(String(restored.fields.get("lang") ?? ""));
     recovery.current?.(null);
   }

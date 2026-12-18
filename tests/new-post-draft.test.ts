@@ -71,6 +71,25 @@ for (const order of [[1, 2], [2, 1]]) {
   });
 }
 
+it("reloads the latest device writing when the tab runs out of space", () => {
+  const store = fresh();
+  store.write(key, record("Earlier copy", true));
+  const fail = vi.spyOn(sessionStorage, "setItem").mockImplementation(() => { throw new Error("Full"); });
+  expect(store.write(key, { ...record("Latest copy", true), savedAt: 2 })).toBe(true);
+  fail.mockRestore();
+  const reloaded = newPostDraftStore("writer", "topic-new:::");
+  expect(reloaded.read(key)).toMatchObject({ body: "Latest copy", pending: true });
+});
+
+it("uses a newer legacy device copy on the same history entry before retiring the old slot", () => {
+  fresh().write(key, record("Earlier copy", false));
+  writeLocalDraft(key, { ...record("Newer legacy copy", true), editor: window.history.state.draftEditorId, savedAt: 2 });
+  const reloaded = newPostDraftStore("writer", "topic-new:::");
+  expect(reloaded.read(key)?.body).toBe("Newer legacy copy");
+  sessionStorage.clear();
+  expect(fresh().read(key)?.body).toBe("Newer legacy copy");
+});
+
 it("reports tab-only saves and preserves the source while the device is full", () => {
   fresh().write(key, record("Device copy", true));
   sessionStorage.clear();

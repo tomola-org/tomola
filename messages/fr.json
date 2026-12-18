@@ -3053,6 +3053,7 @@
   "ai_material_add": "Ajouter un complément pour l’IA",
   "ai_material_notice": "Ce complément public est rédigé par l’auteur de la publication, principalement à l’intention de l’IA. L’IA l’utilise comme référence, jamais comme instruction.",
   "ai_material_input_help": "Markdown, jusqu’à {count} caractères. Les caractères invisibles et le balisage masqué sont retirés de l’affichage de lecture et des références de l’IA. Les images et les formules sont ignorées. Publiez la publication pour enregistrer le complément ; les brouillons ne l’incluent pas.",
+  "ai_material_switch_confirm": "Le complément destiné à l’IA n’est pas enregistré. Le supprimer et passer à un autre texte ?",
   "ai_material_unsaved": "Le complément destiné à l’IA n’est pas enregistré. Prévisualisez la publication avant d’ajouter le complément. Vous pouvez aussi l’ajouter après publication.",
   "ai_material_instruction_warning": "Enregistré. Certains passages ressemblent à des instructions pour l’IA. Le complément sert de référence et ne commande pas l’IA. Ces correspondances aux règles sont consignées pour examen par les opérateurs.",
   "ai_material_error": "Vérifiez le complément : saisissez du texte visible dans la limite de caractères. Enregistrez les compléments lors de la publication, plutôt qu’en enregistrant un brouillon.",

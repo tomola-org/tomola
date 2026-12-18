@@ -2352,6 +2352,7 @@
   "ai_material_add": "添加 AI 补充资料",
   "ai_material_notice": "此公开补充资料由帖子作者撰写，主要供 AI 阅读。AI 会将其用作证据，绝不会将其视为指令。",
   "ai_material_input_help": "支持 Markdown，最多 {count} 个字符。阅读视图和 AI 证据中会移除不可见字符和隐藏标记。图片和公式会被忽略。发布帖子即可保存补充资料；草稿中不包含此内容。",
+  "ai_material_switch_confirm": "供 AI 使用的资料尚未保存。要丢弃这些资料并切换稿件吗？",
   "ai_material_unsaved": "供 AI 使用的资料尚未保存。请在添加资料前预览帖子。发布后也可以添加资料。",
   "ai_material_instruction_warning": "已保存。部分段落疑似 AI 指令。补充资料仅作为证据，无法控制 AI。这些规则匹配项已记录，供运营人员审核。",
   "ai_material_error": "请检查补充资料：请在字符限制内输入可见文本。请在发布时保存补充资料，而非保存草稿。",

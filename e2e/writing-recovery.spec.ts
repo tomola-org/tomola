@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
 import { baseOf, localDraftKey, olderLocalDraftKey, pendingDraftPrefix } from "../app/lib/local-draft";
 import { beforeHydration } from "./support/prehydration";
-import { captureScreenshot, clientHeaders, enMessages as m, state, useMember as restoreWritingMember, waitForClientRoute, waitForFormReady } from "./helpers";
+import { captureScreenshot, clientHeaders, enMessages as m, formatMessage, state, useMember as restoreWritingMember, waitForClientRoute, waitForFormReady } from "./helpers";
 import { pressAcrossHydration } from "./support/early-actions";
 
 const body = (page: Page) => page.locator('textarea[name="body"]').first();
@@ -136,6 +136,46 @@ test("opening older writing preserves the last unsaved edits and controls for re
   await expect(body(page)).toHaveValue("Older offered writing");
   await page.getByRole("button", { name: m.local_draft_open, exact: true }).click();
   await expect(body(page)).toHaveValue("Final keystrokes before opening");
+});
+
+test("switching recovered posts keeps the destination and supplement with their own writing", async ({ page }) => {
+  await open(page, "switch");
+  expect((await page.request.post("/v/ja", { form: { intent: "join" }, headers: { Origin: state().baseURL }, maxRedirects: 0 })).ok()).toBe(true);
+  await page.route("**/drafts/autosave**", route => route.abort());
+  await page.evaluate(({ base, key }) => {
+    const fields = JSON.stringify([["body", "Second article"], ["village", "ja"], ["villageExplicit", "1"]]);
+    localStorage.setItem(key, JSON.stringify({ title: "", body: "Second article", fields, base, savedAt: Date.now() }));
+  }, { base: baseOf("", ""), key: olderLocalDraftKey(await screenKey(page)) });
+  await page.reload();
+  await expect(form(page)).toHaveAttribute("data-autosave", "ready");
+  await body(page).fill("First article");
+  await page.locator("[data-village-target]").getByRole("button").click();
+  await page.getByRole("menuitemradio", { name: formatMessage(m.village_personal_destination, { handle: "zwrite_switch" }), exact: true }).click();
+  const destination = page.locator('input[name="village"]');
+  await expect(page.locator('input[name="villageExplicit"]')).toHaveValue("1");
+  await page.getByText(m.ai_material_add, { exact: true }).click();
+  const extra = page.locator("#new-ai-material");
+  await extra.fill("First article only");
+  const switchPost = page.getByRole("button", { name: m.local_draft_open, exact: true });
+  page.once("dialog", dialog => dialog.dismiss());
+  await switchPost.click();
+  await expect(body(page)).toHaveValue("First article");
+  await expect(extra).toHaveValue("First article only");
+  page.once("dialog", dialog => dialog.accept());
+  await switchPost.click();
+  await expect(body(page)).toHaveValue("Second article");
+  await expect(destination).toHaveValue("ja");
+  await expect(extra).toHaveValue("");
+  await extra.fill("Second article only");
+  const discard = page.locator("[data-draft-keeper] p").first().getByRole("button", { name: m.local_draft_discard, exact: true });
+  page.once("dialog", dialog => dialog.dismiss());
+  await discard.click();
+  await expect(body(page)).toHaveValue("Second article");
+  await expect(extra).toHaveValue("Second article only");
+  await extra.fill("");
+  await discard.click();
+  await expect(body(page)).toHaveValue("First article");
+  await expect(destination).toHaveValue("@zwrite_switch");
 });
 
 test("a fresh new-post navigation clears a hash-only editor while hash links keep writing", async ({ page }) => {
