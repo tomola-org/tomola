@@ -75,7 +75,8 @@ export function EntryEditForm({
   const [restoredTag, setRestoredTag] = useState<{ tag: StanceTag | null; round: number }>();
   const [lang, setLang] = useState(values?.lang ?? entry.lang);
   // Loader revalidation must not advance the base under the member's unsent text.
-  const [opened] = useState({ ...entry, editVersion: values?.editVersion ?? editVersion });
+  const [opened] = useState(() => ({ ...entry, editVersion: values?.editVersion ?? editVersion,
+    options: { lang: entry.lang, stanceTag: stanceTag?.current, asksStance: false } }));
   const base = fixNote ? entry : opened;
   const long = entry.kind === "topic";
   const status = error && <p id={errorId} role="alert" className="text-destructive">{conflict?.message ?? errorText ?? entryErrorMessage(error, entry.kind)}{conflict && <> <a className="underline" href={conflict.href} target="_blank" rel="noreferrer noopener">{conflict.label}</a></>}</p>;
@@ -91,7 +92,7 @@ export function EntryEditForm({
       <EntryForm protectUnsaved="edit" unsavedInitialValues={{ title: base.title, body: base.body, lang: base.lang, stanceTag: stanceTag?.current ?? "" }} method="post" className="space-y-3" key={baseSourceHash}>
         {baseSourceHash !== undefined && <input type="hidden" name="sourceHash" value={baseSourceHash} />}
         {opened.editVersion !== undefined && <input type="hidden" name="editVersion" value={opened.editVersion} />}
-        {keeper && <DraftKeeper {...keeper} refused={error ? values : undefined} onSwitch={fields => {
+        {keeper && <DraftKeeper {...keeper} options={opened.options} refused={error ? values : undefined} onSwitch={fields => {
           const tag = fields?.get("stanceTag");
           if (tag === "" || isStanceTag(tag)) setRestoredTag(previous => ({ tag: tag || null, round: (previous?.round ?? 0) + 1 }));
         }} startTitle={entry.kind === "topic" ? orBlank(base.title) : undefined} startBody={base.body} />}

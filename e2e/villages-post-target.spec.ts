@@ -224,12 +224,14 @@ test("a conflict copy retains its destination and saves do not reset an open des
   await placement(page, "ja");
 });
 
-test("a stale browser publication adopts the latest contents and destination before publishing", async ({ page }) => {
-  await useMember(page, "vtarget_stale@example.com", "/t/new");
+for (const start of ["stale", "implicit"]) test(`a stale browser publication adopts the latest contents and destination before publishing (${start})`, async ({ page }) => {
+  await useMember(page, `vtarget_${start}@example.com`, "/t/new");
   const form = editorForm(page);
   await waitForFormReady(form);
   await page.locator('textarea[name="body"]').fill("Initial destination draft");
-  await select(page, "en"); await saveEditorDraft(page);
+  if (start === "stale") await select(page, "en");
+  await saveEditorDraft(page);
+  await expect(form.locator('input[name="villageExplicit"]')).toHaveValue(start === "stale" ? "1" : "0");
   const path = new URL(page.url()).pathname;
   const version = await form.locator('input[name="version"]').inputValue();
   await page.route("**/drafts/autosave", route => route.abort());
@@ -247,6 +249,7 @@ test("a stale browser publication adopts the latest contents and destination bef
   await openPostSettings(page);
   await expect(destination(page)).toContainText(name("ja"));
   await expect(page.locator('input[name="village"]')).toHaveValue("ja");
+  await expect(form.locator('input[name="villageExplicit"]')).toHaveValue("1");
   await expect(page.getByRole("textbox", { name: m.ai_write_retained, exact: true })).toHaveValue("My retained unsaved wording");
   await page.unroute("**/drafts/autosave");
   await page.getByRole("button", { name: m.draft_publish, exact: true }).click();

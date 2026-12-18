@@ -44,7 +44,7 @@ async function loaderImplementation({ request, params }: Route.LoaderArgs) {
   const { user, db, profile } = await requireMember(request);
   const draft = await getDraft(db, user.id, parseId(params.id));
   if (!draft) throw data("Not found", { status: 404 });
-  return { ownerId: user.id, connectDraftLabel: m.connect_draft_link(), draft, recoveryToken: await draftRecoveryToken(db, user.id, draft), signingView: signingViewToken({ userId: user.id, kind: "draft", id: draft.id, version: String(draft.version), title: draft.title, body: draft.body, lang: draft.lang }), ...(villagesEnabled() && draft.kind === "topic" ? { posting: await postingVillages(db, user.id, draft.village, { reader: villageReaderFor(request, profile) }) } : {}) };
+  return { ownerId: user.id, connectDraftLabel: m.connect_draft_link(), draft, recoveryToken: await draftRecoveryToken(db, user.id, draft), signingView: signingViewToken({ userId: user.id, kind: "draft", id: draft.id, version: String(draft.version), title: draft.title, body: draft.body, lang: draft.lang }), ...(villagesEnabled() && draft.kind === "topic" ? { posting: await postingVillages(db, user.id, null, { reader: villageReaderFor(request, profile) }) } : {}) };
 }
 
 export async function action(args: Route.ActionArgs) {
@@ -129,6 +129,12 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
       village: String(fields.get("village")), explicit: fields.get("villageExplicit") === "1", reset: (previous?.reset ?? 0) + 1,
     }));
   };
+  // Load the member's default separately. A recovered copy or a newer
+  // revision can change both the target and whether it was chosen at all.
+  const posting = loaderData.posting;
+  const chosen = restoredPosting ? restoredPosting.explicit ? restoredPosting.village : null : draft.village;
+  const selected = (restoredPosting ? undefined : feedback?.values?.village) ?? chosen ?? posting?.selected ?? "";
+  const unavailable = posting && selected && !posting.choices.some(row => row.slug === selected);
   const guardDraft = editorRound > 0 || draft.id !== loaderData.draft.id ? draft : originalDraft;
   const options = useMemo(() => ({
     lang: guardDraft.lang, asksStance: guardDraft.asksStance, stanceTag: guardDraft.stanceTag, village: guardDraft.village,
@@ -212,7 +218,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
           BodyEditor={LongFormBody}
           autoLang={false}
           actions={<WriteActions status={status}>{buttons}{autosave}</WriteActions>}
-          posting={loaderData.posting ? { data: loaderData.posting, reset: restoredPosting?.reset, selected: restoredPosting?.explicit ? restoredPosting.village : feedback?.values?.village ?? (editorRound > 0 ? draft.village : undefined) ?? loaderData.posting.selected, explicit: restoredPosting?.explicit ?? loaderData.posting.explicit, error: loaderData.posting.error ?? undefined } : undefined}
+          posting={posting ? { data: posting, reset: restoredPosting?.reset, selected, explicit: chosen != null, error: unavailable ? "village_required" : undefined } : undefined}
           keeper={store ? { store, options, onSwitch: restoreControls, owner: loaderData.ownerId, scope: `draft:${draft.id}`, startTitle: orBlank(guardDraft.title), startBody: guardDraft.body } : undefined}
           defaultLang={draft.lang}
           selectedLang={(editorRound === 0 ? submitted?.lang : undefined) || draft.lang}
