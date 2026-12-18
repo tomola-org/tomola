@@ -71,7 +71,7 @@ export const middleware: MiddlewareFunction[] = [
   searchIndexingMiddleware,
   maintenanceMiddleware,
   markdownScopeMiddleware,
-  // Crawlers get the same robots file and sitemap regardless of session, locale and flash cookies.
+  // Public crawler files and village embeds do not depend on session, locale or flash cookies.
   ...([
     sessionCookieMiddleware,
     async (ctx, next) => {
@@ -82,7 +82,7 @@ export const middleware: MiddlewareFunction[] = [
     logoutNoticeMiddleware,
     welcomeMiddleware,
   ] satisfies MiddlewareFunction[]).map<MiddlewareFunction>(middleware => (ctx, next) =>
-    /^\/?(?:robots\.txt|sitemap\.xml)$/.test(ctx.pattern) ? next() : middleware(ctx, next)),
+    /^\/?(?:robots\.txt|sitemap\.xml|v\/:slug\/embed)$/.test(ctx.pattern) ? next() : middleware(ctx, next)),
 ];
 
 // Start one job worker on the process's first load (startWorker uses globalThis to prevent duplicate startup;

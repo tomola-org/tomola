@@ -469,6 +469,19 @@ describe("the service worker (public/sw.js)", () => {
     expect((await noOffline.dispatch("fetch", nav("/t/12"))).response!.type).toBe("error");
   });
 
+  it("leaves embedded village documents to the network even when offline", async () => {
+    const sw = loadServiceWorker(req => {
+      if (new URL(req.url).pathname === "/offline") return fakeResponse({ body: "offline" });
+      throw new TypeError("Failed to fetch");
+    });
+    await sw.dispatch("install");
+    for (const path of ["/v/garden/embed", "/V/garden/EMBED/", "/v/garden/%65mbed?lang=ja"]) {
+      expect((await sw.dispatch("fetch", nav(path))).handled).toBe(false);
+      expect((await sw.dispatch("fetch", get(path))).handled).toBe(false);
+    }
+    expect(sw.cachedUrls()).toEqual(["/offline"]);
+  });
+
   it("passes a navigation that got a response through as it is, even a 404, a 500 or an opaque redirect: never the offline page, and nothing is stored", async () => {
     for (const init of [{ status: 404 }, { status: 500 }, { type: "opaqueredirect" }, { status: 206 }] as FakeResponseInit[]) {
       const sw = loadServiceWorker((req) => (new URL(req.url).pathname === "/offline" ? fakeResponse({ body: "offline page" }) : fakeResponse({ ...init, body: "network answer" })));

@@ -36,8 +36,8 @@ const topicScope = (scope: FeedScope): TopicScope =>
   scope.kind === "village" ? { kind: "village", villageId: scope.village.id } : { kind: "all" };
 
 // `lang`: the language the titles and descriptions are asked in (the translation of each item, the original when there is none yet); null: the originals.
-export async function loadFeedItems(db: Db, scope: FeedScope, lang: Lang | null): Promise<FeedItem[]> {
-  const { topics } = await listTopics(db, topicScope(scope), { page: 1, limit: FEED_ITEMS, order: "created" });
+export async function loadFeedItems(db: Db, scope: FeedScope, lang: Lang | null, limit = FEED_ITEMS): Promise<FeedItem[]> {
+  const { topics } = await listTopics(db, topicScope(scope), { page: 1, limit, order: "created" });
   if (topics.length === 0) return [];
   const rows = await db.select({ id: entries.id, body: entries.body, villageId: entries.villageId }).from(entries).where(inArray(entries.id, topics.map(topic => topic.id)));
   const byId = new Map(rows.map(row => [row.id, row]));

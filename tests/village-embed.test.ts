@@ -1,0 +1,211 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { createStaticHandler, RouterContextProvider } from "react-router";
+import { entries, profiles, translations, villageMembers, villages } from "~/lib/db/schema";
+import { createTopic } from "~/lib/entries.server";
+import { hitMemoryReadLimit, READ_RATE_LIMIT } from "~/lib/rate-limit.server";
+import { villageEmbedCode } from "~/lib/village-embed";
+import * as embed from "~/routes/village-embed";
+import Village, { loader as villageLoader } from "~/routes/village";
+import { BASE, setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
+import { renderInRouter } from "./helpers/render-in-router";
+import { routeElement } from "./helpers/route-fixtures";
+import { securityHeadersMiddleware } from "~/lib/http/security-headers.server";
+
+vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
+
+const CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors *";
+const slug = "garden-embed";
+const unsafeName = "Garden <script> & \"'\"";
+const unsafeAuthor = "Writer <img> & \"'";
+const unsafeTitle = "Title <script> & \"'";
+let h: RouteHarness;
+let translatedId: number;
+let remarkId: number;
+let handler: ReturnType<typeof createStaticHandler>;
+
+beforeAll(async () => {
+  vi.stubEnv("BETTER_AUTH_URL", BASE);
+  vi.stubEnv("VILLAGES", "");
+  vi.stubEnv("ENABLED_LANGS", "ja,en");
+  h = await setupRouteHarness();
+  const owner = await h.signIn("embed_owner", { homeArea: "en", readLangs: ["en"] });
+  const reader = await h.signIn("embed_reader", { homeArea: "en", readLangs: ["en"] });
+  await h.db.update(profiles).set({ displayName: unsafeAuthor }).where(eq(profiles.userId, owner));
+  const [open] = await h.db.insert(villages).values({ slug, kind: "open", name: unsafeName }).returning();
+  await h.db.insert(villageMembers).values([{ villageId: open.id, userId: owner, role: "owner" }, { villageId: open.id, userId: reader }]);
+  const [restricted] = await h.db.insert(villages).values({ slug: "embed-closed", kind: "closed", name: "Secret village" }).returning();
+  await h.db.insert(villages).values([
+    { slug: "embed-ended", kind: "open", name: "Ended village", endedAt: new Date() },
+    { slug: "embed-invite", kind: "invite_public", name: "Invitation village" },
+    { slug: "en", kind: "open", language: "en", system: true },
+  ]);
+  const post = async (title: string | undefined, body: string, index: number, place = open.id) => {
+    const made = await createTopic(h.db, owner, { lang: "en", title, body }, { now: new Date(Date.UTC(2025, 0, index + 1)) });
+    if (!made.ok) throw new Error(made.error);
+    await h.db.update(entries).set({ villageId: place }).where(eq(entries.id, made.id));
+    return made.id;
+  };
+  for (let i = 0; i < 30; i++) await post(`Article ${i}`, "Body that must not appear in the list.", i);
+  translatedId = await post(unsafeTitle, "Full article body.", 30);
+  remarkId = await post(undefined, "A literal \\<form\\> & \"' remark", 31);
+  const hidden = await post("Hidden title", "Hidden body", 32);
+  const deleted = await post("Deleted title", "Deleted body", 33);
+  await h.db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, hidden));
+  await h.db.update(entries).set({ deletedAt: new Date() }).where(eq(entries.id, deleted));
+  await post("Private title", "Private body", 34, restricted.id);
+  const [source] = await h.db.select().from(entries).where(eq(entries.id, translatedId));
+  await h.db.insert(translations).values({ entryId: translatedId, field: "title", lang: "ja", kind: "primary", engine: "fake", sourceHash: source.sourceHash, mentionRevision: source.mentionRevision, text: "訳された題" });
+  const { middleware } = await import("~/root");
+  handler = createStaticHandler([{ id: "root", path: "/", middleware, children: [
+    { id: "embed", path: "v/:slug/embed", loader: args => embed.loader(args as never), middleware: embed.middleware },
+  ] }]);
+}, 120000);
+
+beforeEach(() => {
+  vi.stubEnv("PUBLIC_READING", "1");
+  vi.stubEnv("VILLAGES", "1");
+});
+afterAll(() => { h.restore(); vi.unstubAllEnvs(); });
+
+async function requestEmbed(village = slug, query = "", init?: RequestInit) {
+  const request = new Request(`${BASE}/v/${village}/embed${query}`, init);
+  return handler.queryRoute(request, {
+    routeId: "embed",
+    requestContext: new RouterContextProvider(),
+    generateMiddlewareResponse: async queryRoute => await queryRoute(request) as Response,
+  }) as Promise<Response>;
+}
+
+const snapshot = async (response: Response) => ({ status: response.status, headers: [...response.headers], body: await response.text() });
+const topicLinks = (body: string) => [...body.matchAll(/href="[^"]+\/t\/([0-9]+)\?lang=/g)].map(match => Number(match[1]));
+
+describe("public village embeds", () => {
+  it("renders the newest visible topics with escaped text, explicit links and script-free HTML", async () => {
+    const response = await requestEmbed();
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).toContain("Garden &lt;script&gt; &amp; &quot;&#39;&quot;");
+    expect(text).toContain("Title &lt;script&gt; &amp; &quot;&#39;");
+    expect(text).toContain("Writer &lt;img&gt; &amp; &quot;&#39;");
+    expect(text).toContain("A literal &lt;form&gt; &amp; &quot;&#39; remark");
+    expect(text).not.toMatch(/<(script|form|img)\b/i);
+    for (const secret of ["Hidden title", "Deleted title", "Private title", "Full article body", "Body that must not appear"]) expect(text).not.toContain(secret);
+    expect(topicLinks(text)).toHaveLength(10);
+    expect(topicLinks(text).slice(0, 2)).toEqual([remarkId, translatedId]);
+    expect(text).toContain(`href="${BASE}/v/${slug}?lang=en"`);
+    expect(text).toContain('<time datetime="2025-01-');
+    for (const [link] of text.matchAll(/<a\b[^>]*>/g)) expect(link).toContain('target="_blank" rel="noopener"');
+  });
+
+  it("negotiates the language without cookies and keeps it in every link", async () => {
+    const explicit = await requestEmbed(slug, "?lang=ja", { headers: { "Accept-Language": "en" } });
+    const japanese = await explicit.text();
+    expect(japanese).toContain('<html lang="ja"');
+    expect(japanese).toContain("訳された題");
+    expect(japanese).toContain("Article 29");
+    expect(japanese).toContain(`/t/${translatedId}?lang=ja`);
+    expect(japanese).toContain(`/v/${slug}?lang=ja`);
+    expect(await (await requestEmbed(slug, "", { headers: { "Accept-Language": "fr, ja-JP;q=0.9,en;q=0.8" } })).text()).toBe(japanese);
+    expect(await (await requestEmbed(slug, "", { headers: { "Accept-Language": "xx" } })).text()).toContain('<html lang="en"');
+  });
+
+  it("accepts the lower and upper item counts and rejects invalid counts and languages before looking up the village", async () => {
+    expect(topicLinks(await (await requestEmbed(slug, "?limit=1")).text())).toEqual([remarkId]);
+    expect(topicLinks(await (await requestEmbed(slug, "?limit=30")).text())).toHaveLength(30);
+    for (const query of ["?limit=0", "?limit=31", "?limit=1.5", "?limit=1e1", "?limit=", "?lang=fr", "?lang=zz"]) {
+      const present = await snapshot(await requestEmbed(slug, query));
+      expect(present.status, query).toBe(400);
+      for (const name of ["embed-closed", "embed-ended", "missing"]) expect(await snapshot(await requestEmbed(name, query))).toEqual(present);
+    }
+  });
+
+  it("responds identically for missing, closed, ended and disabled villages", async () => {
+    const missing = await snapshot(await requestEmbed("missing"));
+    expect(missing.status).toBe(404);
+    expect(missing.body).not.toContain("Secret village");
+    for (const name of ["embed-ended", "embed-closed"]) expect(await snapshot(await requestEmbed(name))).toEqual(missing);
+    vi.stubEnv("PUBLIC_READING", "");
+    expect(await snapshot(await requestEmbed())).toEqual(missing);
+    vi.stubEnv("PUBLIC_READING", "1");
+    vi.stubEnv("VILLAGES", "");
+    expect(await snapshot(await requestEmbed())).toEqual(missing);
+  });
+
+  it("has the exact framing policy, no cookies, and no cache for public content or errors", async () => {
+    for (const response of [await requestEmbed(), await requestEmbed("missing"), await requestEmbed(slug, "?lang=zz"), await requestEmbed(slug, "", { method: "POST" })]) {
+      expect(response.headers.get("content-security-policy")).toBe(CSP);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex");
+      expect(response.headers.get("vary")).toBe("Accept-Language");
+      expect(response.headers.has("set-cookie")).toBe(false);
+      expect(response.headers.has("x-frame-options")).toBe(false);
+    }
+    expect((await requestEmbed(slug, "", { method: "POST" })).status).toBe(405);
+    const head = await snapshot(await requestEmbed(slug, "", { method: "HEAD" }));
+    const get = await snapshot(await requestEmbed());
+    expect(head).toEqual({ ...get, body: "" });
+    const signed = h.request(`/v/${slug}/embed`, { as: "embed_owner" });
+    const headers = new Headers(signed.headers);
+    headers.set("Cookie", (headers.get("Cookie") ?? "") + "; PARAGLIDE_LOCALE=ja");
+    headers.set("Authorization", "Bearer ignored");
+    const readHeaders = vi.spyOn(Headers.prototype, "get");
+    try {
+      expect(await snapshot(await requestEmbed(slug, "?k=ignored", { headers }))).toEqual(get);
+      expect(readHeaders.mock.calls.some(([name]) => name.toLowerCase() === "cookie")).toBe(false);
+    } finally { readHeaders.mockRestore(); }
+  });
+
+  it("shares the anonymous IP read budget regardless of credentials", async () => {
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+    try {
+      const ip = "192.0.2.15";
+      for (let i = 0; i < READ_RATE_LIMIT.limit; i++) hitMemoryReadLimit(h.db, `ip:public-read:${ip}`, READ_RATE_LIMIT);
+      const response = await requestEmbed(slug, "", { headers: { "X-Forwarded-For": ip, Cookie: "better-auth.session_token=ignored" } });
+      expect(response.status).toBe(429);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("retry-after")).toBeTruthy();
+      expect((await requestEmbed(slug, "", { headers: { "X-Forwarded-For": "192.0.2.16" } })).status).toBe(200);
+    } finally { vi.stubEnv("TRUSTED_PROXY_HOPS", "0"); }
+  });
+
+  it("works on invitation-only public and language villages, with an empty message and explicit dark background", async () => {
+    const invited = await requestEmbed("embed-invite", "?theme=dark");
+    expect(invited.status).toBe(200);
+    const html = await invited.text();
+    expect(html).toContain("No posts yet.");
+    expect(html).toContain("background:#191919");
+    expect((await requestEmbed("en")).status).toBe(200);
+    expect(await (await requestEmbed("en")).text()).toContain("background:#ffffff");
+    const language = await villageLoader(h.args(h.request("/v/en?manage=1", { as: "embed_owner" }), { slug: "en" }));
+    expect(language.embedCode).toBeUndefined();
+  });
+
+  it("generates escaped iframe attributes and shows the code only to the owner", async () => {
+    const code = villageEmbedCode(`${BASE}/v/garden/embed?a=1&b=2`, unsafeName);
+    expect(code).toBe(`<iframe src="${BASE}/v/garden/embed?a=1&amp;b=2" title="Garden &lt;script&gt; &amp; &quot;&#39;&quot;" loading="lazy" style="width:100%;height:480px;border:0"></iframe>`);
+    for (const as of ["embed_owner", "embed_reader", undefined]) {
+      const data = await villageLoader(h.args(h.request(`/v/${slug}?manage=1`, { as }), { slug }));
+      const html = await renderInRouter(() => routeElement(Village, { loaderData: data }), `/v/${slug}?manage=1`);
+      if (as === "embed_owner") {
+        expect(data.embedCode).toContain(`${BASE}/v/${slug}/embed`);
+        expect(html).toContain('aria-label="Embed on your site"');
+        expect(html).toContain("readOnly");
+      } else {
+        expect(data.embedCode).toBeUndefined();
+        expect(html).not.toContain("Embed on your site");
+      }
+    }
+  });
+
+  it("keeps the production framing policy of ordinary pages", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      for (const path of ["/", `/v/${slug}`, "/login"]) {
+        const response = await securityHeadersMiddleware({ request: new Request(BASE + path), context: new RouterContextProvider() } as never,
+          async () => new Response("<html></html>", { headers: { "Content-Type": "text/html" } })) as Response;
+        expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+      }
+    } finally { vi.stubEnv("NODE_ENV", "test"); }
+  });
+});

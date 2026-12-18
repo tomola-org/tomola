@@ -269,6 +269,8 @@ When villages are enabled, the same screen shows up to ten matching villages bef
 
 The private saved list at `/saved` orders topics by save time. Saving is neither publicly exposed nor a recommendation signal. RSS at `/feed.xml` and `/v/:slug/feed.xml` supplies site and village topics only with `PUBLIC_READING=1`, restricted to visible topics readable without login. Saved lists and public feeds have separate access boundaries.
 
+The script-free HTML at `/v/:slug/embed` provides an embeddable topic list for active public villages, using the same public reading scope as RSS. See [the village blog guide](guides/village-blog.md).
+
 ## 8. Authentication, permissions, and trust boundaries
 
 | Access path | Permissions and boundary |

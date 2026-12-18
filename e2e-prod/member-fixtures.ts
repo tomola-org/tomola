@@ -1,3 +1,4 @@
+import { EMBED_OWNER, EMBED_READER } from "./village-embed-fixtures";
 import { ARTICLE_AUTHOR, ARTICLE_OPERATOR, ARTICLE_RESTRICTED, ARTICLE_SUSPENDED, ARTICLE_UNCONSENTED } from "./article-reading-fixtures";
 import type { SeedMember } from "../e2e/member-fixtures";
 import { EARLY_MEMBERS } from "../e2e/early-members";
@@ -9,6 +10,7 @@ export const GOOGLE_CONNECT_NAVIGATION_MEMBER = "google_connect_navigation@examp
 export const INVITATION_SETTINGS_MEMBER = "invitation_settings@example.com";
 
 export const PROD_MEMBERS: readonly SeedMember[] = [
+  ...[EMBED_OWNER, EMBED_READER].map(email => ({ email, handle: email.split("@")[0], homeArea: "en" as const, uiLocale: "en" as const })),
   { email: YOUTUBE_CARD_AUTHOR, handle: "video_card_author", homeArea: "ja", readLangs: ["ja"], uiLocale: "en" },
   { email: YOUTUBE_CARD_READER, handle: "video_card_reader", homeArea: "en", readLangs: ["en"], uiLocale: "en" },
   { email: "motion_prod@example.com", handle: "motion_prod", homeArea: "en", uiLocale: "en" },

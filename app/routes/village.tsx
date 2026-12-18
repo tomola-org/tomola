@@ -1,3 +1,6 @@
+import { CopyTextButton } from "~/components/copy-text-button";
+import { siteUrl } from "~/lib/md/urls.server";
+import { villageEmbedCode } from "~/lib/village-embed";
 import { pathWithoutNoticeParams } from "~/lib/notice-params";
 import { villageNushiAvailable } from "~/lib/nushi-voice.server";
 import { chatNushiEnabled } from "~/lib/chat-nushi-config.server";
@@ -137,6 +140,9 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
     ended: village.endedAt !== null,
     operator,
     management,
+    ...(membership?.owner && !village.language && !village.endedAt && village.slug
+      ? { embedCode: villageEmbedCode(siteUrl(`/v/${encodeURIComponent(village.slug)}/embed`), villageName(village)) }
+      : {}),
     writers: await villageWriters(db, village.id),
     incoming: user ? await localizeVillages(db, (await incomingVillageInvites(db, user.id)).filter(invite => invite.slug === village.slug), villageReaderFor(request, profile)) : [],
     confirmingEnd: !village.language && membership?.owner && url.searchParams.get("end") === "confirm",
@@ -311,6 +317,12 @@ export default function Village({ loaderData, actionData }: Route.ComponentProps
             <Button type="submit" name="intent" value="edit">{m.save_changes()}</Button>
           </Form>
         </details>
+        {loaderData.embedCode && <section className="max-w-xl space-y-2">
+          <h2 className="heading-2">{m.village_embed_heading()}</h2>
+          <p className="ui-help">{m.village_embed_help()}</p>
+          <Textarea aria-label={m.village_embed_heading()} readOnly rows={3} value={loaderData.embedCode} />
+          <CopyTextButton text={loaderData.embedCode} label={m.village_embed_copy()} copiedLabel={m.village_embed_copied()} />
+        </section>}
         {!ended && owner && village.kind === "invite_public" && <Form method="post" className="max-w-xl space-y-2">
           <VillageInviteField slug={village.slug!} />
           <Button type="submit" name="intent" value="invite">{m.village_invite_member()}</Button>

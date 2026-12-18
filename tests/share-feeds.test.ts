@@ -142,6 +142,19 @@ describe("the feeds", () => {
     for (const slug of ["feed-closed", "feed-ended", "nobody"]) expect((await feed(`/v/${slug}/feed.xml`, { slug })).response.status, slug).toBe(404);
   });
 
+  it("returns identical feed errors for closed, ended and missing villages", async () => {
+    for (const query of ["", "?lang=zz"]) {
+      const missing = await feed(`/v/nobody/feed.xml${query}`, { slug: "nobody" });
+      for (const slug of ["feed-closed", "feed-ended"]) {
+        const actual = await feed(`/v/${slug}/feed.xml${query}`, { slug });
+        expect(actual.response.status).toBe(missing.response.status);
+        expect([...actual.response.headers]).toEqual([...missing.response.headers]);
+        expect(actual.text).toBe(missing.text);
+      }
+      expect(missing.response.headers.get("cache-control")).toBe("private, no-store");
+    }
+  });
+
   it("is a 404 for the whole site and a village while the site is closed to readers who have not logged in, and without villages", async () => {
     vi.stubEnv("PUBLIC_READING", "");
     for (const [path, params] of [["/feed.xml", {}], ["/v/feed-open/feed.xml", { slug: "feed-open" }]] as const) {

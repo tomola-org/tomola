@@ -206,5 +206,6 @@ export default [
   ]),
   route("v/:slug/icon", "routes/village-icon.ts"),
   route("v/:slug/feed.xml", "routes/feed.ts", { id: "feed-village" }),
+  route("v/:slug/embed", "routes/village-embed.ts"),
   route("*", "routes/not-found.tsx"),
 ] satisfies RouteConfig;

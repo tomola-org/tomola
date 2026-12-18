@@ -40,6 +40,11 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  // Embedded village documents have their own framing policy and must always reach the network.
+  let pathname = url.pathname;
+  try { pathname = decodeURI(pathname); } catch { /* Invalid paths keep the usual navigation handling. */ }
+  if (/^\/v\/[^/]+\/embed\/*$/i.test(pathname)) return;
+
   // Document navigation always uses the network, never storage; show offline guidance only if unreachable.
   if (req.mode === "navigate") {
     event.respondWith(

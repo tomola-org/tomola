@@ -136,7 +136,7 @@ export const securityHeadersMiddleware: MiddlewareFunction = async ({ context, r
   // Root data includes account appearance even on public information pages.
   // Document-only fetches still carry no member preference.
   const selectedRoutes = url.searchParams.get("_routes");
-  const memberData = getSessionCookie(request) !== null && (!publicStatic || !selectedRoutes || selectedRoutes.split(",").includes("root"));
+  const memberData = url.pathname.endsWith(".data") && getSessionCookie(request) !== null && (!publicStatic || !selectedRoutes || selectedRoutes.split(",").includes("root"));
   const privateData = url.pathname.endsWith(".data") && (memberData || (!publicStatic && (memberOnly || !publicReading())));
   return response instanceof Response ? withSecurityHeaders(response, { nonce, production: isProductionEnv(), privateData, pathname: url.pathname }) : response;
 };
