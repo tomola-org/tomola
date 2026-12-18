@@ -46,11 +46,11 @@ describe.skipIf(!REAL_PG_URL)("additive YouTube video migration", { tags: ["post
         VALUES ('topic', $1, 'migration_writer', $2, $3, $4, $5) RETURNING id`,
       [input.lang, input.title, input.body, "<p>録画です。</p>", RENDER_VERSION]);
       await db.insert(jobs).values({ kind: "translate_entry", payload: { entryId: Number(written.id) } });
-      const projected = async () => (await admin.query(`SELECT to_jsonb(e) - 'translation_terms' AS entry FROM entries e ORDER BY id`)).rows;
+      const projected = async () => (await admin.query<{ entry: Record<string, unknown> }>(`SELECT to_jsonb(e) - 'translation_terms' AS entry FROM entries e ORDER BY id`)).rows;
       const legacy = await projected();
       const work = await db.select().from(jobs).orderBy(jobs.id);
       await migrate(database, { migrationsFolder: migrationsFolder() });
-      expect(await projected()).toEqual(legacy);
+      expect(await projected()).toEqual(legacy.map(({ entry }) => ({ entry: { ...entry, published_at: null } })));
       expect(await db.select().from(jobs).orderBy(jobs.id)).toEqual(work);
       expect(await createTopic(db, "migration_writer", { ...input, title: "別の動画" })).toMatchObject({ ok: true });
       expect(await db.select().from(entryYoutubeVideos)).toEqual([]);

@@ -10,7 +10,7 @@ import { magicLinkInvitationContext, magicLinkInvitationIdentifier, type Invitat
 import { authSecret } from "~/lib/auth/secret.server";
 import { migrationsFolder, type Db } from "~/lib/db/client.server";
 import { invitations, profiles, sharedInvitations, sharedInvitationUses, user, verification, villageMembers, villages } from "~/lib/db/schema";
-import { createInvitation, findValidInvitationByToken, markInvitationUsed } from "~/lib/invitations.server";
+import { createInvitation, findValidInvitationByToken, hashInvitationToken, markInvitationUsed } from "~/lib/invitations.server";
 import { createProfile } from "~/lib/profiles.server";
 import { consumeSharedInvitation, createSharedInvitation, findSharedInvitation, listSharedInvitationUses } from "~/lib/shared-invitations.server";
 import { signupInvitationIdentifier } from "~/lib/signup-village.server";
@@ -242,8 +242,15 @@ describe.skipIf(!REAL_PG_URL)("shared invitation registration on PostgreSQL", { 
       await acceptTrialFixture(old, "legacy_issuer");
       const [village] = await old.insert(villages).values({ slug: "legacy-village", kind: "invite_public", name: "Legacy village" }).returning();
       await old.insert(villageMembers).values({ userId: "legacy_issuer", villageId: village.id, role: "owner" });
-      const original = await createInvitation(old, { email: "legacy_new@example.com", createdBy: "legacy_issuer", villageId: village.id });
-      const waiting = await createInvitation(old, { email: "legacy_waiting@example.com", createdBy: "legacy_issuer", villageId: village.id });
+      // Create the fixture with the columns available before delivery tracking.
+      const legacyInvitation = async (email: string) => {
+        const id = randomUUID(), token = randomUUID();
+        await old.execute(sql`insert into invitations (id, email, token_hash, created_by, village_id, expires_at)
+          values (${id}, ${email}, ${hashInvitationToken(token)}, 'legacy_issuer', ${village.id}, now() + interval '1 day')`);
+        return { id, token, email };
+      };
+      const original = await legacyInvitation("legacy_new@example.com");
+      const waiting = await legacyInvitation("legacy_waiting@example.com");
       await markInvitationUsed(old, waiting.email, { usedBy: "legacy_waiting", invitationId: waiting.id });
       await old.insert(verification).values({
         id: randomUUID(), identifier: signupInvitationIdentifier("legacy_waiting"), value: waiting.id, expiresAt: new Date(Date.now() + 3600_000),
@@ -254,7 +261,9 @@ describe.skipIf(!REAL_PG_URL)("shared invitation registration on PostgreSQL", { 
       const token = await auth.issue(original.email);
       await migrate(old as Parameters<typeof migrate>[0], { migrationsFolder: migrationsFolder() });
 
-      expect(await findValidInvitationByToken(old, original.token)).toMatchObject({ id: original.id, villageId: village.id });
+      expect(await findValidInvitationByToken(old, original.token)).toMatchObject({
+        id: original.id, villageId: village.id, deliveryStatus: null, deliveryLocale: null,
+      });
       expect((await auth.verify(token, undefined, cookie)).status).toBe(200);
       const [newAccount] = await old.select().from(user).where(eq(user.email, original.email));
       for (const [id, handle] of [["legacy_waiting", "legacy_waiting"], [newAccount.id, "legacy_new"]]) {

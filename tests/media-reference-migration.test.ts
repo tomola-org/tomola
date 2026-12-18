@@ -63,13 +63,13 @@ it("classifies existing references and accepts writes from older clients", { tim
       join entries e on e.id = ref.entry_id join media m on m.id = ref.media_id
       where e.author_id = $1 and m.uploaded_by = $1`, [DELETED_MEMBER_ID]);
     expect((await countShared()).rows).toEqual([{ count: 1 }]);
-    const entryRows = async () => (await client.query(`SELECT to_jsonb(e) - 'translation_terms' AS entry FROM entries e ORDER BY id`)).rows;
+    const entryRows = async () => (await client.query<{ entry: Record<string, unknown> }>(`SELECT to_jsonb(e) - 'translation_terms' AS entry FROM entries e ORDER BY id`)).rows;
     const originalEntries = await entryRows();
     const originalMedia = await db.select().from(media).orderBy(media.id);
     await migrate(db, { migrationsFolder: migrationsFolder() });
     expect(await db.select().from(entryMedia).orderBy(entryMedia.entryId)).toEqual(posts);
     expect((await countShared()).rows).toEqual([{ count: 1 }]);
-    expect(await entryRows()).toEqual(originalEntries);
+    expect(await entryRows()).toEqual(originalEntries.map(({ entry }) => ({ entry: { ...entry, published_at: null } })));
     expect(await db.select().from(media).orderBy(media.id)).toEqual(originalMedia);
     await client.query("delete from entry_media where entry_id = $1", [posts[0].entryId]);
     await client.query("insert into entry_media (entry_id, media_id) values ($1, $2)", [posts[0].entryId, original]);

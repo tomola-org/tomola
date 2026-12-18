@@ -59,7 +59,7 @@ describe.skipIf(!PG_MODE)("PostgreSQL listing indexes, HOT updates and admission
       await admin.query("BEGIN");
       for (const migration of migrations.slice(82)) await admin.query(migration.sql.join("\n"));
       await admin.query("COMMIT");
-      expect(await entryRows()).toEqual(before);
+      expect(await entryRows()).toEqual(before.map(row => ({ ...row, published_at: null })));
       expect((await admin.query(`SELECT lang_code, lang_source FROM entries ORDER BY id`)).rows).toEqual(before.map(() => ({ lang_code: null, lang_source: null })));
       expect((await admin.query(`SELECT nushi_disabled, nushi_parent_id FROM entries ORDER BY id`)).rows).toEqual(before.map(() => ({ nushi_disabled: false, nushi_parent_id: null })));
       expect((await admin.query(`SELECT translation_terms FROM entries ORDER BY id`)).rows).toEqual(before.map(() => ({ translation_terms: null })));
