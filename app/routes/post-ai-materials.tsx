@@ -1,7 +1,7 @@
 import { data, Form, Link, redirect } from "react-router";
 import type { Route } from "./+types/post-ai-materials";
 import { getReader, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
-import { getViewer, inScope } from "~/lib/roles.server";
+import { getViewer } from "~/lib/roles.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
 import { parseId } from "~/lib/params.server";
@@ -25,7 +25,6 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   if (!topic) throw data("Not found", { status: 404 });
   const viewer = user ? await getViewer(db, user) : null;
   const owner = user?.id === topic.authorId;
-  const moderator = !!viewer && !owner && inScope(viewer.scope, topic.fallbackLang);
   const material = await readPostAiMaterial(db, topicId, viewer);
   if (params.view === "edit" ? !owner : !material) throw data("Not found", { status: 404 });
   const before = new URL(request.url).searchParams.get("before");
@@ -33,7 +32,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const [retained] = owner && params.view === "edit" && !material ? await db.select({ version: postAiMaterials.version }).from(postAiMaterials).where(eq(postAiMaterials.topicId, topicId)) : [];
   const warnings = viewer?.scope.operator ? await db.select({ version: postAiMaterialVersions.version, rules: postAiMaterialVersions.instructionWarnings })
     .from(postAiMaterialVersions).where(and(eq(postAiMaterialVersions.topicId, topicId), params.view === "history" ? inArray(postAiMaterialVersions.version, history.rows.map(row => row.version)) : undefined)).orderBy(desc(postAiMaterialVersions.version)).limit(POST_AI_HISTORY_PAGE_SIZE) : null;
-  return { topicId, owner, moderator, member: !!user, view: params.view, version: material?.version ?? retained?.version ?? 0,
+  return { topicId, owner, canModerate: !!material?.canModerate, member: !!user, view: params.view, version: material?.version ?? retained?.version ?? 0,
     instructionNotice: owner && !!material && instructionWarnings(material.text).length > 0,
     body: params.view === "edit" ? material?.body ?? "" : "", material: material ? { html: material.html, author: material.author, lang: material.lang, hidden: material.hidden, materialHidden: material.materialHidden, updatedAt: material.updatedAt } : null,
     nextBefore: history.nextBefore, history: history.rows.map(({ version, html, event, createdAt }) => ({ version, html, event, createdAt })), warnings,
@@ -102,7 +101,7 @@ export default function PostAiMaterials({ loaderData: view, actionData }: Route.
         <ReportReasonSelect label={m.flag_reason()} defaultValue="spam" />
         <label className="block">{m.flag_note()}<Textarea name="note" maxLength={800} /></label><p className="ui-help">{m.flag_privacy()}</p><Button type="submit">{m.flag_submit()}</Button>
       </Form></details>}
-      {view.moderator && <Form method="post" className="space-y-2 border-t pt-3"><input type="hidden" name="version" value={view.version} />
+      {view.canModerate && <Form method="post" className="space-y-2 border-t pt-3"><input type="hidden" name="version" value={view.version} />
         <label className="block">{m.flag_note()}<Textarea name="note" required maxLength={1000} /></label>
         <Button type="submit" name="intent" value={view.material?.materialHidden ? "unhide" : "hide"}>{view.material?.materialHidden ? m.ai_material_unhide() : m.ai_material_hide()}</Button>
       </Form>}

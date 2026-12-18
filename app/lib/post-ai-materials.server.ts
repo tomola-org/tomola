@@ -28,6 +28,10 @@ export async function materialTopic(db: Db, topicId: number) {
   return topic ?? null;
 }
 
+function canRestoreMaterial(viewer: Viewer, material: { operatorHidden: boolean }) {
+  return !material.operatorHidden || viewer.scope.operator;
+}
+
 export async function readPostAiMaterial(db: Db, topicId: number, review?: Viewer | null) {
   const topic = await materialTopic(db, topicId);
   if (!topic) return null;
@@ -37,7 +41,9 @@ export async function readPostAiMaterial(db: Db, topicId: number, review?: Viewe
   if ((topic.hiddenAt || material.hiddenAt) && !privileged) return null;
   const visible = await aiVisibleMarkdown(material.body);
   if (!visible.text) return null;
-  return { topicId, instanceId: material.instanceId, materialHidden: !!material.hiddenAt, body: material.body, version: material.version, updatedAt: material.updatedAt, hidden: !!(topic.hiddenAt || material.hiddenAt),
+  const canModerate = !!review && review.userId !== topic.authorId && inScope(review.scope, topic.fallbackLang)
+    && (!material.hiddenAt || canRestoreMaterial(review, material));
+  return { topicId, canModerate, instanceId: material.instanceId, materialHidden: !!material.hiddenAt, body: material.body, version: material.version, updatedAt: material.updatedAt, hidden: !!(topic.hiddenAt || material.hiddenAt),
     author: authorLabel(topic.author), authorId: topic.authorId, lang: topic.lang ?? topic.fallbackLang, ...visible };
 }
 
@@ -80,10 +86,9 @@ export async function moderatePostAiMaterial(db: Db, actor: Viewer, topicId: num
     if (actor.userId === entry.authorId || !inScope(actor.scope, entry.lang)) return fail("forbidden");
     const [old] = await tx.select().from(postAiMaterials).where(eq(postAiMaterials.topicId, topicId));
     if (!old?.body) return fail("not_found");
-    if (!hide && old.operatorHidden && !actor.scope.operator) return fail("forbidden");
+    if (!hide && !canRestoreMaterial(actor, old)) return fail("forbidden");
     await beforeWrite?.(tx);
-    if (hide && old.hiddenAt) return fail("conflict");
-    if (old.version !== expectedVersion) return fail("conflict");
+    if (hide === !!old.hiddenAt || old.version !== expectedVersion) return fail("conflict");
     const version = old.version + 1, now = new Date();
     await tx.update(postAiMaterials).set({ hiddenAt: hide ? now : null, operatorHidden: hide && actor.scope.operator, version, updatedAt: now }).where(eq(postAiMaterials.topicId, topicId));
     await tx.insert(postAiMaterialVersions).values({ topicId, version, body: old.body, actorId: actor.userId, event: hide ? "hide" : "unhide", note: note.trim(), createdAt: now });
