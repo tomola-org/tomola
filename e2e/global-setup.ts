@@ -6,7 +6,7 @@ import { chromium, type FullConfig } from "@playwright/test";
 import { assertPortFree, cleanupOnSignals, removeStaleDirs } from "./support";
 import { waitForClientRoute } from "./helpers";
 import { browserServerEnvironment } from "../scripts/browser-resources.mjs";
-import { paraglideOutputStructure } from "../scripts/paraglide-output";
+import { developmentMessageCompileArgs } from "../scripts/compile-development-messages";
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 import { startBuildServices } from "./build-services";
@@ -107,7 +107,7 @@ export default async function globalSetup(config: FullConfig) {
   // Otherwise message generation can reload SSR after its global Markdown
   // executor has already been created.
   if (!buildServer) {
-    const generated = spawnSync("pnpm", ["exec", "paraglide-js", "compile", "--project", "./project.inlang", "--outdir", "./app/paraglide", "--emit-ts-declarations", "--output-structure", paraglideOutputStructure.serve, "--strategy", "custom-htmlLang", "baseLocale"], { cwd: root, env, encoding: "utf8" });
+    const generated = spawnSync("pnpm", developmentMessageCompileArgs, { cwd: root, env, encoding: "utf8" });
     if (generated.status !== 0) {
       fs.rmSync(dir, { recursive: true, force: true });
       throw new Error(`e2e locale preparation failed:\n${generated.stdout}\n${generated.stderr}`);

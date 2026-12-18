@@ -3,6 +3,7 @@ import { defaultMainLang, negotiateUiLocale, parseAcceptLanguage, pickEnabledLan
 import { defineHtmlLangStrategy } from "~/lib/http/locale-strategy";
 import { LANGS, type Lang } from "~/lib/languages";
 import { customClientStrategies, customServerStrategies } from "~/paraglide/runtime.js";
+import { developmentMessageCompileArgs } from "../scripts/compile-development-messages";
 
 // The server decides from the cookie, lang query, Accept-Language (Chinese by script), then the default; the browser reads <html lang>.
 afterEach(() => {
@@ -259,8 +260,7 @@ describe("the custom strategy of Paraglide (custom-htmlLang)", () => {
     const config = readFileSync("vite.config.ts", "utf8");
     expect(config).toContain('strategy: ["custom-htmlLang", "baseLocale"]');
     expect(config).not.toContain("preferredLanguage");
-    const pkg = JSON.parse(readFileSync("package.json", "utf8"));
-    expect(pkg.scripts.typecheck).toContain("--strategy custom-htmlLang baseLocale");
+    expect(developmentMessageCompileArgs.slice(developmentMessageCompileArgs.indexOf("--strategy") + 1)).toEqual(["custom-htmlLang", "baseLocale"]);
   });
 });
 

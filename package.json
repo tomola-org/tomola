@@ -16,7 +16,7 @@
     "build": "pnpm i18n:translate --emit-review-counts && react-router build && vite build --config vite.markdown.config.ts",
     "dev": "react-router dev",
     "start": "node server.ts",
-    "typecheck": "paraglide-js compile --project ./project.inlang --outdir ./app/paraglide --emit-ts-declarations --strategy custom-htmlLang baseLocale && react-router typegen && tsc && tsc -p tsconfig.server.json",
+    "typecheck": "node --import tsx scripts/compile-development-messages.ts && PARAGLIDE_DEVELOPMENT_OUTPUT=1 react-router typegen && tsc && tsc -p tsconfig.server.json",
     "test": "vitest run",
     "test:pg": "TOMOLA_TEST_PG=1 vitest run",
     "test:e2e": "playwright test",

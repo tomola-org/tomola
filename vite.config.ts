@@ -6,7 +6,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import { cn } from "cn/vite";
 import { cnBuildOptions } from "./scripts/cn-build.ts";
-import { paraglideOutputStructure } from "./scripts/paraglide-output.ts";
+import { getParaglideOutputStructure } from "./scripts/paraglide-output.ts";
 import { fileURLToPath } from "node:url";
 
 // Local development always uses a fictional operator unless explicitly set.
@@ -25,7 +25,7 @@ export default defineConfig(({ command }) => ({
       emitTsDeclarations: true,
       // Operator scripts and test seeds also import messages outside Vite.
       // Serving locale modules avoids a separate request for every message.
-      outputStructure: paraglideOutputStructure[command],
+      outputStructure: getParaglideOutputStructure(command),
       // custom-htmlLang: the server decides the interface language and renders it in <html lang>; the browser reads that (app/lib/http/locale-strategy.ts, locale.server.ts).
       strategy: ["custom-htmlLang", "baseLocale"],
     }),
