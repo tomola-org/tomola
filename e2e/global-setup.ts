@@ -6,6 +6,7 @@ import { chromium, type FullConfig } from "@playwright/test";
 import { assertPortFree, cleanupOnSignals, removeStaleDirs } from "./support";
 import { waitForClientRoute } from "./helpers";
 import { browserServerEnvironment } from "../scripts/browser-resources.mjs";
+import { paraglideOutputStructure } from "../scripts/paraglide-output";
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 import { startBuildServices } from "./build-services";
@@ -101,12 +102,12 @@ export default async function globalSetup(config: FullConfig) {
     TOMOLA_ALLOW_FAKE_ENGINES: "1",
   });
 
-  // Prepare the development output before Vite can serve a request, in the
-  // same message-module structure the Vite plugin writes. A cold project's
-  // metadata and message generation otherwise reload SSR after its global
-  // Markdown executor has already been created.
-  if (process.env.E2E_BROWSER_GROUP && !buildServer) {
-    const generated = spawnSync("pnpm", ["exec", "paraglide-js", "compile", "--project", "./project.inlang", "--outdir", "./app/paraglide", "--emit-ts-declarations", "--output-structure", "message-modules", "--strategy", "custom-htmlLang", "baseLocale"], { cwd: root, env, encoding: "utf8" });
+  // Prepare the development output structure
+  // before seeding and starting the server, including after a build or typecheck.
+  // Otherwise message generation can reload SSR after its global Markdown
+  // executor has already been created.
+  if (!buildServer) {
+    const generated = spawnSync("pnpm", ["exec", "paraglide-js", "compile", "--project", "./project.inlang", "--outdir", "./app/paraglide", "--emit-ts-declarations", "--output-structure", paraglideOutputStructure.serve, "--strategy", "custom-htmlLang", "baseLocale"], { cwd: root, env, encoding: "utf8" });
     if (generated.status !== 0) {
       fs.rmSync(dir, { recursive: true, force: true });
       throw new Error(`e2e locale preparation failed:\n${generated.stdout}\n${generated.stderr}`);

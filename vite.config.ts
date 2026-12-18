@@ -6,6 +6,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import { cn } from "cn/vite";
 import { cnBuildOptions } from "./scripts/cn-build.ts";
+import { paraglideOutputStructure } from "./scripts/paraglide-output.ts";
 import { fileURLToPath } from "node:url";
 
 // Local development always uses a fictional operator unless explicitly set.
@@ -13,7 +14,7 @@ if (process.env.NODE_ENV !== "production" && !process.env.TOMOLA_OPERATOR_DIR) {
   process.env.TOMOLA_OPERATOR_DIR = fileURLToPath(new URL("./tests/fixtures/operator", import.meta.url));
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [
     cn(cnBuildOptions),
     serviceWorkerBuild(),
@@ -23,7 +24,8 @@ export default defineConfig({
       outdir: "./app/paraglide",
       emitTsDeclarations: true,
       // Operator scripts and test seeds also import messages outside Vite.
-      outputStructure: "message-modules",
+      // Serving locale modules avoids a separate request for every message.
+      outputStructure: paraglideOutputStructure[command],
       // custom-htmlLang: the server decides the interface language and renders it in <html lang>; the browser reads that (app/lib/http/locale-strategy.ts, locale.server.ts).
       strategy: ["custom-htmlLang", "baseLocale"],
     }),
@@ -92,4 +94,4 @@ export default defineConfig({
       "micromark-extension-directive", "mdast-util-directive",
     ],
   },
-});
+}));
