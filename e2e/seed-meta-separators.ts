@@ -45,7 +45,7 @@ export async function seedMetaSeparators(db: Db, dir: string) {
     entryId: rich.id, field, lang: "en", kind: "primary", engine: "fake", sourceHash: source.sourceHash,
     mentionRevision: source.mentionRevision, text: field === "title"
       ? "A translated metadata example about finding the original version of a long report and following the whole discussion from its first question through the replies at the end"
-      : "A translated passage.",
+      : "A translated passage. ".repeat(147).trim(),
   })));
   await setVote(db, reader, rich.id, true);
   await db.delete(jobs).where(inArray(sql<number>`(${jobs.payload}->>'entryId')::bigint`, [rich.id, plain.id, ...replies]));

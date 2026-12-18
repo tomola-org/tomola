@@ -92,6 +92,7 @@ import { m } from "~/paraglide/messages.js";
 import { SigningFailureResponse } from "~/lib/signing.server";
 import TopicReplyForm from "~/components/topic-reply-form";
 import { ListMeta } from "~/components/list-meta";
+import { MIN_READING_MINUTES } from "~/lib/reading";
 import { LocalTime } from "~/components/local-time";
 import { ActionPanel } from "~/components/ui/action-panel";
 import { AuthorLink } from "~/components/author-link";
@@ -970,9 +971,9 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
                 <ArticleByline handle={topic.authorHandle} name={topic.authorName} latin={topic.authorNameLatin} reader={loaderData.reader}
                   address={topicShareUrl(topic.id, topicShareLanguage(view.lang, enabled), siteOrigin)} details={<>
                     <ArticleVillageLink village={loaderData.village} />
-                    <LocalTime iso={topic.createdAt.toISOString()} style="date" />
+                    <LocalTime iso={topic.createdAt.toISOString()} style="article" />
                     {topic.editedAt && <span data-print-updated="">{m.history_updated()} <LocalTime iso={topic.editedAt.toISOString()} style="date" /></span>}
-                    {info && info.minutes >= 3 && <span data-reading-time="">{m.reading_minutes({ minutes: info.minutes })}</span>}
+                    {info && info.minutes >= MIN_READING_MINUTES && <span data-reading-time="">{m.reading_minutes({ minutes: info.minutes })}</span>}
                     {languageMenu}
                     {topic.own && <>
                       {topic.canEdit && <Link to={`/t/${topic.id}/edit`} className="reading-control link-ui underline">{m.edit()}</Link>}

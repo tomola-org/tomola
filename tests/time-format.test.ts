@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
-import { formatTime } from "~/lib/time-format";
+import { formatTime, type TimeStyle } from "~/lib/time-format";
 
 const now = new Date("2026-10-24T12:00:00Z");
-const at = (iso: string, locale: string, style: "short" | "stamp" | "date" = "short", timeZone = "UTC") => formatTime(iso, { now, timeZone, locale, style });
+const at = (iso: string, locale: string, style: TimeStyle = "short", timeZone = "UTC") => formatTime(iso, { now, timeZone, locale, style });
 
 it("shows only the clock time for today", () => {
   expect(at("2026-10-24T09:30:00Z", "en").text).toBe("9:30 AM");
@@ -36,6 +36,16 @@ it("gives a readable full date for the title, never the machine string", () => {
   const full = at("2026-10-16T11:37:00Z", "en").full;
   expect(full).toContain("October 16, 2026");
   expect(full).not.toContain("T11:37");
+});
+
+it("shows an article's full local date and minute even across a year boundary, naming the UTC fallback", () => {
+  const iso = "2025-12-31T21:05:56Z";
+  const tokyo = at(iso, "ja", "article", "Asia/Tokyo");
+  expect(tokyo.text).toBe("2026年1月1日 6:05");
+  expect(tokyo.full).toMatch(/6:05.*(JST|GMT\+9)/);
+  expect(at(iso, "en", "article", "America/New_York").text).toContain("December 31, 2025");
+  const server = formatTime(iso, { now, timeZone: "UTC", locale: "ja", style: "article", zoneLabel: true });
+  expect(server.text).toMatch(/2025年12月31日 21:05 (UTC|GMT)/);
 });
 
 it("shows calendar dates through the day while retaining the clock in the title", () => {

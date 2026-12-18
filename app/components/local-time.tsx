@@ -4,7 +4,7 @@ import { formatTime, type FormattedTime, type TimeStyle } from "~/lib/time-forma
 import { getLocale } from "~/paraglide/runtime.js";
 
 // Keep SSR and the first browser render identical (UTC, with the zone named when a clock time is shown), then use the viewer's time zone.
-// Use "date" for article headers, "stamp" for replies and revisions, and "short" for lists.
+// Use "article" for article headers, "stamp" for replies and revisions, and "short" for lists.
 export function LocalTime({ iso, className, formatLabel, style = "short" }: { iso: string; className?: string; formatLabel?: (time: string) => string; style?: TimeStyle }) {
   const [local, setLocal] = useState<{ iso: string; shown: FormattedTime } | null>(null);
   useEffect(() => afterInitialActivation(() => {

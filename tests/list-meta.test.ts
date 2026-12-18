@@ -26,7 +26,7 @@ const base: TopicItem = {
   id: 1, lang: "ja", displayLang: "en", authorHandle: "writer", replyCount: 0,
   createdAt: "2026-10-01T12:34:00Z", lastActivityAt: "2026-10-02T12:34:00Z", latestReply: null,
   hidden: false, asksStance: false, insightful: { total: 0, langs: 0 },
-  title: { text: "Title", lang: "en", kind: null, engine: null, fallback: false, stale: false, pending: false, fromBody: false },
+  title: { text: "Title", readingMinutes: 2, lang: "en", kind: null, engine: null, fallback: false, stale: false, pending: false, fromBody: false },
 };
 
 it("shows an uploaded village image inside the village link, alongside its name", async () => {
@@ -53,7 +53,7 @@ for (const rich of [false, true]) for (const badges of [false, true]) {
       ...(rich ? {
         authorName: "Example Writer", replyCount: 2, latestReply: { id: 4, page: 2 }, newReplies: { count: 1, href: "/t/1#c-4" },
         village: { slug: "sample", name: "Sample village" }, insightful: { total: 3, langs: 2 }, nushiCountLabel: "1 AI reply",
-        title: { ...base.title, kind: "primary" as const, engine: "fake", pending: true, unavailable: true },
+        title: { ...base.title, readingMinutes: 3, kind: "primary" as const, engine: "fake", pending: true, unavailable: true },
       } : {}),
     };
     const html = await renderInRouter(() => createElement(TopicList, { topics: [topic], compactMeta: true, langParam: null, empty: "none" }));
@@ -61,7 +61,7 @@ for (const rich of [false, true]) for (const badges of [false, true]) {
     const items = [...row.matchAll(/data-meta-item="([^"]+)"[^>]*>(<span class="sr-only"> <\/span>)?/g)];
     expect(items.map(([, name]) => name)).toEqual([
       ...(badges ? ["question", "hidden"] : []), "author", "date",
-      ...(rich ? ["village", "translation", "pending", "unavailable", "replies", "new-replies", "nushi", "insightful"] : ["language"]),
+      ...(rich ? ["reading-time", "village", "translation", "pending", "unavailable", "replies", "new-replies", "nushi", "insightful"] : ["language"]),
     ]);
     for (const [, name, separator] of items) {
       if (name !== "question" && name !== "hidden") expect(separator).toBeDefined();

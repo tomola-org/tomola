@@ -1,13 +1,19 @@
 import type { EntryDisplay } from "~/lib/entry-display.server";
 import type { ReadingInfo, ReadingVersions } from "~/lib/reading";
 
+// These patterns are also used by the list's PostgreSQL projection.
+export const READING_MATHML = /<span class="katex-mathml">.*?<\/math><\/span>/gs;
+export const READING_BLOCKS = /<\/?(?:p|h[1-6]|li|pre|blockquote|tr|td|th|br|section)(?=[\s>])[^>]*>/g;
+export const READING_TAGS = /<[^>]*>/g;
+export const READING_ENTITY = /&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi;
+
 // Read only our serialized, sanitized body HTML. React escapes the extracted text
 // when it displays the table of contents; it is never inserted as HTML.
 function textOf(html: string): string {
   return html
-    .replace(/<span class="katex-mathml">[\s\S]*?<\/math><\/span>/g, "")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, entity: string) => {
+    .replace(READING_MATHML, "")
+    .replace(READING_TAGS, "")
+    .replace(READING_ENTITY, (_, entity: string) => {
       if (entity[0] === "#") {
         const point = entity[1].toLowerCase() === "x" ? parseInt(entity.slice(2), 16) : parseInt(entity.slice(1), 10);
         return point > 0 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff) ? String.fromCodePoint(point) : "";
@@ -79,13 +85,20 @@ function extractHeadings(html: string): ReadingInfo["headings"] {
   return headings;
 }
 
+export function countsCharacters(lang: string): boolean {
+  return /^(?:ja|zh|ko)(?:-|$)/i.test(lang);
+}
+
+export function minutesForUnits(units: number, lang: string): number {
+  return Math.ceil(units / (countsCharacters(lang) ? 500 : 220));
+}
+
 export function readingInfo(html: string, lang: string): ReadingInfo {
   const headings = extractHeadings(html);
   // Preserve inline word boundaries while separating adjacent blocks.
-  const text = textOf(html.replace(/<\/?(?:p|h[1-6]|li|pre|blockquote|tr|td|th|br|section)\b[^>]*>/g, " ")).trim();
-  const cjk = /^(?:ja|zh|ko)(?:-|$)/i.test(lang);
-  const units = cjk ? Array.from(text.replace(/\s/g, "")).length : (text.match(/\S+/g)?.length ?? 0);
-  return { headings, minutes: Math.ceil(units / (cjk ? 500 : 220)) };
+  const text = textOf(html.replace(READING_BLOCKS, " ")).trim();
+  const units = countsCharacters(lang) ? Array.from(text.replace(/\s/g, "")).length : (text.match(/\S+/g)?.length ?? 0);
+  return { headings, minutes: minutesForUnits(units, lang) };
 }
 
 export function readingVersions(html: string, lang: string, display: EntryDisplay): ReadingVersions {

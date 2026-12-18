@@ -1,7 +1,7 @@
 import { saveEditorDraft } from "./draft-autosave-helper";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
-import { formatTime } from "../app/lib/time-format";
+import { formatTime, type TimeStyle } from "../app/lib/time-format";
 import { useMember, clientHeaders, jaMessages as ja, state, openPostSettings } from "./helpers";
 
 test("390px pages stay within the viewport and timestamps hydrate to Tokyo time", async ({ browser }) => {
@@ -23,7 +23,7 @@ test("390px pages stay within the viewport and timestamps hydrate to Tokyo time"
     }, { message: `${label} horizontal overflow` }).toBeLessThanOrEqual(0);
   };
   // The one rule of app/lib/time-format.ts, applied to the reader's zone (Tokyo) and to the server's fallback (UTC, with the zone named).
-  const localTimestamp = async (time: Locator, style: "short" | "stamp" | "date" = "short") => {
+  const localTimestamp = async (time: Locator, style: TimeStyle = "short") => {
     const iso = await time.getAttribute("datetime");
     expect(iso).toBeTruthy();
     const shown = formatTime(iso!, { now: new Date(), timeZone: "Asia/Tokyo", locale: "ja", style });
@@ -48,14 +48,14 @@ test("390px pages stay within the viewport and timestamps hydrate to Tokyo time"
     const topicPath = new URL(page.url()).pathname;
     const topicId = topicPath.split("/").at(-1);
     await withinViewport("topic and reply composer");
-    const iso = await localTimestamp(page.locator(`#p-${topicId} time[datetime]`).first(), "date");
+    const iso = await localTimestamp(page.locator(`#p-${topicId} time[datetime]`).first(), "article");
 
     const plain = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ja-JP", timezoneId: "Asia/Tokyo", javaScriptEnabled: false, storageState: await context.storageState(), extraHTTPHeaders: clientHeaders("10.18.0.2") });
     try {
       const noJs = await plain.newPage();
       await noJs.goto(`${state().baseURL}${topicPath}`);
       const time = noJs.locator(`#p-${topicId} time[datetime]`).first();
-      await expect(time).toHaveText(formatTime(iso, { now: new Date(), timeZone: "UTC", locale: "ja", style: "date", zoneLabel: true }).text);
+      await expect(time).toHaveText(formatTime(iso, { now: new Date(), timeZone: "UTC", locale: "ja", style: "article", zoneLabel: true }).text);
       await expect(time).toHaveAttribute("datetime", iso);
       await withinViewport("no-JavaScript topic", noJs);
     } finally { await plain.close(); }

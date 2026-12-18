@@ -8,6 +8,7 @@ import { questionTitleView } from "~/lib/stance-ui";
 import { StancePanel } from "~/components/stance-panel";
 import { TranslationLabel } from "~/components/translation-label";
 import { AuthorLink } from "~/components/author-link";
+import { MIN_READING_MINUTES } from "~/lib/reading";
 import { LocalTime } from "~/components/local-time";
 import { afterInitialActivation } from "~/lib/initial-activation";
 import { remarkLine } from "~/lib/remark-line";
@@ -74,6 +75,8 @@ export function TopicList({
             <TopicAuthor handle={t.authorHandle} name={t.authorName} reader={reader} />
             <div className="topic-row-meta-start">
               <TopicMetaItem name="date"><LocalTime iso={order === "activity" ? t.lastActivityAt : t.createdAt} className="topic-date" /></TopicMetaItem>
+              {t.title.readingMinutes != null && t.title.readingMinutes >= MIN_READING_MINUTES &&
+                <TopicMetaItem name="reading-time" className="whitespace-nowrap">{m.reading_minutes({ minutes: t.title.readingMinutes })}</TopicMetaItem>}
               {t.village && <TopicMetaItem name="village"><Link to={`/v/${t.village.slug}`} title={villageNameTitle(t.village) ?? t.village.name} className="link-ui block truncate">{t.village.iconUrl && <VillageIcon src={t.village.iconUrl} className="inline-block size-4 rounded-sm align-top me-1" />}{t.village.name}</Link></TopicMetaItem>}
               <div className="topic-row-status">
                 {showOriginalLanguage && !(compactMeta && t.title.kind) && (!compactMeta || t.lang !== t.displayLang) && <TopicMetaItem name="language">{languageLabel(t.lang, t.langCode)}</TopicMetaItem>}

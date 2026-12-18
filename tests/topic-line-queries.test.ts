@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { expect, it, vi } from "vitest";
 import { entries, translations } from "~/lib/db/schema";
 import { createTopic } from "~/lib/entries.server";
+import { readingInfo } from "~/lib/reading.server";
 import { loadTitleDisplays } from "~/lib/entry-display.server";
 import { addMember, createTestDb } from "./helpers/db";
 
@@ -77,4 +78,36 @@ it("still reads translated body text for a titleless headline in a mixed list", 
   const shown = await loadTitleDisplays(db, topics, { readLangs: ["en"], displayLang: "en" });
   expect(shown.get(topics.find(topic => topic.title === null)!.id)).toMatchObject({ text: "The translated remark.", fromBody: true, pending: false });
   expect(shown.get(topics.find(topic => topic.title !== null)!.id)).toMatchObject({ text: "題", fromBody: false, pending: false });
+});
+
+it("estimates the body that opens, even if the title and body are in different languages", async () => {
+  const db = await createTestDb();
+  await addMember(db, "writer", "writer");
+  const inputs = [];
+  for (const [title, body] of [["First", "文".repeat(998) + " $x^2$"], ["Second", "文".repeat(1000) + " **字**"]]) {
+    const result = await createTopic(db, "writer", { lang: "ja", title, body });
+    if (!result.ok) throw new Error("topic failed");
+    const [source] = await db.select().from(entries).where(eq(entries.id, result.id));
+    inputs.push({ ...source, lang: "ja" as const });
+  }
+  const [first, second] = inputs;
+  const translatedHtml = `<p>${"word ".repeat(660)}</p><p><em>fin</em>al</p>`;
+  await db.insert(translations).values([
+    { entryId: first.id, field: "body", lang: "en", kind: "primary", sourceHash: first.sourceHash, text: "word ".repeat(661), html: translatedHtml },
+    { entryId: first.id, field: "body", lang: "en", kind: "human", sourceHash: "old", flags: ["stale"], text: "Old" },
+    { entryId: second.id, field: "title", lang: "en", kind: "primary", sourceHash: second.sourceHash, text: "Title only" },
+    { entryId: second.id, field: "body", lang: "en", kind: "primary", sourceHash: second.sourceHash, flags: ["untranslated"], text: "Unusable" },
+  ]);
+  const en = await loadTitleDisplays(db, inputs, { readLangs: ["en"], displayLang: "en", readingTime: true });
+  expect(en.get(first.id)?.readingMinutes).toBe(readingInfo(translatedHtml, "en").minutes);
+  expect(en.get(second.id)).toMatchObject({ text: "Title only", readingMinutes: 3 });
+  const ja = await loadTitleDisplays(db, inputs, { readLangs: ["ja"], displayLang: "en", readingTime: true });
+  expect(readingInfo(first.html!, "ja").minutes).toBe(2);
+  expect(ja.get(first.id)?.readingMinutes).toBe(2);
+  expect(ja.get(second.id)?.readingMinutes).toBe(3);
+  await db.update(entries).set({ html: null, body: `[短文](https://example.com/${"x".repeat(1200)})` }).where(eq(entries.id, second.id));
+  const cold = await loadTitleDisplays(db, [second], { readLangs: ["ja"], displayLang: "ja", readingTime: true });
+  expect(cold.get(second.id)?.readingMinutes).toBe(1);
+  expect([...en.values()].some(row => JSON.stringify(row).includes("word word"))).toBe(false);
+  expect((await db.select({ seen: translations.everSeen }).from(translations)).every(row => !row.seen)).toBe(true);
 });

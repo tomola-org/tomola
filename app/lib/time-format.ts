@@ -1,9 +1,10 @@
 // The one rule for showing a time (S6).
 // "short" (lists, notifications, search, settings): today the time, yesterday the word, this year month and day, an earlier year the full date.
 // "stamp" (the line of a post or a reply): month and day with the time; with the year when it is not this year.
-// "date" (article headers): the full calendar date, through the day.
+// "date": the full calendar date, through the day.
+// "article": the full date and local clock time, with the zone in the tooltip and the UTC fallback.
 // The title (shown under the pointer) is the full date and time in the reader's language and time zone, never the raw ISO string.
-export type TimeStyle = "short" | "stamp" | "date";
+export type TimeStyle = "short" | "stamp" | "date" | "article";
 
 export type FormattedTime = { text: string; full: string; showsTime: boolean };
 
@@ -32,6 +33,11 @@ export function formatTime(iso: string, opts: { now: Date; timeZone: string; loc
   const { now, timeZone, locale, style } = opts;
   const date = new Date(iso);
   const fmt = (options: Intl.DateTimeFormatOptions) => formatter(locale, timeZone, options).format(date);
+  if (style === "article") {
+    const fields = { year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" } as const;
+    const full = fmt({ ...fields, timeZoneName: "short" });
+    return { text: opts.zoneLabel ? full : fmt(fields), full, showsTime: true };
+  }
   const sameYear = ymd(date, timeZone).y === ymd(now, timeZone).y;
   const days = calendarDays(date, now, timeZone);
   const time = () => fmt({ hour: "numeric", minute: "2-digit", ...(opts.zoneLabel ? { timeZoneName: "short" } : {}) });

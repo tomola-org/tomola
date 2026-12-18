@@ -1,3 +1,4 @@
+import { loadReadingMinutes } from "./topic-reading-time.server";
 import { prepareEntryFigureDisplay } from "./figure-display.server";
 import { prepareVideoCardDisplay } from "./video-cards.server";
 import { safeErrorText } from "~/lib/error-text.server";
@@ -299,6 +300,8 @@ export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[],
 // otherwise the translation of the title in the display language; if there is none, the original). The pending state reflects the availability of the body translation.
 // A topic without a title (a short remark) gets the same rule applied to its body, and shows the beginning of the body (headlineFromBody; fromBody: true). text is an empty string for a body with no text (an image without alt text, for example).
 export type TitleDisplay = {
+  // Estimate for the body opened from this line, when requested by TopicList.
+  readingMinutes?: number;
   version?: string | null;
   wait?: TranslationWait;
   text: string;
@@ -320,6 +323,7 @@ type PickedLineTranslations = {
   title: LineTranslation | null;
   body: LineTranslation | null;
   hasBody: boolean;
+  bodyId?: number;
 };
 
 // Lists need translated text only for titles and titleless headlines. Read body eligibility separately,
@@ -335,6 +339,7 @@ export async function loadTopicLineTranslations(
   const titled = wanted.filter(e => e.title !== null).map(e => e.id);
   const titleless = wanted.filter(e => e.title === null).map(e => e.id);
   const eligibility = {
+    id: translations.id,
     entryId: translations.entryId,
     kind: translations.kind,
     sourceHash: translations.sourceHash,
@@ -359,10 +364,12 @@ export async function loadTopicLineTranslations(
   for (const entry of wanted) {
     const mine = textRows.filter(r => r.entryId === entry.id);
     const bodies = entry.title === null ? mine : bodyRows.filter(r => r.entryId === entry.id);
+    const body = pickTranslation(bodies, entry.sourceHash, bodies[0]?.currentMentionRevision);
     out.set(entry.id, {
       title: pickTranslation(mine.filter(r => r.field === "title"), entry.sourceHash, mine[0]?.currentMentionRevision),
       body: entry.title === null ? pickTranslation(mine, entry.sourceHash, mine[0]?.currentMentionRevision) : null,
-      hasBody: pickTranslation(bodies, entry.sourceHash, bodies[0]?.currentMentionRevision) !== null,
+      hasBody: body !== null,
+      bodyId: body?.id,
     });
   }
   return out;
@@ -414,19 +421,26 @@ export async function loadTitleDisplays(
   db: Db,
   // body need not be given. When it is not, this function reads the bodies of the topics without a title only, in one query (the bodies of topics with a title are not read).
   topics: ReadonlyArray<Omit<DisplayInput, "kind"> & { title: string | null; body?: string; asksStance?: boolean }>,
-  opts: Pick<DisplayOptions, "readLangs" | "displayLang" | "actionVersions">,
+  opts: Pick<DisplayOptions, "readLangs" | "displayLang" | "actionVersions"> & { readingTime?: boolean },
   // Shared selection preserves saved text; only screen callers opt into typography.
   typeset = false,
 ): Promise<Map<number, TitleDisplay>> {
   const bodies = await loadTitlelessBodies(db, topics);
   const inputs = topics.map((t) => ({ ...t, kind: "topic" as const }));
   const picked = await loadTopicLineTranslations(db, inputs, opts.displayLang);
-  const availability = await loadTranslationAvailability(db, inputs.filter(e => !picked.get(e.id)?.hasBody && wantsTranslation(originalLanguageOf(e), opts.readLangs, opts.displayLang)), [opts.displayLang]);
+  const wants = (entry: Pick<DisplayInput, "lang" | "langCode">) => wantsTranslation(originalLanguageOf(entry), opts.readLangs, opts.displayLang);
+  const [availability, minutes] = await Promise.all([
+    loadTranslationAvailability(db, inputs.filter(e => !picked.get(e.id)?.hasBody && wants(e)), [opts.displayLang]),
+    opts.readingTime ? loadReadingMinutes(db, inputs.map(entry => ({
+      id: entry.id, translationId: wants(entry) ? picked.get(entry.id)?.bodyId : undefined,
+    }))) : undefined,
+  ]);
   const out = new Map<number, TitleDisplay>();
   for (const topic of topics) {
-    const line = (await topicLine({ ...topic, body: bodies.get(topic.id) }, picked.get(topic.id), wantsTranslation(originalLanguageOf(topic), opts.readLangs, opts.displayLang), opts.displayLang, typeset));
+    const line = (await topicLine({ ...topic, body: bodies.get(topic.id) }, picked.get(topic.id), wants(topic), opts.displayLang, typeset));
     const wait = translationWaitForAvailability(NORMAL_WAIT, availability.get(availabilityKey(topic.id, opts.displayLang)));
     out.set(topic.id, {
+      ...(minutes?.has(topic.id) ? { readingMinutes: minutes.get(topic.id) } : {}),
       ...(wait.kind === "stopped" ? { wait } : {}),
       text: line.text,
       lang: line.lang,

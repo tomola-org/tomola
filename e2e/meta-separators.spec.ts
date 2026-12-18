@@ -93,6 +93,9 @@ test("list metadata separates optional items and stays readable when it wraps", 
     for (const width of [1366, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await expectWordBoundaries(row);
+      const duration = row.locator('[data-meta-item="reading-time"]');
+      if (name === "rich") await expect(duration).toHaveText(formatMessage(enMessages.reading_minutes, { minutes: "3" }));
+      else await expect(duration).toHaveCount(0);
       const village = row.locator('a[href="/v/meta-separators"]');
       await expect(village).toHaveCount(name === "rich" ? 1 : 0);
       await expect(row.locator(".sr-only").filter({ hasText: /\S/ })).toHaveCount(name === "rich" ? 1 : 0);
