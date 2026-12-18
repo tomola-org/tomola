@@ -310,11 +310,12 @@ export default function Mod({ loaderData, actionData }: Route.ComponentProps) {
               </FieldLabel></Field>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              {c.hidden ? (
+              {c.canUnhide && (
                 <Button type="submit" name="intent" value="unhide" variant="outline">
                   {m.mod_unhide()}
                 </Button>
-              ) : (
+              )}
+              {!c.hidden && (
                 <Button type="submit" name="intent" value="hide">
                   {m.mod_hide()}
                 </Button>
@@ -339,9 +340,9 @@ export default function Mod({ loaderData, actionData }: Route.ComponentProps) {
               {c.authorSuspendedUntil ? (
                 <>
                   <span className="ui-meta">{m.mod_author_suspended({ until: c.authorSuspendedUntil })}</span>
-                  <Button type="submit" name="intent" value="unsuspend" variant="outline">
+                  {c.canUnsuspend && <Button type="submit" name="intent" value="unsuspend" variant="outline">
                     {m.mod_unsuspend()}
-                  </Button>
+                  </Button>}
                 </>
               ) : (
                 <>

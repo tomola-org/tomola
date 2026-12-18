@@ -7,7 +7,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, sql } from "dri
 import { automaticallyResolvedReport } from "./report-resolution.server";
 import type { Db, Tx } from "./db/client.server";
 import { appeals, chatAccessLog, chatConsents, chatMessages, chatReportSnapshots, moderationActions, notifications, profiles, reports, villageMembers, villages } from "./db/schema";
-import { checkInput, madeByOperator, MAX_REPORT_NOTE, type Actor, type ReportSummary } from "./moderation.server";
+import { checkInput, moderatorMayReverse, MAX_REPORT_NOTE, type Actor, type ReportSummary } from "./moderation.server";
 import { isReason, type ReportReason } from "./moderation";
 import { inLanguageScope } from "./roles.server";
 import { isLang, type Lang } from "./languages";
@@ -78,9 +78,14 @@ export async function createChatReport(db: Db, reporterId: string, input: { slug
   }
 }
 
-export async function chatHideMadeByOperator(db: Db, messageId: string): Promise<boolean> {
-  const [latest] = await db.select({ id: moderationActions.id }).from(moderationActions).where(and(eq(moderationActions.targetChatMessageId, messageId), inArray(moderationActions.action, ["hide_chat", "unhide_chat"]))).orderBy(desc(moderationActions.id)).limit(1);
-  return madeByOperator(db, latest?.id);
+async function reversibleChatHides(db: Db, ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const id = moderationActions.targetChatMessageId;
+  const rows = await db.selectDistinctOn([id], { id, allowed: moderatorMayReverse("hide_chat") })
+    .from(moderationActions)
+    .where(and(inArray(id, ids), inArray(moderationActions.action, ["hide_chat", "unhide_chat"])))
+    .orderBy(id, desc(moderationActions.id));
+  return new Set(rows.flatMap(row => row.id && row.allowed ? [row.id] : []));
 }
 
 export async function loadChatReportCards(db: Db, ids: string[], handled: boolean, operator = false): Promise<Map<string, ChatReportCard>> {
@@ -88,11 +93,12 @@ export async function loadChatReportCards(db: Db, ids: string[], handled: boolea
   const rows = await db.select({ id: reports.id, messageId: reports.chatMessageId, lang: reports.chatLang, reason: reports.reason, note: reports.note, createdAt: reports.createdAt, aiPriority: reports.aiPriority, automaticallyResolved: automaticallyResolvedReport(), status: reports.status, handledAt: reports.handledAt, hiddenAt: chatMessages.hiddenAt, villageName: villages.name, villageLanguage: villages.language, villageKind: villages.kind })
     .from(reports).innerJoin(chatMessages, eq(chatMessages.id, reports.chatMessageId)).innerJoin(villages, eq(villages.id, chatMessages.villageId))
     .where(and(inArray(reports.chatMessageId, ids), handled ? ne(reports.status, "open") : eq(reports.status, "open"))).orderBy(asc(reports.createdAt), asc(reports.id));
+  const reversible = await reversibleChatHides(db, operator ? [] : ids);
   const out = new Map<string, ChatReportCard>();
   const latestResolved = new Map<string, { id: number; time: number }>();
   for (const row of rows) {
     if (!row.messageId || !isLang(row.lang)) continue;
-    const card = out.get(row.messageId) ?? { kind: "chat", reportId: row.id, lang: row.lang, village: isSharedVillageKind(row.villageKind) ? { name: row.villageName, language: row.villageLanguage } : null, canUnhide: row.hiddenAt !== null && (operator || !await chatHideMadeByOperator(db, row.messageId)), reports: [] };
+    const card = out.get(row.messageId) ?? { kind: "chat", reportId: row.id, lang: row.lang, village: isSharedVillageKind(row.villageKind) ? { name: row.villageName, language: row.villageLanguage } : null, canUnhide: row.hiddenAt !== null && (operator || reversible.has(row.messageId)), reports: [] };
     if (handled && row.status === "resolved") {
       const time = (row.handledAt ?? row.createdAt).getTime(), previous = latestResolved.get(row.messageId);
       if (!previous || time > previous.time || time === previous.time && row.id > previous.id) {
@@ -128,7 +134,7 @@ export async function chatCaseMetadata(db: Db, actor: Actor, target: ChatCase) {
     if (mine) throw new ChatReportError("forbidden");
   }
   const openReports = target.kind === "report" ? await db.select({ id: reports.id }).from(reports).where(and(eq(reports.chatMessageId, messageId), eq(reports.status, "open"))).limit(1) : [];
-  return { ...target, messageId, reportId, status, hidden: row.hiddenAt !== null, canUnhide: row.hiddenAt !== null && (actor.scope.operator || !await chatHideMadeByOperator(db, messageId)), hasOpenReports: openReports.length > 0, lang: row.lang, authorId: row.authorId, anchor: row.createdSeq, villageId: row.villageId, village: isSharedVillageKind(row.villageKind) ? { name: row.villageName, language: row.villageLanguage } : null, pruned: row.prunedAt !== null };
+  return { ...target, messageId, reportId, status, hidden: row.hiddenAt !== null, canUnhide: row.hiddenAt !== null && (actor.scope.operator || (await reversibleChatHides(db, [messageId])).has(messageId)), hasOpenReports: openReports.length > 0, lang: row.lang, authorId: row.authorId, anchor: row.createdSeq, villageId: row.villageId, village: isSharedVillageKind(row.villageKind) ? { name: row.villageName, language: row.villageLanguage } : null, pruned: row.prunedAt !== null };
 }
 
 export async function readChatEvidence(db: Db, actor: Actor, target: ChatCase, input: { intent: "open" | "context" | "expand"; previous?: number; reason?: unknown }, opts: { now?: Date } = {}) {
@@ -238,10 +244,10 @@ export async function moderateChatReport(db: Db, actor: Actor, input: { reportId
       const message = await lockChatReportTarget(tx, target.messageId);
       const [open] = await tx.select({ id: reports.id }).from(reports).where(and(eq(reports.chatMessageId, message.id), eq(reports.status, "open"))).limit(1);
       if (input.intent === "unhide") {
-        const [latest] = await tx.select({ id: moderationActions.id }).from(moderationActions).where(and(eq(moderationActions.targetChatMessageId, message.id), inArray(moderationActions.action, ["hide_chat", "unhide_chat"]))).orderBy(desc(moderationActions.id)).limit(1);
-        if (!message.hiddenAt || !actor.scope.operator && await madeByOperator(tx, latest?.id)) throw new ChatReportError("forbidden");
+        // Check the current action again after locking the message.
+        if (!message.hiddenAt || !actor.scope.operator && !(await reversibleChatHides(tx, [message.id])).has(message.id)) throw new ChatReportError("forbidden");
       } else if (!open || input.intent === "hide" && message.hiddenAt) throw new ChatReportError("invalid_state");
-      const [action] = await tx.insert(moderationActions).values({ action: input.intent === "hide" ? "hide_chat" : input.intent === "unhide" ? "unhide_chat" : "dismiss_chat_report", targetChatMessageId: message.id, actorId: actor.id, reportId: input.reportId, ...checked, createdAt: now }).returning({ id: moderationActions.id });
+      const [action] = await tx.insert(moderationActions).values({ action: input.intent === "hide" ? "hide_chat" : input.intent === "unhide" ? "unhide_chat" : "dismiss_chat_report", targetChatMessageId: message.id, actorId: actor.id, actedAsOperator: actor.scope.operator, reportId: input.reportId, ...checked, createdAt: now }).returning({ id: moderationActions.id });
       if (input.intent !== "unhide") await tx.update(reports).set({ status: input.intent === "dismiss" ? "dismissed" : "resolved", handledBy: actor.id, handledAt: now }).where(and(eq(reports.chatMessageId, message.id), eq(reports.status, "open")));
       if (input.intent === "hide") await tx.delete(notifications).where(and(inArray(notifications.kind, ["chat_mention", "chat_reply"]), eq(notifications.chatMessageId, message.id)));
       if (input.intent !== "dismiss" && target.authorId) await createModerationNotification(tx, { userId: target.authorId, entryId: null, villageId: message.villageId, actionId: action.id, now });

@@ -647,6 +647,15 @@ Run `node scripts/check-migration-compat.mjs` from the repository root. The lint
 also runs in `pnpm test:fast`, `pnpm check:focused`, `pnpm check:integration` and
 `pnpm check:release`.
 
+### Moderation authority during upgrades
+
+Migration `0137` adds the nullable column `moderation_actions.acted_as_operator`.
+The previous version can continue reading and writing. Existing rows and old
+writers leave the role unknown. Only current operators can directly reverse
+manual hides and suspensions with an unknown role. Automatic spam hides
+remain reversible by moderators in scope. Rolling the application back restores
+the previous behavior of consulting the actor's current role.
+
 ### Retiring per-post signing
 
 Migration `0131` sets `profiles.sign_posts` to false and keeps the column,

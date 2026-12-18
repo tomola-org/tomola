@@ -5,7 +5,7 @@ import { authenticateRead } from "~/lib/api/read-auth.server";
 import { moderationActions, profiles, reports } from "~/lib/db/schema";
 import { createReply, createTopic } from "~/lib/entries.server";
 import { getWriter } from "~/lib/members.server";
-import { createReport, dismissReports, hideEntry, suspendMember, unsuspendMember, type Actor } from "~/lib/moderation.server";
+import { createReport, dismissReports, hideEntry, listReportCards, suspendMember, unsuspendMember, type Actor } from "~/lib/moderation.server";
 import { signOpenInAiToken } from "~/lib/open-in-ai.server";
 import { grantModerator, type ModScope } from "~/lib/roles.server";
 import { createApiToken } from "~/lib/tokens.server";
@@ -105,6 +105,32 @@ describe("suspending a member", () => {
     }
   });
 
+  it("offers a moderator a lift only with another reporter on the post, including across tabs", async () => {
+    const { db, report, ja } = await setup();
+    const reason = "harassment";
+    expect((await suspendMember(db, actor("jamod", JA_MOD), { userId: "author", reportId: report, reason, note: "review", days: 2 })).ok).toBe(true);
+    const queue = () => listReportCards(db, JA_MOD, { handled: true, viewerId: "reporter" });
+    expect((await queue()).cards).toMatchObject([{ canUnsuspend: false }]);
+    const undo = { userId: "author", entryId: ja, reason };
+    const reviewer = actor("reporter", JA_MOD);
+    expect(await unsuspendMember(db, reviewer, undo)).toEqual({ ok: false, error: "forbidden" });
+    expect((await createReport(db, "enmod", { entryId: ja, reason })).ok).toBe(true);
+    expect((await queue()).cards).toMatchObject([{ canUnsuspend: true }]);
+    expect((await unsuspendMember(db, reviewer, undo)).ok).toBe(true);
+  });
+
+  it("reserves a suspension with unknown authority for operators in both the queue and the action", async () => {
+    const { db, report } = await setup();
+    const m = actor("jamod", JA_MOD);
+    const undo = { userId: "author", reportId: report, reason: "other" };
+    expect((await suspendMember(db, m, { ...undo, reason: "harassment", note: "legacy", days: 2 })).ok).toBe(true);
+    expect((await listReportCards(db, JA_MOD, { handled: true })).cards).toMatchObject([{ canUnsuspend: true }]);
+    await db.update(moderationActions).set({ actedAsOperator: null }).where(eq(moderationActions.action, "suspend"));
+    expect((await listReportCards(db, JA_MOD, { handled: true })).cards).toMatchObject([{ canUnsuspend: false }]);
+    expect(await unsuspendMember(db, m, undo)).toEqual({ ok: false, error: "forbidden" });
+    expect((await unsuspendMember(db, actor("op", OPERATOR), undo)).ok).toBe(true);
+  });
+
   it("lifts a suspension: a moderator from a report in scope but never one an operator made; an operator any; only a suspension that is running", async () => {
     const saved = process.env.OPERATOR_EMAILS;
     process.env.OPERATOR_EMAILS = "opal@example.com";
@@ -116,15 +142,17 @@ describe("suspending a member", () => {
       await suspendMember(db, o, { userId: "author", reason: "harassment", note: "n", days: 10 }, { now });
       expect(await unsuspendMember(db, m, { userId: "author", reason: "other" }, { now })).toEqual({ ok: false, error: "forbidden" });
       expect(await unsuspendMember(db, m, { userId: "author", reportId: enReport, reason: "other" }, { now })).toEqual({ ok: false, error: "forbidden" });
-      // A moderator cannot lift an operator-imposed suspension even when the report is in scope.
+      // A subsequent change in operators cannot lower the required authority.
+      process.env.OPERATOR_EMAILS = "enmod@example.com";
       expect(await unsuspendMember(db, m, { userId: "author", reportId: report, reason: "other", note: "reviewed" }, { now })).toEqual({ ok: false, error: "forbidden" });
       expect((await profileOf(db, "author")).suspendedUntil).not.toBeNull();
-      expect(await unsuspendMember(db, o, { userId: "author", reason: "other", note: "reviewed" }, { now })).toMatchObject({ ok: true });
+      expect(await unsuspendMember(db, actor("enmod", OPERATOR), { userId: "author", reason: "other", note: "reviewed" }, { now })).toMatchObject({ ok: true });
       expect(await profileOf(db, "author")).toMatchObject({ suspendedUntil: null, suspendedReason: null, suspendedActionId: null });
       // A moderator can lift a moderator-imposed suspension through an in-scope report.
       expect(await suspendMember(db, m, { userId: "author", reportId: report, reason: "harassment", note: "n", days: 10 }, { now })).toMatchObject({ ok: true });
       expect(await unsuspendMember(db, m, { userId: "author", reportId: report, reason: "other" }, { now })).toMatchObject({ ok: true });
       expect((await db.select().from(moderationActions).orderBy(moderationActions.id)).map((r) => r.action)).toEqual(["suspend", "unsuspend", "suspend", "unsuspend"]);
+      process.env.OPERATOR_EMAILS = "opal@example.com";
       // An expired suspension cannot be lifted.
       await suspendMember(db, o, { userId: "author", reason: "harassment", note: "n", days: 1 }, { now });
       expect(await unsuspendMember(db, o, { userId: "author", reason: "other" }, { now: new Date(now.getTime() + 2 * DAY) })).toEqual({ ok: false, error: "invalid_state" });

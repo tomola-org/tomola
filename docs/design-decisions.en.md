@@ -102,6 +102,8 @@ Design principles, current designs, site operating policies, and future directio
 
 **Design and operating policy.** Framing-objection replies and alternative questions have a permanent panel. Moderation appeals go to a reviewer not involved in the action. Principles explain ordering and allocation rules with their reasons.
 
+**Current implementation.** For post and chat hides and member suspensions, the system records the role held at the time of the action. Only current operators can directly reverse operator actions and manual actions with an unknown role. Within their scope, moderators can reverse moderator actions and automatic spam hides. Appeal review follows a separate process.
+
 **Rationale and limits.** Minority objections should not disappear under reaction counts, and decision-makers should not be the sole appeal authority. Objections to rules, principles and glossary choices are separate from implemented moderation appeals. Dedicated routes, actual contacts, staffing and review schedules are determined by each site.
 
 ## 17 Use reactions to indicate gaining a new perspective

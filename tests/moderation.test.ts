@@ -183,12 +183,15 @@ describe("who may show a hidden post again", () => {
       const op = actor("op", OPERATOR);
       // A moderator cannot unhide a post hidden by an operator.
       expect((await hideEntry(db, op, { entryId: ja, reason: "infohazard", note: "operator's hide" })).ok).toBe(true);
+      process.env.OPERATOR_EMAILS = "enmod@example.com";
       expect(await unhideEntry(db, jaMod, { entryId: ja, reason: "other" })).toEqual({ ok: false, error: "forbidden" });
       expect((await db.select().from(entries).where(eq(entries.id, ja)))[0].hiddenAt).not.toBeNull();
-      expect((await unhideEntry(db, op, { entryId: ja, reason: "other" })).ok).toBe(true);
+      expect((await unhideEntry(db, actor("enmod", OPERATOR), { entryId: ja, reason: "other" })).ok).toBe(true);
       // Another moderator may unhide a post hidden by a moderator.
       expect((await hideEntry(db, jaMod, { entryId: ja, reason: "spam", note: "moderator's hide" })).ok).toBe(true);
+      process.env.OPERATOR_EMAILS = "jamod@example.com";
       expect((await unhideEntry(db, jaMod2, { entryId: ja, reason: "other" })).ok).toBe(true);
+      process.env.OPERATOR_EMAILS = "op@example.com";
       // An operator hides it again afterward; the latest hide action belongs to the operator.
       expect((await hideEntry(db, op, { entryId: ja, reason: "infohazard", note: "again" })).ok).toBe(true);
       expect(await unhideEntry(db, jaMod, { entryId: ja, reason: "other" })).toEqual({ ok: false, error: "forbidden" });
@@ -197,6 +200,23 @@ describe("who may show a hidden post again", () => {
       if (saved === undefined) delete process.env.OPERATOR_EMAILS;
       else process.env.OPERATOR_EMAILS = saved;
     }
+  });
+
+  it("requires an operator for unrecorded or legacy manual hides, but allows moderators to reverse automatic hides", async () => {
+    const { db, ja, reply } = await setup();
+    const mod = actor("jamod", JA_MOD);
+    const undo = { entryId: ja, reason: "other" };
+    await createReport(db, "other", { entryId: ja, reason: "spam" });
+    await hideEntry(db, mod, { entryId: ja, reason: "spam", note: "legacy" });
+    await db.update(moderationActions).set({ actedAsOperator: null }).where(eq(moderationActions.targetEntryId, ja));
+    expect((await listReportCards(db, JA_MOD, { handled: true })).cards).toMatchObject([{ hidden: true, canUnhide: false }]);
+    expect(await unhideEntry(db, mod, undo)).toEqual({ ok: false, error: "forbidden" });
+    expect((await unhideEntry(db, actor("op", OPERATOR), undo)).ok).toBe(true);
+
+    await db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, reply));
+    expect(await unhideEntry(db, mod, { ...undo, entryId: reply })).toEqual({ ok: false, error: "forbidden" });
+    await db.insert(moderationActions).values({ action: "hide", targetEntryId: reply, automatic: true, reason: "spam" });
+    expect((await unhideEntry(db, mod, { ...undo, entryId: reply })).ok).toBe(true);
   });
 });
 

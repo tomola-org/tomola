@@ -1,0 +1,1 @@
+ALTER TABLE "moderation_actions" ADD COLUMN "acted_as_operator" boolean;
