@@ -234,6 +234,14 @@ test("math and frontmatter stay in Markdown; native validation and a literal fro
     await expect(page.getByRole("alert").filter({ hasText: en.error_body })).toBeVisible();
     await expect(rich(page)).toBeFocused(); await expect(body(page)).toBeHidden();
     expect(await body(page).evaluate(element => (element as HTMLTextAreaElement).validity.valueMissing)).toBe(true);
+    const atLimit = "文".repeat(BODY_MAX_LENGTH / 2);
+    await paste(page, "", atLimit);
+    expect(await body(page).evaluate((element, expected) => {
+      const textarea = element as HTMLTextAreaElement;
+      return textarea.value === expected && textarea.validity.valid;
+    }, atLimit)).toBe(true);
+    await mode(page, false); await expect(body(page)).toHaveValue(atLimit);
+    await body(page).fill(""); await mode(page, true);
     await paste(page, "", "x".repeat(BODY_MAX_LENGTH + 1));
     await page.getByRole("button", { name: en.submit_post, exact: true }).click();
     await expect(page.getByRole("alert").filter({ hasText: en.error_topic_body_too_long })).toBeVisible();

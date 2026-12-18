@@ -1,4 +1,5 @@
 import { validateEditorBody } from "~/lib/editor-body";
+import { bodyWithinLimits } from "~/lib/body-length";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Editor, commandsCtx, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx, parserCtx } from "@milkdown/kit/core";
@@ -259,15 +260,24 @@ export function RichTextEditor({ invalid, describedBy, placeholder, tall = false
     let unregisterMedia: (() => void) | undefined;
     let activationFrame = 0;
     const editor = Editor.make();
-    const write = (value: string) => {
+    const write = (value: string, serialized = false) => {
+      const before = body.value;
       body.value = value;
-      validateEditorBody(body);
-      body.dispatchEvent(new Event("input", { bubbles: true }));
+      const result = validateEditorBody(body);
+      // Markdown serialization appends a final LF even to a single paragraph.
+      // If only that terminator exceeds the limit, keep the full paragraph.
+      // Leave literal pastes, restored source and paragraph breaks intact.
+      if (serialized && !result.valid && value !== source && value.endsWith("\n") && !value.endsWith("\n\n")
+        && bodyWithinLimits(value.slice(0, -1), result.kind)) {
+        body.value = value.slice(0, -1);
+        validateEditorBody(body);
+      }
+      if (!serialized || before !== body.value) body.dispatchEvent(new Event("input", { bubbles: true }));
     };
     const synchronize = () => {
       if (initial === undefined || cancelled) return;
       const value = preserveEditorSource(source, initial, editor.action(getMarkdown()));
-      if (body.value !== value) write(value);
+      if (body.value !== value) write(value, true);
     };
     const replaceBody = () => {
       if (initial === undefined || cancelled) return;
@@ -404,7 +414,7 @@ export function RichTextEditor({ invalid, describedBy, placeholder, tall = false
         if (initial === undefined || cancelled) return;
         if (!view.state.doc.eq(previous.doc)) {
           const value = preserveEditorSource(source, initial, ctx.get(serializerCtx)(view.state.doc));
-          write(value);
+          write(value, true);
           if (requiresMarkdownEditor(value)) {
             initial = undefined;
             sync.current = null;

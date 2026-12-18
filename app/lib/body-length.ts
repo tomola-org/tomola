@@ -9,7 +9,16 @@ export const MAX_BODY_BYTES = 256 * 1024;
 // encoding) leaves 128 KiB for other fields under the 2 MiB request limit.
 export const MAX_TRANSLATION_BODY_BYTES = 320 * 1024;
 
+// Most text is in the Basic Multilingual Plane. Index those widths once
+// so a live counter does not search the range table per character per edit.
+const wideBmp = new Uint8Array(0x10000);
+for (const [start, end] of WIDE_RANGES) {
+  if (start >= wideBmp.length) break;
+  wideBmp.fill(1, start, end + 1);
+}
+
 function wide(point: number): boolean {
+  if (point < wideBmp.length) return wideBmp[point] === 1;
   let low = 0, high = WIDE_RANGES.length - 1;
   while (low <= high) {
     const mid = (low + high) >>> 1;
@@ -30,5 +39,8 @@ export function topicBodyLength(body: string): number {
 
 export const bodyLength = (body: string, kind: BodyKind): number => kind === "topic" ? topicBodyLength(body) : body.length;
 export const bodyLimit = (kind: BodyKind): number => kind === "topic" ? MAX_TOPIC_BODY_LENGTH : MAX_REPLY_BODY_LENGTH;
+// One UTF-16 code unit takes at most three bytes in UTF-8.
+export const withinBodyBytes = (body: string): boolean =>
+  body.length * 3 <= MAX_BODY_BYTES || new TextEncoder().encode(body).byteLength <= MAX_BODY_BYTES;
 export const bodyWithinLimits = (body: string, kind: BodyKind): boolean =>
-  new TextEncoder().encode(body).byteLength <= MAX_BODY_BYTES && bodyLength(body, kind) <= bodyLimit(kind);
+  withinBodyBytes(body) && bodyLength(body, kind) <= bodyLimit(kind);

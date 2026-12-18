@@ -47,9 +47,18 @@ export function readLocalDraft(key: string, storage?: Storage): LocalDraft | nul
   } catch { return null; }
 }
 
+// A device copy and a tab copy can share one encoding of the same draft.
+// Keep their failure paths independent when either store is unavailable.
+export function draftWriter(value: LocalDraft) {
+  let encoded: string | undefined;
+  return (key: string, storage?: Storage): boolean => {
+    try { (storage ?? localStorage).setItem(key, encoded ??= JSON.stringify(value)); return true; }
+    catch { return false; }
+  };
+}
+
 export function writeLocalDraft(key: string, value: LocalDraft, storage?: Storage): boolean {
-  try { (storage ?? localStorage).setItem(key, JSON.stringify(value)); return true; }
-  catch { return false; }
+  return draftWriter(value)(key, storage);
 }
 
 export function removeLocalDraft(key: string, storage?: Storage) {

@@ -71,6 +71,20 @@ for (const order of [[1, 2], [2, 1]]) {
   });
 }
 
+it("keeps a long edit in the tab if the device is full, then retries the device copy", () => {
+  const store = fresh();
+  const writing = record("字".repeat(50_000), true);
+  const full = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("Full"); });
+  expect(store.write(key, writing)).toBe(false);
+  full.mockRestore();
+  const reloaded = newPostDraftStore("writer", "topic-new:::");
+  expect(reloaded.read(key)).toMatchObject(writing);
+  const next = { ...writing, body: writing.body.slice(1) + "文", savedAt: 2 };
+  expect(reloaded.write(key, next)).toBe(true);
+  sessionStorage.clear();
+  expect(fresh().read(key)).toMatchObject(next);
+});
+
 it("reloads the latest device writing when the tab runs out of space", () => {
   const store = fresh();
   store.write(key, record("Earlier copy", true));
