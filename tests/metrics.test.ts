@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { entries, profiles, translationReports, user, villages } from "~/lib/db/schema";
-import { createReply, createTopic } from "~/lib/entries.server";
+import { createReply, createTopic, editEntry } from "~/lib/entries.server";
 import { AREAS, type Lang } from "~/lib/languages";
 import {
   aiAssistanceByArea,
@@ -17,6 +17,7 @@ import {
   observationWeeks,
   postsByVia,
   questionLangComposition,
+  recentPublications,
   reportStats,
   stanceDistanceByAreaPair,
   sustainedWritersByArea,
@@ -132,6 +133,51 @@ describe("crossAreaReplyRate", () => {
     const weeks = await crossAreaReplyRate(db, now);
     expect(weeks).toHaveLength(8);
     expect(weeks.every((w) => w.topics === 0 && w.crossArea === 0 && w.rate === null)).toBe(true);
+  });
+});
+
+describe("recentPublications", () => {
+  it("timestamps an imported topic on insertion and preserves its original date and publication time through edits", async () => {
+    const { db, topic } = await world();
+    const original = new Date("2001-02-03T00:00:00Z");
+    const id = await topic("ja1", original);
+    const dates = async () => (await db.select({ original: entries.createdAt, published: entries.publishedAt }).from(entries).where(eq(entries.id, id)))[0];
+    const before = await dates();
+    expect(before).toEqual({ original, published: expect.any(Date) });
+    expect(await editEntry(db, "ja1", id, { title: "Revised", body: "Corrected text" })).toMatchObject({ ok: true, changed: true });
+    expect(await dates()).toEqual(before);
+    const at = new Date(before.published!.getTime() + HOUR);
+    expect(await recentPublications(db, at)).toMatchObject({ topics: 1, firstAuthors: 1, secondAuthors: 0 });
+    expect((await sustainedWritersByArea(db, at, { minPosts: 1 })).every(row => row.count === 0)).toBe(true);
+  });
+
+  it("keeps replies separate, counts undated topics only towards order, and respects visibility, membership and time boundaries", async () => {
+    const { db, topic, reply } = await world();
+    await db.update(profiles).set({ createdAt: ago(40 * DAY) });
+    const publish = async (id: number, publishedAt: Date | null) => {
+      await db.update(entries).set({ publishedAt }).where(eq(entries.id, id));
+      return id;
+    };
+    const old = await publish(await topic("ja1", ago(4 * DAY)), null);
+    await publish(await reply("ja2", old, ago(4 * DAY)), null);
+    await publish(await reply("ja2", old, ago(3 * DAY)), ago(3 * DAY));
+    await publish(await topic("ja1", ago(2 * DAY)), ago(2 * DAY));
+    await publish(await topic("en1", ago(31 * DAY)), ago(31 * DAY));
+    await publish(await topic("en1", ago(DAY)), ago(DAY));
+    await publish(await topic("th1", ago(41 * DAY)), ago(41 * DAY));
+    await publish(await topic("th1", ago(30 * DAY)), ago(30 * DAY));
+    await publish(await topic("th1", now), now);
+    await publish(await topic("ja2", ago(HOUR)), ago(-HOUR));
+    await publish(await topic("ot1", ago(HOUR)), ago(HOUR));
+    await db.update(profiles).set({ reactionsExcludedAt: now }).where(eq(profiles.userId, "ot1"));
+    expect(await recentPublications(db, now)).toEqual({
+      topics: 4, replies: 1, firstAuthors: 1, secondAuthors: 3, undatedTopics: 1, undatedReplies: 1,
+    });
+    await db.update(entries).set({ hiddenAt: now }).where(eq(entries.id, old));
+    await db.update(entries).set({ deletedAt: now }).where(eq(entries.authorId, "en1"));
+    expect(await recentPublications(db, now)).toEqual({
+      topics: 3, replies: 0, firstAuthors: 2, secondAuthors: 1, undatedTopics: 0, undatedReplies: 0,
+    });
   });
 });
 
@@ -1031,6 +1077,7 @@ describe("getMetrics and /admin/metrics", () => {
       "firstStances",
       "now",
       "postsByVia",
+      "publications",
       "questionLangs",
       "reports",
       "retention",

@@ -190,6 +190,10 @@ Web-side model calls include search-query embeddings. Sign-in email is sent by w
 | Saved topics | Private topic IDs and save times, never a public reaction or recommendation signal |
 | Listing aggregates | Topic activity and counted Insightful reactions; derived data rebuildable from topics and votes |
 
+An imported post may carry its original publication date in `entries.created_at`. This date continues to govern display, ordering and the existing participation and repeat-writer metrics. The database records the time of insertion here in `entries.published_at`, which stays fixed across edits. Earlier rows retain an unknown publication time.
+
+On `/admin/metrics`, operators can see separate totals for visible topics and replies published here after registration in the last 30 days. The page also counts members who published their first or second visible topic in that window. A member can count in both groups. The counts omit members whose reactions are excluded. Earlier undated topics count toward an author's sequence, and the page reports undated topics and replies separately from the window totals. The topic counts cover posts of any length.
+
 A fingerprint identifies the original revision and binds translations, embeddings, and confirmations to it. A job for an older original must not overwrite the current translation after an edit. Replies under a hidden or deleted topic are also withheld from read results.
 
 Unnamed position choices and attributed reason replies are separate records. Member views, Markdown, API, and MCP do not disclose who selected an unnamed position. The database nevertheless links positions to members. This is not cryptographic anonymity. Timing and distribution changes can still permit inference in small groups.

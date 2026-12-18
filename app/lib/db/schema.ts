@@ -591,6 +591,9 @@ export const entries = pgTable(
     villageId: text("village_id").references(() => villages.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    // The database records local publication independently of the original date supplied on import.
+    // Older entries have no known publication time. Edits leave this unchanged.
+    publishedAt: timestamp("published_at", { withTimezone: true }).default(sql`statement_timestamp()`),
     // Time of the last versioned body or title edit. Initial grace-window corrections leave this null.
     editedAt: timestamp("edited_at", { withTimezone: true }),
     // First reply or Insightful mark. Never cleared when the reaction is removed.

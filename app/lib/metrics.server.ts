@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { AI_ASSISTANCE, type AiAssistance } from "~/lib/ai-assistance";
 import type { Db } from "~/lib/db/client.server";
@@ -195,6 +195,42 @@ export async function postsByVia(db: Db): Promise<ViaRow[]> {
 // The start of a member's time with the forum (the cohort week and the 14 days of "first participation" count from it).
 // Use profiles.created_at; keep the membership-start definition in this one place.
 export const memberStartAt: SQL = sql`${profiles.createdAt}`;
+
+// Track publication on this site, independent of the original dates used by the participation and writer metrics.
+// Undated entries predate local timestamp recording. They count towards an author's topic sequence, never a time window.
+export async function recentPublications(db: Db, now: Date) {
+  const since = new Date(now.getTime() - 30 * DAY_MS);
+  const recent = gte(entries.publishedAt, since);
+  const rows = await db
+    .select({
+      topics: sql<number>`count(*) filter (where ${entries.kind} = 'topic' and ${recent})::int`,
+      replies: sql<number>`count(*) filter (where ${entries.kind} = 'reply' and ${recent})::int`,
+      allTopics: sql<number>`count(*) filter (where ${entries.kind} = 'topic')::int`,
+      undatedTopics: sql<number>`count(*) filter (where ${entries.kind} = 'topic' and ${entries.publishedAt} is null)::int`,
+      undatedReplies: sql<number>`count(*) filter (where ${entries.kind} = 'reply' and ${entries.publishedAt} is null)::int`,
+    })
+    .from(entries)
+    .innerJoin(rootTopic, rootTopicOn())
+    .innerJoin(profiles, eq(profiles.userId, entries.authorId))
+    .where(and(
+      visibleWithTopic(),
+      isNull(profiles.reactionsExcludedAt),
+      or(isNull(entries.publishedAt), and(gte(entries.publishedAt, memberStartAt), lte(entries.publishedAt, now))),
+    ))
+    .groupBy(entries.authorId);
+
+  const counts = { topics: 0, replies: 0, firstAuthors: 0, secondAuthors: 0, undatedTopics: 0, undatedReplies: 0 };
+  for (const row of rows) {
+    counts.topics += row.topics;
+    counts.replies += row.replies;
+    counts.undatedTopics += row.undatedTopics;
+    counts.undatedReplies += row.undatedReplies;
+    const earlier = row.allTopics - row.topics;
+    if (earlier === 0 && row.topics > 0) counts.firstAuthors++;
+    if (earlier < 2 && row.allTopics >= 2) counts.secondAuthors++;
+  }
+  return counts;
+}
 
 // A member reaches the first stance or the first post within this many days of the start.
 export const FIRST_PARTICIPATION_DAYS = 14;
@@ -606,6 +642,7 @@ export type Metrics = {
   activeMembers: Awaited<ReturnType<typeof weeklyActiveMembers>>;
   retention: Awaited<ReturnType<typeof fourWeekRetention>>;
   firstParticipation: Awaited<ReturnType<typeof firstParticipation>>;
+  publications: Awaited<ReturnType<typeof recentPublications>>;
   directionMatrix: DirectionMatrix;
   stanceDistance: StanceDistancePoint[];
   firstStances: FirstStanceRow[];
@@ -617,13 +654,14 @@ export type Metrics = {
 };
 
 export async function getMetrics(db: Db, now: Date = new Date()): Promise<Metrics> {
-  const [crossRate, insightful, update, active, retention, first, matrix, distance, firstStances, questionLangs, writers, reports, ai, via] = await Promise.all([
+  const [crossRate, insightful, update, active, retention, first, publications, matrix, distance, firstStances, questionLangs, writers, reports, ai, via] = await Promise.all([
     crossAreaReplyRate(db, now),
     crossAreaInsightfulRate(db, now),
     crossAreaUpdateRate(db, now),
     weeklyActiveMembers(db, now),
     fourWeekRetention(db, now),
     firstParticipation(db, now),
+    recentPublications(db, now),
     crossAreaDirectionMatrix(db, now),
     stanceDistanceByAreaPair(db, now),
     firstStancesByArea(db, now),
@@ -641,6 +679,7 @@ export async function getMetrics(db: Db, now: Date = new Date()): Promise<Metric
     activeMembers: active,
     retention,
     firstParticipation: first,
+    publications,
     directionMatrix: matrix,
     stanceDistance: distance,
     firstStances,
