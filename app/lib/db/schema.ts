@@ -394,6 +394,8 @@ export const villageEvents = pgTable("village_events", {
 // Roles (app/lib/roles.server.ts). operators come from OPERATOR_EMAILS (lang is null); moderators are assigned by entry source language (lang).
 export const ROLE_NAMES = ["operator", "moderator"] as const;
 
+const DELIVERY_STATES = ["pending", "unknown", "sent", "failed"] as const;
+
 export const invitations = pgTable(
   "invitations",
   {
@@ -405,6 +407,9 @@ export const invitations = pgTable(
     villageId: text("village_id").references(() => villages.id, { onDelete: "set null" }),
     note: text("note"),
     noteLang: text("note_lang"),
+    // Only operator mail has delivery records. Link-only and legacy invitations stay null.
+    deliveryStatus: text("delivery_status", { enum: DELIVERY_STATES }),
+    deliveryLocale: text("delivery_locale"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
@@ -414,6 +419,8 @@ export const invitations = pgTable(
     usedBy: text("used_by"),
   },
   (t) => [index("invitations_email_idx").on(t.email),
+    check("invitations_delivery_status_check", oneOf(t.deliveryStatus, DELIVERY_STATES)),
+    check("invitations_delivery_locale_check", oneOf(t.deliveryLocale, LANGS)),
     check("invitations_note_lang_check", oneOf(t.noteLang, LANGS)),
     check("invitations_note_check", sql`(${t.note} IS NULL AND ${t.noteLang} IS NULL) OR (${t.note} IS NOT NULL AND ${t.noteLang} IS NOT NULL AND char_length(${t.note}) BETWEEN 1 AND 300)`)],
 );
