@@ -28,6 +28,10 @@ function fieldsOf(form: HTMLFormElement | null | undefined) {
   return { title: title instanceof HTMLInputElement ? title : null, body: body instanceof HTMLTextAreaElement ? body : null };
 }
 
+function changedEditOptions(form: FormData, saved?: DraftOptions) {
+  return saved && form.has("editVersion") && (form.get("lang") !== saved.lang || (form.get("stanceTag") ?? "") !== (saved.stanceTag ?? ""));
+}
+
 function recoveredFields(record: LocalDraft) {
   try {
     if (record.fields) return unpack(record.fields);
@@ -146,8 +150,7 @@ export default function DraftKeeperContent({ owner, scope, family, startTitle, s
       const data = new FormData(form);
       const server = previous?.server ?? (scope.startsWith("draft:") ? { id: Number(scope.slice(6)), version: Number(data.get("version")) } : undefined);
       const fields = snapshotOf(data);
-      const sameOptions = data.get("lang") === initial.get("lang") && data.get("stanceTag") === initial.get("stanceTag");
-      if (baseOf(current.title, current.body) === base && !server && (!data.has("editVersion") || sameOptions)) { removeLocalDraft(key); setSaved(false); return; }
+      if (baseOf(current.title, current.body) === base && !server && !changedEditOptions(data, defaults)) { removeLocalDraft(key); setSaved(false); return; }
       if (writeLocalDraft(key, { ...(title ? { title: current.title } : {}), body: current.body, fields, pending: true, base: form.dataset.draftBase ?? base, savedAt: Date.now(), ...(server ? { server } : {}) })) {
         setFailed(false);
         setSaved(true);
@@ -250,7 +253,7 @@ export default function DraftKeeperContent({ owner, scope, family, startTitle, s
       const originalFields = new FormData(form);
       const fields = recovery.current ? null : recoveredFields(record);
       const staleVersion = fields?.has("editVersion") && fields.get("editVersion") !== originalFields.get("editVersion")
-        || defaults && record.server && (scope !== `draft:${record.server.id}` || String(record.server.version) !== originalFields.get("version"));
+        || scope.startsWith("draft:") && record.server && (scope !== `draft:${record.server.id}` || String(record.server.version) !== originalFields.get("version"));
       // History traversal may already have restored these exact fields before scripts load.
       if (staleVersion || record.base !== currentBase || optionsChanged && record.fields !== initialValues || (recovery.current || scope.startsWith("draft:")) && !sameWriting && (baseOf(current.title, current.body) !== currentBase || unsavedSupplement(form))) {
         if (keep(record)) { removeLocalDraft(key); refreshOlder(); }
@@ -336,7 +339,7 @@ export default function DraftKeeperContent({ owner, scope, family, startTitle, s
     // Preserve its current revision even if it has no local changes.
     const currentlySaved = scope.startsWith("draft:") && (original.body !== record.body || original.title !== orBlank(record.title)
       || record.fields !== snapshotOf(originalFields));
-    const preserve = currentlySaved || (recovery.current ? current?.pending !== false || current.body !== original.body || orBlank(current.title) !== original.title : current?.pending === true || baseOf(original.title, original.body) !== currentBase);
+    const preserve = currentlySaved || changedEditOptions(originalFields, defaults) || (recovery.current ? current?.pending !== false || current.body !== original.body || orBlank(current.title) !== original.title : current?.pending === true || baseOf(original.title, original.body) !== currentBase);
     // Capture the last keystrokes and options before detaching autosave. Keep
     // them as an independent record before opening the offered writing.
     const displaced = { ...current, ...original, editor: current?.editor ?? crypto.randomUUID(), base: currentBase, savedAt: Date.now(), fields: snapshotOf(originalFields), pending: true };
@@ -349,7 +352,7 @@ export default function DraftKeeperContent({ owner, scope, family, startTitle, s
     const opened = { ...record, base: currentBase, pending: true };
     const fields = recoveredFields(record);
     if (!recovery.current) {
-      if (defaults) opened.server = current?.server;
+      if (scope.startsWith("draft:")) opened.server = current?.server;
       if (fields && originalFields.has("editVersion")) {
         fields.set("editVersion", String(originalFields.get("editVersion")));
         opened.fields = snapshotOf(fields);

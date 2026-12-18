@@ -326,6 +326,7 @@ for (const kind of ["body", "options", "stale"] as const) {
     const headers = { Origin: state().baseURL };
     expect((await page.request.post("/v/ja", { form: { intent: "join" }, headers })).ok()).toBe(true);
     await offlineDraft(page, path);
+    const defaultTarget = await page.locator('input[name="village"]').inputValue();
     const question = (tab: Page) => tab.getByRole("checkbox", { name: m.asks_stance_checkbox, exact: true });
     await question(page).check();
     await page.locator("[data-village-target]").getByRole("button").click();
@@ -366,6 +367,10 @@ for (const kind of ["body", "options", "stale"] as const) {
       await expect(body(next)).toHaveValue("Newer saved copy");
       await expect(question(next)).not.toBeChecked();
       await expect(next.locator('input[name="lang"]')).toHaveValue("fr");
+      await expect(next.locator('input[name="villageExplicit"]')).toHaveValue("0");
+      await expect(next.locator('input[name="village"]')).toHaveValue(defaultTarget);
+      await saved(next);
+      await expect.poll(async () => (await (await next.request.get(`${path}.md`)).text()).includes("village: null")).toBe(true);
     }
   });
 }
@@ -408,6 +413,50 @@ test("prehydration text and an earlier edit both survive immediate departure", a
   await expect(body(fresh)).toHaveValue("Typed before recovery");
   await openCopy(fresh).click();
   await expect(body(fresh)).toHaveValue("Original correction");
+});
+
+test("a language-only correction before recovery loads survives departure and switching copies", async ({ page, context }) => {
+  await open(page, "tab_early_lang");
+  const path = `${await createArticle(page)}/edit`;
+  await resumeWriting(page, path);
+  await body(page).fill("Earlier correction");
+  await expect.poll(() => copies(page)).toContain("Earlier correction");
+  await page.close();
+  const edit = await context.newPage();
+  let release!: () => void;
+  const pause = new Promise<void>(resolve => { release = resolve; });
+  const intercept = await routeModule(edit, "app/components/editor-draft-keeper.tsx", async route => {
+    await pause;
+    await route.continue();
+  });
+  const language = (p: Page) => form(p).locator('input[name="lang"]');
+  try {
+    await edit.goto(path);
+    await waitForFormReady(form(edit));
+    await intercept.assertHit();
+    await openPostSettings(edit);
+    await edit.getByRole("combobox", { name: m.field_lang, exact: true }).click();
+    await edit.getByRole("option", { name: LANG_LABELS.ja, exact: true }).click();
+    await expect(language(edit)).toHaveValue("ja");
+    release();
+    await expect(form(edit)).toHaveAttribute("data-draft-recovery", "ready");
+    await expect(body(edit)).toHaveValue("Original article");
+    await expect(language(edit)).toHaveValue("ja");
+    await edit.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide")));
+  } finally {
+    release();
+    await intercept.dispose();
+  }
+  await edit.close();
+  const fresh = await context.newPage();
+  await resumeWriting(fresh, path);
+  await expect(language(fresh)).toHaveValue("ja");
+  await openCopy(fresh).click();
+  await expect(body(fresh)).toHaveValue("Earlier correction");
+  await expect(language(fresh)).toHaveValue("en");
+  await openCopy(fresh).click();
+  await expect(language(fresh)).toHaveValue("ja");
+  await expect(body(fresh)).toHaveValue("Original article");
 });
 
 test("a settings-only edit before autosave loads reaches the server", async ({ page, context }) => {
