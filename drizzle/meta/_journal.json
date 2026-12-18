@@ -960,6 +960,13 @@
       "when": 1797162322139,
       "tag": "0136_email_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1797558764866,
+      "tag": "0137_moderation_authority",
+      "breakpoints": true
     }
   ]
 }

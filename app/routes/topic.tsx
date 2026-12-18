@@ -240,7 +240,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     reasonData,
     loadMemberAvatars(db, shown.map(e => e.authorHandle)),
     // Only affected authors receive action ids; privileged visibility alone does not grant an appeal.
-    loadLatestEntryActions(db, shown.filter(e => e.visibility === "hidden" && e.authorId === user?.id).map(e => e.id), ["hide", "unhide"]),
+    loadLatestEntryActions(db, shown.filter(e => e.visibility === "hidden").map(e => e.id), ["hide", "unhide"]),
     user ? loadOwnOpenReportIds(db, user.id, shown.map(e => e.id)) : new Set<number>(),
     user ? loadOwnTranslationReports(db, user.id, shown) : [],
     !stanceTag && thread.replyTotal > 10 ? loadLatestReplyLocations(db, [topic.id]).then(rows => rows.get(topic.id)) : undefined,
@@ -439,10 +439,11 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
       own: !!user && e.authorId === user.id,
       posted: !!user && e.authorId === user.id && readPostedId(url) === e.id,
       hidden: e.visibility === "hidden",
-      hiddenAction: hiddenActionOf(e.id),
+      hiddenAction: e.authorId === user?.id ? hiddenActionOf(e.id) : null,
       reported: ownOpenReportIds.has(e.id),
       translationReports: ownTranslationReports.filter(report => report.entryId === e.id),
-      canModerate: !!user && !!viewer && e.authorId !== user.id && inScope(viewer.scope, e.lang),
+      canModerate: !!user && !!viewer && e.authorId !== user.id && inScope(viewer.scope, e.lang) &&
+        (e.visibility !== "hidden" || viewer.scope.operator || hiddenActions.get(e.id)?.moderatorCanUnhide === true),
       display: displayOf(e.id),
       reactions: reactionsOf(e.id),
       reviewHref: reviewHrefOf(e),

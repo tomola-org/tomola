@@ -97,6 +97,20 @@ it("groups scoped queue cards without reading evidence bodies and does not grant
   await expect(chatChanges(db, moderator.id, village.slug!, { since: 0 })).rejects.toMatchObject({ code: "not_found" });
 });
 
+it.each(["operator", "unknown"])("reserves %s chat hides for current operators after a role change", async authority => {
+  const { db, report } = await world();
+  const first = await report();
+  const action = await hide(db, first.id, authority === "operator" ? operator : moderator);
+  if (authority === "unknown") {
+    await db.update(moderationActions).set({ actedAsOperator: null }).where(eq(moderationActions.id, action.actionId));
+  }
+  vi.stubEnv("OPERATOR_EMAILS", "cr_out@example.com");
+  const restore = { reportId: first.id, intent: "unhide" as const, reason: "other", note: "Restore" };
+  expect((await listReportCards(db, reviewer.scope, { handled: true, viewerId: reviewer.id })).cards).toMatchObject([{ canUnhide: false }]);
+  await expect(moderateChatReport(db, reviewer, restore)).rejects.toMatchObject({ code: "forbidden" });
+  await expect(moderateChatReport(db, { ...operator, id: "cr_out" }, restore)).resolves.toHaveProperty("actionId");
+});
+
 it("audits every snapshot read, exposes changed current text only through that read, and omits bodies from the audit trail", async () => {
   const { db, village, sent, report } = await world(); const first = await report();
   const target = { kind: "report" as const, id: first.id };

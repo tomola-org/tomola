@@ -8,7 +8,7 @@ import { loadChatReportCards, type ChatReportCard } from "./village-chat-reports
 import { automaticallyResolvedReport } from "./report-resolution.server";
 import { withMarkdownScope, MarkdownBudgetError } from "./markdown-budget.server";
 import { checkBodyBudget } from "~/lib/markdown.server";
-import { notInArray, and, asc, desc, eq, gt, inArray, isNotNull, isNull, min, ne, or, sql } from "drizzle-orm";
+import { notInArray, and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, min, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "~/lib/db/client.server";
 import { entries, moderationActions, profiles, reports, user, villages } from "~/lib/db/schema";
@@ -168,31 +168,31 @@ function checkEntryAccess(actor: Actor, entry: { lang: string; authorId: string 
   return null;
 }
 
-// Whether the actor was an operator by OPERATOR_EMAILS. false if the action is absent.
-// Moderators cannot reverse operator actions (hide/suspend), preserving distinct authority.
-export async function madeByOperator(db: Db, actionId: number | null | undefined): Promise<boolean> {
-  if (actionId === null || actionId === undefined) return false;
-  const [row] = await db
-    .select({ email: user.email })
-    .from(moderationActions)
-    .innerJoin(user, eq(user.id, moderationActions.actorId))
-    .where(eq(moderationActions.id, actionId));
-  return row ? isOperatorEmail(row.email) : false;
+// A moderator needs affirmative evidence of a moderator or automated action.
+// Old manual actions have no recorded authority. Current account roles cannot
+// tell us what authority someone exercised at the time.
+export function moderatorMayReverse(action: "hide" | "hide_chat" | "suspend") {
+  return sql<boolean>`(${moderationActions.action} = ${action} and (${moderationActions.automatic} or ${moderationActions.actedAsOperator} is false))`;
+}
+
+function reversibleSuspension() {
+  return and(eq(moderationActions.id, profiles.suspendedActionId),
+    eq(moderationActions.targetUserId, profiles.userId), moderatorMayReverse("suspend"));
 }
 
 // Latest action on the post among specified kinds, or null. Determine the action behind the current state from history,
 // rather than moderation_action_id, which restoration and other actions overwrite.
 export async function loadLatestEntryActions(db: Db, entryIds: readonly number[], kinds: readonly ModerationAction[]) {
-  const result = new Map<number, { id: number; action: ModerationAction; reason: ReportReason }>();
+  const result = new Map<number, { id: number; action: ModerationAction; reason: ReportReason; moderatorCanUnhide: boolean }>();
   if (!entryIds.length) return result;
   const rows = await db
-    .selectDistinctOn([moderationActions.targetEntryId], { entryId: moderationActions.targetEntryId, id: moderationActions.id, action: moderationActions.action, reason: moderationActions.reason })
+    .selectDistinctOn([moderationActions.targetEntryId], { entryId: moderationActions.targetEntryId, id: moderationActions.id, action: moderationActions.action, reason: moderationActions.reason, moderatorCanUnhide: moderatorMayReverse("hide") })
     .from(moderationActions)
     .where(and(inArray(moderationActions.targetEntryId, [...entryIds]), inArray(moderationActions.action, [...kinds])))
     .orderBy(moderationActions.targetEntryId, desc(moderationActions.id))
     .limit(entryIds.length);
   for (const row of rows) {
-    if (row.entryId !== null) result.set(row.entryId, { id: row.id, action: row.action as ModerationAction, reason: isReason(row.reason) ? row.reason : "other" });
+    if (row.entryId !== null) result.set(row.entryId, { id: row.id, action: row.action as ModerationAction, reason: isReason(row.reason) ? row.reason : "other", moderatorCanUnhide: row.moderatorCanUnhide });
   }
   return result;
 }
@@ -224,7 +224,7 @@ export async function hideEntry(db: Db, actor: Actor, input: ActionInput, opts: 
     if (entry.hiddenAt) return fail("invalid_state");
     const [action] = await tx
       .insert(moderationActions)
-      .values({ action: "hide", targetEntryId: entry.id, reason: checked.reason, note: checked.note, actorId: actor.id, createdAt: now })
+      .values({ action: "hide", targetEntryId: entry.id, reason: checked.reason, note: checked.note, actorId: actor.id, actedAsOperator: actor.scope.operator, createdAt: now })
       .returning({ id: moderationActions.id });
     await tx.update(entries).set({ hiddenAt: now, moderatedAt: now, moderationActionId: action.id }).where(eq(entries.id, entry.id));
     // Hiding an alternative question changes the original question's alternatives twin; mark the original changed too.
@@ -250,14 +250,10 @@ export async function unhideEntry(db: Db, actor: Actor, input: ActionInput, opts
     const denied = checkEntryAccess(actor, entry);
     if (denied) return fail(denied);
     if (!entry.hiddenAt) return fail("invalid_state");
-    // Moderators cannot show a post hidden by an operator.
-    if (!actor.scope.operator) {
-      const current = await latestEntryAction(tx, entry.id, ["hide", "unhide"]);
-      if (current?.action === "hide" && (await madeByOperator(tx, current.id))) return fail("forbidden");
-    }
+    if (!actor.scope.operator && !(await latestEntryAction(tx, entry.id, ["hide", "unhide"]))?.moderatorCanUnhide) return fail("forbidden");
     const [action] = await tx
       .insert(moderationActions)
-      .values({ action: "unhide", targetEntryId: entry.id, reason: checked.reason, note: checked.note, actorId: actor.id, createdAt: now })
+      .values({ action: "unhide", targetEntryId: entry.id, reason: checked.reason, note: checked.note, actorId: actor.id, actedAsOperator: actor.scope.operator, createdAt: now })
       .returning({ id: moderationActions.id });
     await tx.update(entries).set({ hiddenAt: null, moderatedAt: now, moderationActionId: action.id }).where(eq(entries.id, entry.id));
     await touchAltOriginal(tx, entry.id, now);
@@ -284,7 +280,7 @@ export async function deleteEntry(db: Db, actor: Actor, input: ActionInput, opts
     if (entry.authorId === actor.id) return fail("own_entry");
     const [action] = await tx
       .insert(moderationActions)
-      .values({ action: "delete", targetEntryId: entry.id, reason: checked.reason, note: checked.note, actorId: actor.id, createdAt: now })
+      .values({ action: "delete", targetEntryId: entry.id, reason: checked.reason, note: checked.note, actorId: actor.id, actedAsOperator: actor.scope.operator, createdAt: now })
       .returning({ id: moderationActions.id });
     const res = await softDeleteEntry(tx, entry.id, { now, reports: { status: "resolved", by: actor.id }, moderationActionId: action.id });
     if (!res.ok) return fail("not_found");
@@ -307,7 +303,7 @@ export async function dismissReports(db: Db, actor: Actor, input: ActionInput, o
     if (closed === 0) return fail("invalid_state");
     const [action] = await tx
       .insert(moderationActions)
-      .values({ action: "dismiss_report", targetEntryId: entry.id, reason: checked.reason, note: checked.note, actorId: actor.id, createdAt: now })
+      .values({ action: "dismiss_report", targetEntryId: entry.id, reason: checked.reason, note: checked.note, actorId: actor.id, actedAsOperator: actor.scope.operator, createdAt: now })
       .returning({ id: moderationActions.id });
     return { ok: true as const, actionId: action.id };
   });
@@ -451,6 +447,7 @@ export async function suspendMember(
         reason: checked.reason,
         note: checked.note,
         actorId: actor.id,
+        actedAsOperator: actor.scope.operator,
         reportId: report.reportId,
         until,
         createdAt: now,
@@ -481,11 +478,14 @@ export async function unsuspendMember(db: Db, actor: Actor, input: UserActionInp
     const report = await usableReport(tx, actor, input.userId, input, "unsuspend");
     if (!report.ok) return fail("forbidden");
     if (target.suspendedUntil === null || target.suspendedUntil <= now) return fail("invalid_state");
-    // Moderators cannot reverse operator suspensions, preserving authority boundaries, nor suspensions with no action record.
-    if (!actor.scope.operator && (target.suspendedActionId === null || (await madeByOperator(tx, target.suspendedActionId)))) return fail("forbidden");
+    if (!actor.scope.operator) {
+      const [allowed] = await tx.select({ id: moderationActions.id }).from(profiles)
+        .innerJoin(moderationActions, reversibleSuspension()).where(eq(profiles.userId, input.userId));
+      if (!allowed) return fail("forbidden");
+    }
     const [action] = await tx
       .insert(moderationActions)
-      .values({ action: "unsuspend", targetUserId: input.userId, reason: checked.reason, note: checked.note, actorId: actor.id, reportId: report.reportId, createdAt: now })
+      .values({ action: "unsuspend", targetUserId: input.userId, reason: checked.reason, note: checked.note, actorId: actor.id, actedAsOperator: actor.scope.operator, reportId: report.reportId, createdAt: now })
       .returning({ id: moderationActions.id });
     await tx.update(profiles).set({ suspendedUntil: null, suspendedReason: null, suspendedActionId: null }).where(eq(profiles.userId, input.userId));
     // Notify the member of unsuspension, paired with suspension mail, without actor identity.
@@ -549,7 +549,7 @@ async function fixEntryImplementation(
     if (revisionId === null) throw new Error("Moderator corrections must preserve a revision");
     const [action] = await tx
       .insert(moderationActions)
-      .values({ action: "fix_entry", targetEntryId: entry.id, reason: "other", note: checked.note, actorId: actor.id, revisionId, createdAt: now })
+      .values({ action: "fix_entry", targetEntryId: entry.id, reason: "other", note: checked.note, actorId: actor.id, actedAsOperator: actor.scope.operator, revisionId, createdAt: now })
       .returning({ id: moderationActions.id });
     await createModerationNotification(tx, { userId: entry.authorId, entryId: entry.id, actionId: action.id, now });
     return { ok: true as const, actionId: action.id, revisionId };
@@ -577,7 +577,7 @@ export async function excludeReactions(db: Db, actor: Actor, input: ReactionsInp
     if (target.reactionsExcludedAt !== null) return fail("invalid_state");
     const [action] = await tx
       .insert(moderationActions)
-      .values({ action: "exclude_reactions", targetUserId: input.userId, reason: checked.reason, note: checked.note, actorId: actor.id, createdAt: now })
+      .values({ action: "exclude_reactions", targetUserId: input.userId, reason: checked.reason, note: checked.note, actorId: actor.id, actedAsOperator: actor.scope.operator, createdAt: now })
       .returning({ id: moderationActions.id });
     await tx.update(profiles).set({ reactionsExcludedAt: now, reactionsExcludedActionId: action.id }).where(eq(profiles.userId, input.userId));
     await createModerationNotification(tx, { userId: input.userId, entryId: null, actionId: action.id, now });
@@ -598,7 +598,7 @@ export async function includeReactions(db: Db, actor: Actor, input: ReactionsInp
     if (target.reactionsExcludedAt === null) return fail("invalid_state");
     const [action] = await tx
       .insert(moderationActions)
-      .values({ action: "include_reactions", targetUserId: input.userId, reason: checked.reason, note: checked.note, actorId: actor.id, createdAt: now })
+      .values({ action: "include_reactions", targetUserId: input.userId, reason: checked.reason, note: checked.note, actorId: actor.id, actedAsOperator: actor.scope.operator, createdAt: now })
       .returning({ id: moderationActions.id });
     await tx.update(profiles).set({ reactionsExcludedAt: null, reactionsExcludedActionId: null }).where(eq(profiles.userId, input.userId));
     await createModerationNotification(tx, { userId: input.userId, entryId: null, actionId: action.id, now });
@@ -620,6 +620,8 @@ export type ReportCard = {
   title: string | null;
   body: string;
   hidden: boolean;
+  canUnhide: boolean;
+  canUnsuspend: boolean;
   authorId: string;
   authorHandle: string;
   // Current suspension expiry of the author, for displaying unsuspend controls.
@@ -661,6 +663,13 @@ export async function listReportCards(
   const chatCards = await loadChatReportCards(db, pageRows.flatMap(r => r.chatMessageId === null ? [] : [r.chatMessageId]), !!opts.handled, scope.operator);
   const nameCards = await loadDisplayNameReportCards(db, pageRows.flatMap(r => r.displayNameUserId === null ? [] : [r.displayNameUserId]), !!opts.handled);
   const avatarCards = await loadAvatarReportCards(db, pageRows.flatMap(r => r.avatarUserId === null ? [] : [r.avatarUserId]), !!opts.handled);
+  // Like usableReport for unsuspension, consider other reporters on this post
+  // across both tabs. Do not expose reporter identities to the queue.
+  const otherReport = opts.viewerId && !scope.operator ? exists(
+    db.select({ id: reports.id }).from(reports).where(and(
+      eq(reports.entryId, entries.id), sql`${reports.reporterId} is distinct from ${opts.viewerId}`,
+    )),
+  ) : undefined;
   const [entryRows, reportRows] = await Promise.all([
     db
       .select({
@@ -674,9 +683,11 @@ export async function listReportCards(
         authorId: entries.authorId,
         authorHandle: retainedAuthorColumn(entries.authorId),
         suspendedUntil: profiles.suspendedUntil,
+        reversibleSuspensionId: moderationActions.id,
       })
       .from(entries)
       .leftJoin(profiles, eq(profiles.userId, entries.authorId))
+      .leftJoin(moderationActions, and(reversibleSuspension(), otherReport))
       .where(inArray(entries.id, ids)),
     db
       .select({ id: reports.id, entryId: reports.entryId, reason: reports.reason, note: reports.note, createdAt: reports.createdAt, automaticallyResolved: automaticallyResolvedReport(), aiPriority: reports.aiPriority, aiAssessment: reports.aiAssessment })
@@ -684,6 +695,7 @@ export async function listReportCards(
       .where(and(inArray(reports.entryId, ids), statusFilter))
       .orderBy(asc(reports.createdAt), asc(reports.id)),
   ]);
+  const hides = await loadLatestEntryActions(db, scope.operator ? [] : entryRows.filter(e => e.hiddenAt).map(e => e.id), ["hide", "unhide"]);
   const byId = new Map(entryRows.map((e) => [e.id, e]));
   const cards = pageRows.flatMap<ReportCard | VillageReportCard | ChatReportCard | DisplayNameReportCard | AvatarReportCard>((g) => {
     if (g.avatarUserId !== null) { const card = avatarCards.get(g.avatarUserId); return card ? [card] : []; }
@@ -692,6 +704,7 @@ export async function listReportCards(
     if (g.villageId !== null) { const card = villageCards.get(g.villageId); return card && !card.owned ? [card] : []; }
     const e = g.entryId === null ? undefined : byId.get(g.entryId);
     if (!e || !isSourceLang(e.lang)) return [];
+    const authorSuspendedUntil = e.suspendedUntil && e.suspendedUntil > new Date() ? e.suspendedUntil : null;
     return [
       {
         entryId: e.id,
@@ -701,9 +714,11 @@ export async function listReportCards(
         title: e.title,
         body: e.body,
         hidden: e.hiddenAt !== null,
+        canUnhide: e.hiddenAt !== null && (scope.operator || hides.get(e.id)?.moderatorCanUnhide === true),
+        canUnsuspend: authorSuspendedUntil !== null && (scope.operator || e.reversibleSuspensionId !== null),
         authorId: e.authorId,
         authorHandle: e.authorHandle ?? "?",
-        authorSuspendedUntil: e.suspendedUntil !== null && e.suspendedUntil > new Date() ? e.suspendedUntil : null,
+        authorSuspendedUntil,
         reports: reportRows.filter((r) => r.entryId === e.id).map((r) => ({ id: r.id, reason: r.reason as ReportReason, note: r.note, createdAt: r.createdAt, automaticallyResolved: r.automaticallyResolved, aiPriority: r.aiPriority, aiAssessment: r.aiAssessment })),
       },
     ];

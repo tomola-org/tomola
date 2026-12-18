@@ -1734,6 +1734,8 @@ export const moderationActions = pgTable(
     reason: text("reason").notNull(),
     note: text("note").notNull().default(""),
     actorId: text("actor_id").references(() => user.id),
+    // Authority at the time of a manual action. Older writers leave it unknown.
+    actedAsOperator: boolean("acted_as_operator"),
     automatic: boolean("automatic").notNull().default(false),
     reportId: bigint("report_id", { mode: "number" }).references(() => reports.id, { onDelete: "set null" }),
     until: timestamp("until", { withTimezone: true }),
