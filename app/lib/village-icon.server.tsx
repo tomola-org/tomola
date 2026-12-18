@@ -4,9 +4,9 @@ import { Languages, MapPinHouse } from "lucide-react";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "./db/client.server";
 import { media, moderationActions, profiles, reports, user, villageEvents, villageMembers, villages } from "./db/schema";
-import { AVATAR_EDGE } from "./avatar-image.server";
+import { AVATAR_EDGE, uploadedVillageIconUrl } from "./avatar-image.server";
 import { memberAvatarUrl } from "./member-avatar.server";
-import { MediaError, mediaPath, parseMediaPath } from "./media";
+import { MediaError, parseMediaPath } from "./media";
 import { deleteMedia, putMedia } from "./media-store.server";
 import { isSharedVillageKind } from "./villages";
 import { villagesEnabled } from "./villages-enabled.server";
@@ -19,7 +19,7 @@ type IconSource = { kind: string; language?: string | null; iconMediaId?: string
 export function villageIconUrl(village: IconSource): string {
   if (village.kind === "personal") return memberAvatarUrl(village) ?? VILLAGE_ICON;
   if (village.language) return LANGUAGE_ICON;
-  return village.iconMediaId ? mediaPath(village.iconMediaId, AVATAR_EDGE, AVATAR_EDGE) : VILLAGE_ICON;
+  return uploadedVillageIconUrl(village.iconMediaId) ?? VILLAGE_ICON;
 }
 
 // Enrich only rows already admitted by the caller's village visibility query.

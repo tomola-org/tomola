@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
+import { mediaPath } from "./media.ts";
 
 export const AVATAR_EDGE = 256;
+
+export function uploadedVillageIconUrl(iconMediaId?: string | null): string | undefined {
+  return iconMediaId ? mediaPath(iconMediaId, AVATAR_EDGE, AVATAR_EDGE) : undefined;
+}
 
 // A separate one-way namespace keeps image addresses from revealing member-page identifiers.
 export function avatarSeed(publicId: string): string {

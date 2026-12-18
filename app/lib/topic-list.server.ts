@@ -43,14 +43,14 @@ export type TopicItem = {
   distribution?: DistributionView | null;
   // The Insightful count of the topic itself: the total and the number of languages (nothing per language). The viewer's own state is not part of a list item.
   insightful: InsightfulCount;
-  village?: { slug: string; name: string } & WithVillageTranslation;
+  village?: { slug: string; name: string; iconUrl?: string } & WithVillageTranslation;
 };
 
 // viewer: member user and profile. peek: question id opened using 「先に結果を見る」 (?peek=<id>; readPeekParam).
 // For questions only, load the viewer's own stances (loadOwnStances) and distributions (readDistributions). Do not read other members' stances.
-const villageNameOf = (village: { slug: string; name: string }, localized: ReadonlyMap<string | null, { name: string } & WithVillageTranslation>) => {
+const villageNameOf = (village: { slug: string; name: string; iconUrl?: string }, localized: ReadonlyMap<string | null, { name: string } & WithVillageTranslation>) => {
   const found = localized.get(village.slug);
-  return { slug: village.slug, name: found?.name ?? village.name, ...(found?.translation ? { translation: found.translation } : {}) };
+  return { ...village, name: found?.name ?? village.name, ...(found?.translation ? { translation: found.translation } : {}) };
 };
 
 export async function toTopicItems(

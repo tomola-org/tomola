@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { addMember, createTestDb } from "./helpers/db";
 import { entries, notifications, profiles, user, villageEvents, villageInvites, villageMembers, villages } from "~/lib/db/schema";
-import { createReply, createTopic, deleteOwnEntry, getThread } from "~/lib/entries.server";
+import { createReply, createTopic, deleteOwnEntry, getThread, listTopics } from "~/lib/entries.server";
 import { getViewer } from "~/lib/roles.server";
 import { hideEntry } from "~/lib/moderation.server";
 import { createDraft, publishDraft } from "~/lib/drafts.server";
@@ -15,6 +15,10 @@ import { setVote } from "~/lib/votes.server";
 import { setCurrentStance } from "./helpers/stances";
 import { hitMemberLimit } from "~/lib/rate-limit.server";
 import { buildThreadMarkdown } from "~/lib/md/thread.server";
+import { setVillageIcon } from "~/lib/village-icon.server";
+import { AVATAR_EDGE } from "~/lib/avatar-image.server";
+import { toTopicItems } from "~/lib/topic-list.server";
+import sharp from "sharp";
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 const input = { title: "A village topic", body: "An owned topic.", lang: "en" };
@@ -37,6 +41,29 @@ async function accept(db: Awaited<ReturnType<typeof setup>>, target = "guest", k
   expect(await respondToVillageInvite(db, target, "club", id, "accepted")).toMatchObject({ ok: true });
   return id;
 }
+
+it("carries only uploaded shared village images into topic list items", async () => {
+  const db = await setup();
+  expect(await createVillage(db, "guest", { slug: "plain", name: "Plain village", description: "", kind: "open" })).toMatchObject({ ok: true });
+  const bytes = await sharp({ create: { width: AVATAR_EDGE, height: AVATAR_EDGE, channels: 3, background: "#789" } }).webp().toBuffer();
+  const saved = await setVillageIcon(db, "owner", "club", { bytes, width: AVATAR_EDGE, height: AVATAR_EDGE });
+  const ids: number[] = [];
+  for (const [author, village] of [["owner", "club"], ["guest", "plain"], ["owner", "@vc_owner"], ["owner", "en"]]) {
+    const topic = await createTopic(db, author, { ...input, village });
+    if (!topic.ok) throw Error(topic.error);
+    ids.push(topic.id);
+  }
+  const names = await topicVillageNames(db, ids);
+  expect(names.get(ids[0])).toEqual({ slug: "club", name: "Our village", iconUrl: saved.url });
+  expect(names.get(ids[1])).toEqual({ slug: "plain", name: "Plain village" });
+  expect(names.size).toBe(2);
+  const listed = (await listTopics(db)).topics.filter(topic => ids.includes(topic.id));
+  const items = await toTopicItems(db, listed, { displayLang: "en", readLangs: ["en"], showVillage: true });
+  expect(items).toHaveLength(ids.length);
+  expect(items.find(item => item.id === ids[0])?.village?.iconUrl).toBe(saved.url);
+  expect(items.find(item => item.id === ids[1])?.village).not.toHaveProperty("iconUrl");
+  for (const id of ids.slice(2)) expect(items.find(item => item.id === id)?.village).toBeUndefined();
+});
 
 it("follows on creation and when membership starts, and keeps follows on departure and removal", async () => {
   const db = await setup();

@@ -2,11 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../app/lib/db/client.server";
-import { entries, jobs, translations, user, villageMembers, villages } from "../app/lib/db/schema";
+import { entries, jobs, profiles, translations, user, villageMembers, villages } from "../app/lib/db/schema";
 import { createReply, createTopic } from "../app/lib/entries.server";
 import { setTopicSaved } from "../app/lib/saved-topics.server";
 import { setVote } from "../app/lib/votes.server";
 import { villagesEnabled } from "../app/lib/villages-enabled.server";
+import { setVillageIcon } from "../app/lib/village-icon.server";
+import { rewriteMedia } from "../app/lib/media-processing.server";
+import sharp from "sharp";
 
 export async function seedMetaSeparators(db: Db, dir: string) {
   const member = async (role: string) => (await db.select({ id: user.id }).from(user).where(eq(user.email, `listmeta_${role}@example.com`)))[0].id;
@@ -23,8 +26,11 @@ export async function seedMetaSeparators(db: Db, dir: string) {
 
   if (!villagesEnabled()) return;
   const writer = await member("writer"), reader = await member("reader");
+  await db.update(profiles).set({ displayName: "Alexandra Morgan Taylor" }).where(eq(profiles.userId, writer));
   const [village] = await db.insert(villages).values({ slug: "meta-separators", name: "The Village for Examples and Shared Reading Notes", kind: "open" }).returning();
-  await db.insert(villageMembers).values([writer, reader].map(userId => ({ villageId: village.id, userId })));
+  await db.insert(villageMembers).values([{ villageId: village.id, userId: writer, role: "owner" }, { villageId: village.id, userId: reader }]);
+  const image = await rewriteMedia(await sharp({ create: { width: 40, height: 40, channels: 3, background: "#789" } }).png().toBuffer(), { avatar: true });
+  await setVillageIcon(db, writer, village.slug!, image);
   const rich = await createTopic(db, writer, { lang: "ja", title: "属性の区切りの見本", body: "項目を区切る表示の確認。", village: village.slug }, { now });
   const plain = await createTopic(db, writer, { lang: "en", title: "A plain metadata example", body: "A row with replies and without translation metadata." }, { now });
   if (!rich.ok || !plain.ok) throw new Error("metadata topics failed");

@@ -452,6 +452,7 @@ main:focus {
 }
 
 .topic-row { padding-block: .7rem; }
+.topic-row-unread { inset-block-start: 1.15rem; }
 
 .topic-title[data-translation-pending] { color: var(--muted-foreground); }
 .topic-title:is(:lang(ja), :lang(zh), :lang(ko)) {
@@ -990,57 +991,112 @@ form[action="/save"] button[aria-pressed="true"] svg { fill: currentColor; }
     .topic-list {
       --topic-author-width: 8rem;
       --topic-author-gap: 1.5rem;
-      --topic-village-track-limit: calc(10rem + .75rem);
       display: grid;
-      grid-template-columns: max-content fit-content(var(--topic-village-track-limit)) minmax(min-content, 1fr) minmax(min-content, max-content) max-content;
+      grid-template-columns: minmax(0, 1fr) minmax(min-content, max-content) max-content;
     }
-    .topic-list > li { grid-column: 1 / -1; }
+    .topic-list > li {
+      grid-column: 1 / -1;
+      border-block-width: 0;
+    }
     .topic-list > .topic-row {
       display: grid;
       grid-template-columns: subgrid;
       align-items: baseline;
+      padding-block: .5rem;
     }
-    .topic-row-meta,
-    .topic-row-meta-end { display: contents; }
-    .topic-row-heading {
+    .topic-list > .topic-row > .topic-row-unread { inset-block-start: .95rem; }
+    .topic-list > .topic-row > .topic-row-meta,
+    .topic-list > .topic-row .topic-row-meta-end { display: contents; }
+    .topic-list > .topic-row > .topic-row-heading {
       grid-area: 1 / 1 / 2 / -1;
       justify-self: start;
       inline-size: calc(100% - var(--topic-author-width) - var(--topic-author-gap));
     }
-    .topic-row-meta [data-meta-item="author"] {
+    .topic-list > .topic-row [data-meta-item="author"] {
       grid-area: 1 / 1 / 2 / -1;
       justify-self: end;
       inline-size: var(--topic-author-width);
       text-align: end;
     }
-    .topic-row-meta [data-meta-item="author"] > a { display: block; }
-    .topic-row-meta [data-meta-item="author"]:not(:has(> a)),
-    .topic-row-meta [data-meta-item="author"] > a {
+    .topic-list > .topic-row .topic-row-author-name,
+    .topic-list > .topic-row .topic-row-author-name > a {
+      display: block;
       overflow: hidden;
       text-overflow: ellipsis;
       overflow-wrap: normal;
     }
-    /* Put spacing on present items so an empty track leaves no gap. */
-    .topic-row-meta :is([data-meta-item="date"], [data-meta-item="village"]) { padding-inline-end: .75rem; }
-    .topic-row-meta [data-meta-item="date"] { grid-area: 2 / 1; }
-    .topic-row-meta [data-meta-item="village"] {
+    .topic-list > .topic-row .topic-row-meta-start {
+      grid-area: 2 / 1;
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: .125rem .75rem;
+      min-inline-size: 0;
+    }
+    .topic-list > .topic-row [data-meta-item="village"] { order: -1; }
+    .topic-list > .topic-row .topic-row-replies {
       grid-area: 2 / 2;
-      max-inline-size: var(--topic-village-track-limit);
-    }
-    .topic-row-status {
-      grid-area: 2 / 3;
-      min-inline-size: 8rem;
-    }
-    .topic-row-replies {
-      grid-area: 2 / 4;
       padding-inline-start: .75rem;
     }
-    .topic-row-meta [data-meta-item="insightful"] {
-      grid-area: 2 / 5;
+    .topic-list > .topic-row [data-meta-item="insightful"] {
+      grid-area: 2 / 3;
       padding-inline-start: .75rem;
       text-align: end;
     }
-    .topic-row-extra { grid-column: 1 / -1; }
+    .topic-list > .topic-row > .topic-row-extra { grid-column: 1 / -1; }
+
+    @media screen {
+      @supports (align-self: last baseline) and (overflow-x: clip) and selector(:dir(ltr)) {
+        /* Keep the original title measure. The scope preserves the actual direction of dir="auto" through CSS compilation. */
+        @scope (.topic-list > .topic-row:is(:dir(ltr):has(> .topic-row-heading:dir(ltr)), :dir(rtl):has(> .topic-row-heading:dir(rtl))):not(:has(> .topic-row-heading > [data-remark]))) {
+          :scope.topic-row {
+            background-color: var(--background);
+
+            > .topic-row-heading {
+              /* Leave room for the title's focus outline inside the clipping edge. */
+              inline-size: calc(100% + .25rem);
+              margin-inline-start: -.25rem;
+              padding-inline-start: .25rem;
+              padding-inline-end: calc(var(--topic-author-width) + var(--topic-author-gap));
+              overflow-x: clip;
+              align-self: last baseline;
+              line-height: 0;
+              text-wrap: pretty;
+            }
+            > .topic-row-heading > .topic-title { display: inline; }
+            /* The author covers the leader with the row's own ground, including when the row is highlighted. */
+            > .topic-row-meta { background-color: inherit; }
+            [data-meta-item="author"] {
+              inline-size: auto;
+              max-inline-size: calc(var(--topic-author-width) + .6em);
+              padding-inline-start: .6em;
+              background-color: inherit;
+              align-self: last baseline;
+              z-index: 1;
+            }
+            /* The outer line's baseline follows the first line of a wrapped name. */
+            .topic-row-author-name {
+              display: inline-block;
+              vertical-align: top;
+              max-inline-size: 100%;
+            }
+            /* A zero-advance, clipped decoration after the final title or badge line. */
+            > .topic-row-heading::after {
+              content: "";
+              display: inline-block;
+              inline-size: 100vw;
+              margin-inline-end: -100vw;
+              padding-inline-start: .4em;
+              block-size: 2px;
+              vertical-align: .34em;
+              background: radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--muted-foreground) 70%, transparent) .7px, transparent .9px) 0 0 / 7px 2px repeat-x content-box;
+              pointer-events: none;
+              @media (forced-colors: active) { display: none; }
+            }
+          }
+        }
+      }
+    }
   }
 }
 

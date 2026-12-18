@@ -20,6 +20,7 @@ import type { TopicItem } from "~/lib/topic-list.server";
 import { DELETED_MEMBER_HANDLE } from "~/lib/deleted-member";
 import { languageLabel } from "~/lib/language-label";
 import { villageNameTitle } from "~/lib/village-translation-view";
+import { VillageIcon } from "~/components/village-icon";
 import { m } from "~/paraglide/messages.js";
 
 // One topic-list view. Titles use the display language (a translation when available), with a lang attribute; also show the original-language name and reply count.
@@ -61,7 +62,7 @@ export function TopicList({
       {topics.map((t) => (
         <Fragment key={t.id}>
         <li id={`q-${t.id}`} className="topic-row relative min-w-0 [overflow-wrap:anywhere]">
-          {marks?.ids.has(t.id) && <UnreadDot label={m.list_new_post()} className="absolute start-[-0.875rem] top-[1.15rem]" />}
+          {marks?.ids.has(t.id) && <UnreadDot label={m.list_new_post()} className="topic-row-unread absolute start-[-0.875rem]" />}
           <div className={t.asksStance || t.hidden ? "topic-row-heading topic-row-heading-badges" : "topic-row-heading"} dir="auto">
             <Link to={`/t/${t.id}${langParam ? `?lang=${langParam}` : ""}`} lang={t.title.lang} className="topic-title link-ui" data-remark={t.title.fromBody || undefined} data-translation-pending={t.title.pending || undefined}>
               {t.title.text ? (t.title.fromBody ? remarkLine(t.title.text) : t.title.text) : m.headline_empty()}
@@ -70,10 +71,10 @@ export function TopicList({
             {t.hidden && <> <Badge data-meta-item="hidden" variant="secondary" title={m.entry_hidden_mark()} className="bg-notice text-notice-foreground">{m.entry_hidden_mark_short()}</Badge></>}
           </div>
           <div className="topic-row-meta ui-meta text-muted-foreground">
+            <TopicAuthor handle={t.authorHandle} name={t.authorName} reader={reader} />
             <div className="topic-row-meta-start">
-              <TopicAuthor handle={t.authorHandle} name={t.authorName} reader={reader} />
               <TopicMetaItem name="date"><LocalTime iso={order === "activity" ? t.lastActivityAt : t.createdAt} className="topic-date" /></TopicMetaItem>
-              {t.village && <TopicMetaItem name="village"><Link to={`/v/${t.village.slug}`} title={villageNameTitle(t.village) ?? t.village.name} className="link-ui block truncate">{t.village.name}</Link></TopicMetaItem>}
+              {t.village && <TopicMetaItem name="village"><Link to={`/v/${t.village.slug}`} title={villageNameTitle(t.village) ?? t.village.name} className="link-ui block truncate">{t.village.iconUrl && <VillageIcon src={t.village.iconUrl} className="inline-block size-4 rounded-sm align-top me-1" />}{t.village.name}</Link></TopicMetaItem>}
               <div className="topic-row-status">
                 {showOriginalLanguage && !(compactMeta && t.title.kind) && (!compactMeta || t.lang !== t.displayLang) && <TopicMetaItem name="language">{languageLabel(t.lang, t.langCode)}</TopicMetaItem>}
                 {t.title.kind && <TopicMetaItem name="translation"><TranslationLabel kind={t.title.kind} engine={t.title.engine} fallback={t.title.fallback} stale={t.title.stale} structureMismatch={t.title.structureMismatch} concise={compactMeta} fromLang={compactMeta && showOriginalLanguage ? languageLabel(t.lang, t.langCode) : undefined} plain={compactMeta && !showOriginalLanguage} /></TopicMetaItem>}
@@ -128,7 +129,7 @@ function TopicAuthor({ handle, name, reader }: { handle: string; name: TopicItem
   const title = handle === DELETED_MEMBER_HANDLE ? m.account_delete_member() : name ? `${name} (${username})` : username;
   return (
     <TopicMetaItem name="author" className="ui-help text-foreground" title={title}>
-      <AuthorLink handle={handle} name={name} reader={reader} title={title} />
+      <span className="topic-row-author-name"><AuthorLink handle={handle} name={name} reader={reader} title={title} /></span>
     </TopicMetaItem>
   );
 }

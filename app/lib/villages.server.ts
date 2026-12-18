@@ -12,6 +12,7 @@ import { villagesEnabled } from "~/lib/villages-enabled.server";
 import { SHARED_VILLAGE_KINDS } from "~/lib/villages";
 import { localizeVillages } from "~/lib/village-translations.server";
 import type { VillageReader, WithVillageTranslation } from "~/lib/village-translation-view";
+import { uploadedVillageIconUrl } from "~/lib/avatar-image.server";
 
 type Env = Record<string, string | undefined>;
 export type Village = typeof villages.$inferSelect;
@@ -223,11 +224,14 @@ export async function topicVillage(db: Db, topicId: number): Promise<PublicVilla
   return row ? { ...publicVillage(row.village), slug: await villageSlug(db, row.village.id) } : null;
 }
 
-export async function topicVillageNames(db: Db, ids: readonly number[]): Promise<Map<number, { slug: string; name: string }>> {
+export async function topicVillageNames(db: Db, ids: readonly number[]): Promise<Map<number, { slug: string; name: string; iconUrl?: string }>> {
   if (!villagesEnabled() || !ids.length) return new Map();
-  const rows = await db.select({ id: entries.id, slug: villages.slug, name: villages.name, language: villages.language }).from(entries).innerJoin(villages, eq(villages.id, entries.villageId))
+  const rows = await db.select({ id: entries.id, slug: villages.slug, name: villages.name, iconMediaId: villages.iconMediaId }).from(entries).innerJoin(villages, eq(villages.id, entries.villageId))
     .where(and(inArray(entries.id, [...ids]), sharedVillageCondition(), isNull(villages.language)));
-  return new Map(rows.filter(row => row.slug !== null).map(row => [row.id, { slug: row.slug!, name: row.name }]));
+  return new Map(rows.filter(row => row.slug !== null).map(row => {
+    const iconUrl = uploadedVillageIconUrl(row.iconMediaId);
+    return [row.id, { slug: row.slug!, name: row.name, ...(iconUrl ? { iconUrl } : {}) }];
+  }));
 }
 
 export async function assertVillagesReady(db: Db, env: Env = process.env): Promise<void> {

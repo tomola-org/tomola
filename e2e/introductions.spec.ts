@@ -58,6 +58,8 @@ test("members discover introductions through welcome and member pages while anon
     await expect(writer.locator(".topic-row").first()).toHaveAttribute("id", `q-${topicId}`);
     for (const width of [1366, 390]) {
       await writer.setViewportSize({ width, height: 900 });
+      const remark = writer.locator(`#q-${topicId} .topic-title`);
+      expect(await remark.evaluate(title => [title, title.parentElement!].every(element => getComputedStyle(element, "::after").content === "none"))).toBe(true);
       expect(await writer.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await captureScreenshot(writer, { path: `introductions-${width}.png`, fullPage: true }, "introductions");
     }

@@ -29,6 +29,23 @@ const base: TopicItem = {
   title: { text: "Title", lang: "en", kind: null, engine: null, fallback: false, stale: false, pending: false, fromBody: false },
 };
 
+it("shows an uploaded village image inside the village link, alongside its name", async () => {
+  const iconUrl = `/media/${"a".repeat(64)}-256x256.webp`;
+  const village = { slug: "sample", name: "Sample village" };
+  const topics = [
+    { ...base, village: { ...village, iconUrl } },
+    { ...base, id: 2, village },
+  ];
+  const html = await renderInRouter(() => createElement(TopicList, { topics, langParam: null, empty: "none" }));
+  const links = [...html.matchAll(/<a [^>]*href="\/v\/sample"[^>]*>(.*?)<\/a>/g)];
+  expect(links).toHaveLength(2);
+  expect(links[0][1]).toMatch(/<img\b[^>]*>/);
+  expect(links[0][1]).toContain(`src="${iconUrl}"`);
+  expect(links[0][1]).toContain('alt=""');
+  expect(links[0][1].replace(/<[^>]*>/g, "")).toBe(village.name);
+  expect(links[1][1]).toBe(village.name);
+});
+
 for (const rich of [false, true]) for (const badges of [false, true]) {
   it(`separates visible topic items structurally (optional items ${rich}, badges ${badges})`, async () => {
     const topic: TopicItem = {

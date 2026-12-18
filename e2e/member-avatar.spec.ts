@@ -49,7 +49,8 @@ test("member selects an image, sees it on their page and returns to automatic", 
   await page.goto("/u/av_settings?lang=en");
   await expect(page.locator("h1 img")).toHaveAttribute("src", uploaded!);
   await page.goto("/?lang=en");
-  await expect(page.locator(".topic-row img")).toHaveCount(0);
+  await expect(page.locator('.topic-row [data-meta-item="author"] img')).toHaveCount(0);
+  await expect(page.locator(`.topic-row img[src="${uploaded}"]`)).toHaveCount(0);
   await page.goto("/settings?lang=en"); await waitForHydration(page);
   await settings.getByRole("button", { name: en.avatar_reset, exact: true }).click();
   await expect(settings.locator("img")).toHaveAttribute("src", automatic!);

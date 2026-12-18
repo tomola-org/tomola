@@ -25,29 +25,50 @@ async function expectWordBoundaries(row: Locator) {
 }
 
 async function expectSharedColumns(rich: Locator, plain: Locator) {
-  const horizontal = (row: Locator) => row.evaluate(element => ({
-    dateStart: element.querySelector("time")!.getBoundingClientRect().left,
-    replyEnd: element.querySelector('[data-meta-item="replies"]')!.getBoundingClientRect().right,
-  }));
+  const horizontal = (row: Locator) => row.locator('[data-meta-item="replies"]').evaluate(element => element.getBoundingClientRect().right);
   expect(await horizontal(rich)).toEqual(await horizontal(plain));
-  const baselines = await rich.evaluate(row => {
+}
+
+async function expectWrappedAuthor(row: Locator, wrappedTitle: boolean) {
+  const layout = await row.evaluate(row => {
     const title = row.querySelector(".topic-title")!;
-    const author = row.querySelector('[data-meta-item="author"] a')!;
-    const range = document.createRange();
-    range.selectNodeContents(title);
-    const titleLines = new Set([...range.getClientRects()].map(rect => rect.top)).size;
-    const baseline = (element: Element) => {
+    const name = row.querySelector('[data-meta-item="author"] bdi')!;
+    const lines = (element: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return [...range.getClientRects()];
+    };
+    const baseline = (element: Element, first: boolean) => {
       const probe = document.createElement("span");
       probe.style.cssText = "display:inline-block; inline-size:0; block-size:0";
-      element.prepend(probe);
+      if (first) element.prepend(probe);
+      else element.append(probe);
       const position = probe.getBoundingClientRect().bottom;
       probe.remove();
       return position;
     };
-    return { title: baseline(title), author: baseline(author), titleLines };
+    const titleLines = lines(title), nameLines = lines(name);
+    const titleBaseline = baseline(title, false), authorBaseline = baseline(name, true);
+    const metadataTop = row.querySelector('[data-meta-item="date"]')!.getBoundingClientRect().top;
+    const titleTop = titleLines[0].top - row.getBoundingClientRect().top;
+    const nameText = name.firstChild as Text;
+    const originalName = nameText.data;
+    nameText.data = originalName.split(" ")[0];
+    const shortNameTitleTop = lines(title)[0].top - row.getBoundingClientRect().top;
+    nameText.data = originalName;
+    return {
+      titleLines: new Set(titleLines.map(rect => rect.top)).size,
+      nameLines: new Set(nameLines.map(rect => rect.top)).size,
+      titleBaseline, authorBaseline, titleTop, shortNameTitleTop,
+      nameBottom: Math.max(...nameLines.map(rect => rect.bottom)), metadataTop,
+    };
   });
-  expect(baselines.titleLines).toBeGreaterThan(1);
-  expect(Math.abs(baselines.author - baselines.title)).toBeLessThan(1);
+  if (wrappedTitle) expect(layout.titleLines).toBeGreaterThan(1);
+  else expect(layout.titleLines).toBe(1);
+  expect(layout.nameLines).toBeGreaterThan(1);
+  expect(Math.abs(layout.authorBaseline - layout.titleBaseline)).toBeLessThan(1);
+  expect(Math.abs(layout.titleTop - layout.shortNameTitleTop)).toBeLessThan(1);
+  expect(layout.nameBottom).toBeLessThanOrEqual(layout.metadataTop + 1);
 }
 
 async function expectNarrowOrder(row: Locator) {
@@ -60,7 +81,7 @@ async function expectNarrowOrder(row: Locator) {
   }
 }
 
-test("list metadata separates optional items and stays readable when it wraps", async ({ page }) => {
+test("list metadata separates optional items and stays readable when it wraps", async ({ page, browser }) => {
   test.skip(!process.env.E2E_PUBLIC_READING && process.env.E2E_VILLAGES !== "1", "The rich metadata fixture requires villages.");
   const fixture: { rich: number; plain: number } = JSON.parse(fs.readFileSync(path.join(state().dir, "meta-separators.json"), "utf8"));
   await useMember(page, "listmeta_reader@example.com");
@@ -78,8 +99,32 @@ test("list metadata separates optional items and stays readable when it wraps", 
       if (name === "rich") {
         await expect(village).toHaveAttribute("title", await village.innerText());
         expect(await village.evaluate(link => link.scrollWidth > link.clientWidth)).toBe(true);
+        const image = village.locator("img");
+        await expect(image).toBeVisible();
+        await expect(image).toHaveAttribute("alt", "");
+        const imageBounds = await village.evaluate(link => {
+          const box = link.getBoundingClientRect();
+          const image = link.querySelector("img")!.getBoundingClientRect();
+          return { above: box.top - image.top, below: image.bottom - box.bottom };
+        });
+        expect(imageBounds.above).toBeLessThan(0.1);
+        expect(imageBounds.below).toBeLessThan(0.1);
+        expect(await village.evaluate(link => {
+          const image = link.querySelector("img")!;
+          const height = link.getBoundingClientRect().height;
+          image.style.display = "none";
+          const plainHeight = link.getBoundingClientRect().height;
+          image.style.removeProperty("display");
+          return height === plainHeight;
+        })).toBe(true);
         await expect(row.getByText(formatMessage(enMessages.label_from_lang_machine, { lang: enMessages.language_name_ja }), { exact: true })).toBeVisible();
         expect(await row.locator("[data-meta-item]").count()).toBeGreaterThan(4);
+        if (width === 1366) {
+          const villageBox = (await row.locator('[data-meta-item="village"]').boundingBox())!;
+          const date = (await row.locator('[data-meta-item="date"]').boundingBox())!;
+          if (villageBox.y + villageBox.height > date.y) expect(villageBox.x + villageBox.width).toBeLessThanOrEqual(date.x);
+          else expect(villageBox.y).toBeLessThan(date.y);
+        }
         if (width === 390) {
           const lines = await row.locator("[data-meta-item]").evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size);
           expect(lines).toBeGreaterThan(1);
@@ -92,14 +137,68 @@ test("list metadata separates optional items and stays readable when it wraps", 
   await visitListRow(page, "/latest?lang=en", latestRow);
   const plainRow = latestRow.locator("..").locator(`#q-${fixture.plain}`);
   await expect(plainRow).toBeVisible();
+  let wideText = "";
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(() => document.fonts.ready.then(() => true));
     await expectWordBoundaries(latestRow);
     await expect(latestRow.locator('[data-meta-item="translation"] [data-slot="badge"]')).toHaveCount(1);
-    if (width === 1366) await expectSharedColumns(latestRow, plainRow);
-    else await expectNarrowOrder(latestRow);
+    const text = (await latestRow.innerText()).replace(/\s+/g, "");
+    if (width === 1366) {
+      await expectSharedColumns(latestRow, plainRow);
+      await expectWrappedAuthor(latestRow, true);
+      await expectWrappedAuthor(plainRow, false);
+      const titleLink = latestRow.locator(".topic-title");
+      const leaders = await titleLink.evaluate(title => {
+        const heading = title.parentElement!;
+        const matching = getComputedStyle(heading, "::after").content;
+        const link = getComputedStyle(title, "::after").content;
+        heading.dir = getComputedStyle(heading).direction === "ltr" ? "rtl" : "ltr";
+        const opposite = getComputedStyle(heading, "::after").content;
+        heading.dir = "auto";
+        title.setAttribute("data-remark", "true");
+        const remark = getComputedStyle(heading, "::after").content;
+        title.removeAttribute("data-remark");
+        return { matching, link, opposite, remark };
+      });
+      expect(leaders).toEqual({ matching: '""', link: "none", opposite: "none", remark: "none" });
+      const focusedTitle = plainRow.locator(".topic-title");
+      await focusedTitle.focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await expect(focusedTitle).toBeFocused();
+      const outlineRoom = await focusedTitle.evaluate(title => {
+        const style = getComputedStyle(title);
+        const heading = title.parentElement!.getBoundingClientRect();
+        const link = title.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        return {
+          visible: title.matches(":focus-visible") && style.outlineStyle !== "none",
+          room: link.left - heading.left - parseFloat(style.outlineWidth) - parseFloat(style.outlineOffset),
+          extraWidth: link.right - range.getBoundingClientRect().right,
+        };
+      });
+      expect(outlineRoom.visible).toBe(true);
+      expect(outlineRoom.room).toBeGreaterThanOrEqual(-0.1);
+      expect(outlineRoom.extraWidth).toBeLessThan(1);
+      wideText = text;
+    } else {
+      await expectNarrowOrder(latestRow);
+      expect(text).toBe(wideText);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  if (test.info().config.metadata.publicReading) {
+    const guest = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    try {
+      const guestPage = await guest.newPage();
+      const row = guestPage.locator(`#q-${fixture.plain}`);
+      await visitListRow(guestPage, "/latest?lang=en", row);
+      await guestPage.evaluate(() => document.fonts.ready.then(() => true));
+      await expect(row.locator('[data-meta-item="author"] a')).toHaveCount(0);
+      await expectWrappedAuthor(row, false);
+    } finally { await guest.close(); }
   }
   for (const locale of ["en", "ja"]) {
     if (locale === "ja") {
