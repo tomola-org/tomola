@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { invitations, jobs, profiles, rateLimits, suspendedEmailHashes, villages } from "~/lib/db/schema";
 import { createInvitation, findValidInvitationByToken, hashInvitationToken, markInvitationUsed } from "~/lib/invitations.server";
 import { parseInvitationEmails } from "~/lib/operator-invitations.server";
@@ -97,7 +97,7 @@ it("charges only created unique invitations and returns links without sending ma
     { email: "bulk_links_a@example.com", status: "created", url: expect.stringContaining("/invite/") },
     { status: "member" }, { status: "invalid" }, { email: "bulk_links_b@example.com", status: "created", url: expect.stringContaining("/invite/") },
   ] });
-  expect(await pending()).toHaveLength(2);
+  expect((await pending()).map(row => row.deliveryStatus)).toEqual([null, null]);
   expect(await allowance()).toBe(2);
   expect(box.sent).toEqual([]);
 });
@@ -175,11 +175,12 @@ it("rolls back creation and allowance for an invalid village", async () => {
 });
 
 it.each([
-  { metadata: "code", kind: "EAUTH" },
+  { metadata: "code", kind: "EAUTH", rejected: true },
+  { metadata: "rejection", kind: "EMESSAGE", rejected: true },
   { metadata: "name", kind: "TypeError" },
   { metadata: "unsafe", kind: "Error" },
   { metadata: "primitive", kind: "Error" },
-])("revokes failed delivery and logs only its safe kind with $metadata metadata", async ({ metadata, kind }) => {
+])("revokes only definite failures and logs only the safe kind with $metadata metadata", async ({ metadata, kind, rejected }) => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   const secrets: string[] = [];
   const transport = { kind: "memory" as const, async send(mail: Parameters<typeof box.transport.send>[0]) {
@@ -190,6 +191,7 @@ it.each([
       if (metadata === "primitive") throw message;
       const error = new TypeError(message);
       if (metadata === "code") throw Object.assign(error, { code: "EAUTH" });
+      if (metadata === "rejection") throw Object.assign(error, { code: "EMESSAGE", responseCode: 550 });
       if (metadata === "unsafe") throw Object.assign(error, { name: message, code: url[1] });
       throw error;
     }
@@ -197,14 +199,34 @@ it.each([
   } };
   globalMail.__tomolaMailer = createMailer(transport, "tomola <no-reply@example.org>");
   expect(await post({ email: "bulk_failed@example.com\nbulk_success@example.com", sendEmail: "1", mailLocale: "ja", note: "Private delivery note" }))
-    .toMatchObject({ error: null, results: [{ status: "send_failed" }, { status: "sent" }] });
-  expect((await pending()).find(row => row.email === "bulk_failed@example.com")?.revokedAt).toBeInstanceOf(Date);
+    .toMatchObject({ error: null, results: [{ status: rejected ? "send_failed" : "unknown" }, { status: "sent" }] });
+  expect((await pending()).find(row => row.email === "bulk_failed@example.com")).toMatchObject(rejected
+    ? { revokedAt: expect.any(Date), deliveryStatus: "failed" } : { revokedAt: null, deliveryStatus: "unknown" });
   expect(box.sent).toHaveLength(1);
   expect(await allowance()).toBe(2);
-  expect(log.mock.calls).toEqual([[`[invitations] Email delivery failed: ${kind}`]]);
+  expect(log.mock.calls).toEqual([[`[invitations] Email delivery ${rejected ? "failed" : "unknown"}: ${kind}`]]);
   const output = log.mock.calls.flat().join("\n");
   expect(output).not.toMatch(/[\r\n]/u);
   for (const secret of secrets) expect(output).not.toContain(secret);
+});
+
+it.each(["ETIMEDOUT", "ECONNRESET", "ECONNECTION"])("keeps the original link active after acceptance followed by %s", async code => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const transport = { kind: "memory" as const, async send(mail: Parameters<typeof box.transport.send>[0]) {
+    await box.transport.send(mail);
+    throw Object.assign(new Error(mail.text), { code });
+  } };
+  globalMail.__tomolaMailer = createMailer(transport, "tomola <no-reply@example.org>");
+  const form = { email: "ambiguous@example.com", sendEmail: "1", mailLocale: "en" };
+  expect(await post(form)).toMatchObject({ results: [{ status: "unknown" }] });
+  const token = /\/invite\/([A-Za-z0-9_-]+)/.exec(box.sent[0].text)![1];
+  const original = await findValidInvitationByToken(h.db, token);
+  expect(original).toMatchObject({ deliveryStatus: "unknown", revokedAt: null });
+  expect(await post({ intent: "reissue", confirm: "1", id: original!.id })).toMatchObject({ error: "changed" });
+  expect(await post(form)).toMatchObject({ results: [{ status: "existing" }] });
+  expect(box.sent).toHaveLength(1);
+  expect(await allowance()).toBe(1);
+  expect(log.mock.calls).toEqual([[`[invitations] Email delivery unknown: ${code}`]]);
 });
 
 it("redacts invitation content in the development transport", async () => {
@@ -253,4 +275,84 @@ it.each([1, 2])("shows message sharing only for a single result with a link, giv
   expect(html.includes('id="invitation-message"')).toBe(count === 1);
   expect(html.includes(m.invites_copy_message())).toBe(count === 1);
   expect(box.sent).toEqual([]);
+});
+
+it("recovers the unsent tail after a lost receipt without resending the uncertain email", async () => {
+  // The transport has accepted the second message when the server loses its DB write.
+  const emails = ["delivered@example.com", "uncertain@example.com", "waiting@example.com"];
+  await h.db.execute(sql`create function stop_receipt() returns trigger language plpgsql as $$
+    begin raise exception 'simulated lost receipt'; end $$`);
+  try {
+    await h.db.execute(sql`create trigger stop_receipt before update on invitations for each row
+      when (new.email = 'uncertain@example.com' and new.delivery_status = 'sent') execute function stop_receipt()`);
+    await expect(post({ email: emails.join("\n"), sendEmail: "1", mailLocale: "ja", note: "Original note" })).rejects.toThrow();
+  } finally {
+    await h.db.execute(sql`drop trigger if exists stop_receipt on invitations`);
+    await h.db.execute(sql`drop function stop_receipt()`);
+  }
+  expect(box.sent.map(mail => mail.to)).toEqual(emails.slice(0, 2));
+  const history = await loader(h.args(h.request("/invites/new", { as: "bulk_operator" })));
+  const rows = emails.map(email => history.invitations.find(row => row.email === email)!);
+  expect(rows.map(row => row.deliveryStatus)).toEqual(["sent", "unknown", "pending"]);
+  for (const row of rows) expect(row.status).toBe("valid");
+  const form = { intent: "reissue", id: rows[2].id, confirm: "1" };
+  for (const row of rows.slice(0, 2)) expect(await post({ ...form, id: row.id })).toMatchObject({ error: "changed" });
+  expect(await post({ email: emails.join("\n"), sendEmail: "1", mailLocale: "en" }))
+    .toMatchObject({ results: emails.map(() => ({ status: "existing" })) });
+  expect(await allowance()).toBe(3);
+  expect(await post({ ...form, email: "other@example.com", note: "Tampered", mailLocale: "en" }))
+    .toMatchObject({ error: null, results: [{ email: emails[2], status: "sent" }] });
+  expect(box.sent.map(mail => mail.to)).toEqual(emails);
+  expect(box.sent[2].text).toContain("Original note");
+  expect(box.sent[2].text).toContain(m.mail_signup_invitation_about({}, { locale: "ja" }));
+  const reissued = (await pending()).filter(row => row.email === emails[2]);
+  expect(reissued.find(row => row.id === form.id)?.revokedAt).toBeInstanceOf(Date);
+  expect(reissued.filter(row => !row.revokedAt)).toMatchObject([{ deliveryStatus: "sent", deliveryLocale: null }]);
+  expect(await post(form)).toMatchObject({ error: "changed" });
+  expect(await allowance()).toBe(4);
+  expect(box.sent).toHaveLength(3);
+});
+
+it("requires confirmation, fresh operator authority, ownership and available allowance for reissue", async () => {
+  const invitation = await createInvitation(h.db, { createdBy: h.ids.bulk_operator, email: "awaiting@example.com", deliveryLocale: "en" });
+  const form = { intent: "reissue", id: invitation.id, confirm: "1" };
+  expect(await h.outcome(() => post({ ...form, confirm: "" }))).toMatchObject({ status: 400 });
+  expect(await h.outcome(() => post(form, "bulk_member"))).toMatchObject({ status: 400 });
+  vi.stubEnv("OPERATOR_EMAILS", "bulk_operator@example.com,bulk_member@example.com");
+  expect(await post(form, "bulk_member")).toMatchObject({ error: "changed" });
+  await withStaleSession(h, "bulk_operator", async () => {
+    expectModerationReauthentication(await h.outcome(() => post(form)), "/invites/new");
+  });
+  expect(await allowance()).toBe(0);
+  for (let i = 0; i < 20; i++) await hitMemberLimit(h.db, "invitation", h.ids.bulk_operator);
+  expect(await post(form)).toMatchObject({ data: { error: "bulk_rate_limited" }, init: { status: 429 } });
+  expect(await findValidInvitationByToken(h.db, invitation.token)).toMatchObject({ deliveryStatus: "pending" });
+  expect(box.sent).toHaveLength(0);
+});
+
+it("does not send the original when its pending row is replaced during an earlier send", async () => {
+  const emails = ["during_first@example.com", "during_second@example.com"];
+  let replacement;
+  const transport = { kind: "memory" as const, async send(mail: Parameters<typeof box.transport.send>[0]) {
+    if (mail.to === emails[0]) {
+      const rows = await pending();
+      const original = rows.find(row => row.email === emails[1])!;
+      replacement = await post({ intent: "reissue", confirm: "1", id: original.id });
+    }
+    await box.transport.send(mail);
+  } };
+  globalMail.__tomolaMailer = createMailer(transport, "tomola <no-reply@example.org>");
+  expect(await post({ email: emails.join("\n"), sendEmail: "1", mailLocale: "en" }))
+    .toMatchObject({ results: [{ status: "sent" }, { status: "changed" }] });
+  expect(replacement).toMatchObject({ results: [{ status: "sent" }] });
+  expect(box.sent.map(mail => mail.to).sort()).toEqual(emails);
+});
+
+it("allows a fresh invitation after expiry or revocation", async () => {
+  const email = "previous@example.com";
+  await createInvitation(h.db, { createdBy: h.ids.bulk_operator, email, ttlDays: -1 });
+  expect(await post({ email })).toMatchObject({ results: [{ status: "created" }] });
+  const valid = (await pending()).find(row => row.expiresAt > new Date())!;
+  await post({ intent: "revoke", id: valid.id });
+  expect(await post({ email })).toMatchObject({ results: [{ status: "created" }] });
 });

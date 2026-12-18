@@ -258,14 +258,14 @@ export async function completeAccountDeletion(db: Db, id: string, opts: { now?: 
       case when value in (${userId}, ${profile.handle}) then to_jsonb(${DELETED_MEMBER_HANDLE}::text) else ${villageEvents.detail}->key end), '{}'::jsonb)
       from jsonb_each_text(${villageEvents.detail}))` })
       .where(sql`exists (select 1 from jsonb_each_text(${villageEvents.detail}) where value in (${userId}, ${profile.handle}))`);
-    await tx.update(invitations).set({ email: null }).where(eq(invitations.email, account.email));
+    await tx.update(invitations).set({ email: null, deliveryStatus: null, deliveryLocale: null }).where(eq(invitations.email, account.email));
     await tx.update(invitations).set({ usedBy: null }).where(eq(invitations.usedBy, userId));
     await tx.update(sharedInvitationUses).set({ usedBy: null }).where(eq(sharedInvitationUses.usedBy, userId));
     await tx.update(sharedInvitations).set({ createdBy: null, revokedAt: sql`coalesce(${sharedInvitations.revokedAt}, ${now})` })
       .where(eq(sharedInvitations.createdBy, userId));
     // Lock and erase the parent first. Concurrent note reads and final writes
     // must finish before deletion or observe the erased source after commit.
-    const issued = await tx.update(invitations).set({ createdBy: null, note: null, noteLang: null }).where(eq(invitations.createdBy, userId)).returning({ id: invitations.id });
+    const issued = await tx.update(invitations).set({ createdBy: null, note: null, noteLang: null, deliveryLocale: null }).where(eq(invitations.createdBy, userId)).returning({ id: invitations.id });
     if (issued.length) {
       const ids = issued.map(row => row.id);
       const work = and(eq(jobs.kind, TRANSLATE_INVITATION_NOTE_JOB), inArray(sql`${jobs.payload}->>'invitationId'`, ids))!;

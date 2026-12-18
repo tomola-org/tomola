@@ -28,14 +28,14 @@ export async function lockSignupVillage(tx: Tx, userId: string, villageId: strin
   return !!membership;
 }
 
-export async function createSignupInvitation(db: Db, userId: string, email: string, villageId: string | null, note = "") {
+export async function createSignupInvitation(db: Db, userId: string, email: string, villageId: string | null, note = "", deliveryLocale: string | null = null) {
   return db.transaction(async tx => {
     if (villageId) {
       // Match the profile -> village order used by ownership changes and ending.
       await tx.select({ id: profiles.userId }).from(profiles).where(eq(profiles.userId, userId)).for("update");
       if (!await lockSignupVillage(tx, userId, villageId)) return null;
     }
-    return createInvitation(tx, { email, createdBy: userId, villageId, note });
+    return createInvitation(tx, { email, createdBy: userId, villageId, note, deliveryLocale });
   });
 }
 

@@ -36,6 +36,21 @@ test("an operator sends a batch and shares a single manually created invitation"
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await captureScreenshot(page, { path: `operator-bulk-invites-${width}.png`, fullPage: true }, "operator-bulk-invites");
   }
+  const waiting = page.getByRole("listitem").filter({ hasText: "bulk_waiting@example.com" })
+    .filter({ hasText: m.invites_delivery_pending });
+  const sendAgain = waiting.getByRole("button", { name: m.invites_reissue, exact: true });
+  const address = page.getByLabel(m.invites_bulk_emails, { exact: true });
+  await address.fill("still_writing@example.com");
+  const beforeReissue = logSize();
+  await sendAgain.click();
+  const confirm = waiting.getByRole("checkbox");
+  await expect(confirm).toBeFocused();
+  await confirm.check();
+  await sendAgain.click();
+  await expect(waiting).toHaveCount(0);
+  await expect(results).toContainText(m.invites_result_sent);
+  await mailFor("bulk_waiting@example.com", beforeReissue, { body: text => invitationLink.test(text) });
+  await expect(address).toHaveValue("still_writing@example.com");
   await linkOnly.check();
   await expect(mailLanguage).toBeHidden();
   const beforeLinkOnly = logSize();

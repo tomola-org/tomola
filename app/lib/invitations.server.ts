@@ -30,7 +30,7 @@ export function hashInvitationToken(token: string): string {
 
 export async function createInvitation(
   db: Db,
-  input: { email: string; createdBy?: string | null; villageId?: string | null; note?: string; ttlDays?: number; now?: Date },
+  input: { email: string; createdBy?: string | null; villageId?: string | null; note?: string; deliveryLocale?: string | null; ttlDays?: number; now?: Date },
 ): Promise<{ id: string; token: string; email: string; expiresAt: Date }> {
   const now = input.now ?? new Date();
   const email = normalizeEmail(input.email);
@@ -50,6 +50,8 @@ export async function createInvitation(
     villageId: input.villageId ?? null,
     note: note || null,
     noteLang,
+    deliveryLocale: input.deliveryLocale,
+    deliveryStatus: input.deliveryLocale ? "pending" : null,
     createdAt: now,
     expiresAt,
   });
@@ -143,6 +145,7 @@ export type InvitationRow = {
   createdAt: Date;
   expiresAt: Date;
   status: InvitationStatus;
+  deliveryStatus: Invitation["deliveryStatus"];
   usedAt: Date | null;
   // Created user's handle. Null if the user exists but has not completed handle registration; usedByExists is then true.
   usedByHandle: string | null;
@@ -165,6 +168,7 @@ export async function listInvitations(db: Db, opts: { limit?: number; now?: Date
       expiresAt: invitations.expiresAt,
       usedAt: invitations.usedAt,
       revokedAt: invitations.revokedAt,
+      deliveryStatus: invitations.deliveryStatus,
       usedByHandle: usedByProfile.handle,
       usedByUserId: usedByUser.id,
     })
@@ -182,6 +186,7 @@ export async function listInvitations(db: Db, opts: { limit?: number; now?: Date
     createdAt: r.createdAt,
     expiresAt: r.expiresAt,
     status: r.usedAt ? "used" : r.revokedAt ? "revoked" : r.expiresAt <= now ? "expired" : "valid",
+    deliveryStatus: r.deliveryStatus,
     usedAt: r.usedAt,
     usedByHandle: r.usedByHandle,
     usedByExists: r.usedByUserId !== null,
@@ -189,7 +194,7 @@ export async function listInvitations(db: Db, opts: { limit?: number; now?: Date
 }
 
 export async function revokeInvitation(db: Db, actorId: string, id: string, opts: { operator?: boolean; now?: Date } = {}): Promise<boolean> {
-  const rows = await db.update(invitations).set({ revokedAt: opts.now ?? new Date() })
+  const rows = await db.update(invitations).set({ revokedAt: opts.now ?? new Date(), deliveryLocale: null })
     .where(and(eq(invitations.id, id), opts.operator ? undefined : eq(invitations.createdBy, actorId), isNull(invitations.usedAt), isNull(invitations.revokedAt)))
     .returning({ id: invitations.id });
   return rows.length > 0;
@@ -199,5 +204,5 @@ export async function pruneInvitationRecipients(db: Db, now = new Date(), result
   await drainRetentionRows(db, "invitation_recipients", invitations, and(isNotNull(invitations.email), or(
     lte(invitations.usedAt, daysBefore(now, RETENTION.usedInvitationDays)),
     and(isNull(invitations.usedAt), lte(invitations.expiresAt, daysBefore(now, RETENTION.expiredInvitationDays))),
-  ))!, results, sql`email = null`);
+  ))!, results, sql`email = null, delivery_locale = null, delivery_status = null`);
 }

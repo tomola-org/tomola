@@ -53,7 +53,7 @@ describe("invitations", () => {
     const db = await createTestDb();
     const now = new Date("2030-01-01T00:00:00Z");
     const ago = (days: number) => new Date(now.getTime() - days * 86_400_000);
-    const expired = await createInvitation(db, { email: "expired@example.com", now: ago(31), ttlDays: 1 });
+    const expired = await createInvitation(db, { email: "expired@example.com", deliveryLocale: "ja", now: ago(31), ttlDays: 1 });
     const recentlyExpired = await createInvitation(db, { email: "recently-expired@example.com", now: ago(30), ttlDays: 1 });
     const used = await createInvitation(db, { email: "used@example.com", now: ago(31) });
     const recentlyUsed = await createInvitation(db, { email: "recently-used@example.com", now: ago(31), ttlDays: 3 });
@@ -63,7 +63,7 @@ describe("invitations", () => {
 
     await pruneInvitationRecipients(db, now);
     const rows = new Map((await db.select().from(invitations)).map(row => [row.id, row]));
-    expect(rows.get(expired.id)).toMatchObject({ email: null, usedAt: null });
+    expect(rows.get(expired.id)).toMatchObject({ email: null, deliveryStatus: null, deliveryLocale: null, usedAt: null });
     expect(rows.get(used.id)).toMatchObject({ email: null, usedAt: ago(30) });
     for (const kept of [recentlyExpired, recentlyUsed, valid]) expect(rows.get(kept.id)?.email).toBe(kept.email);
   });

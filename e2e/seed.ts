@@ -229,6 +229,8 @@ try {
   await seedConfirmReasons(relatedDb);
   const { seedMembers } = await import("./seed-members");
   await seedMembers(relatedDb, path.dirname(process.env.PGLITE_DATA_DIR!), process.env.BETTER_AUTH_URL!);
+  const [sender] = await relatedDb.select({ id: user.id }).from(user).where(eq(user.email, "invite_bulk_operator@example.com"));
+  await createInvitation(relatedDb, { email: "bulk_waiting@example.com", createdBy: sender.id, deliveryLocale: "en" });
   const { seedDraftConfirmations } = await import("./seed-draft-confirmations");
   await seedDraftConfirmations(relatedDb, path.dirname(process.env.PGLITE_DATA_DIR!));
   // A charged failure with only input usage, in a separate budget from public translations.

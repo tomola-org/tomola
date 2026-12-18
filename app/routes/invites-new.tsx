@@ -1,3 +1,4 @@
+import { InvitationDelivery } from "~/components/invitation-delivery";
 import { InvitationLink } from "~/components/invitation-link";
 import { InvitationTabs } from "~/components/invitation-tabs";
 import { InvitationVillageSelect } from "~/components/invitation-village-select";
@@ -40,7 +41,8 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   const rows = await listInvitations(db, { createdBy: user.id });
   // Account identities linked to recipient addresses are operator-only data.
   return { operator, mailLanguages: operator ? enabledLangs() : [], locale: getLocale(), batchMax: OPERATOR_INVITATION_BATCH_MAX,
-    villages: await signupVillageChoices(db, user.id), ttlDays: INVITATION_TTL_DAYS, invitations: rows.map(({ id, email, status, createdAt, expiresAt }) => ({ id, email, status, createdAt: createdAt.toISOString(), expiresAt: expiresAt.toISOString() })) };
+    villages: await signupVillageChoices(db, user.id), ttlDays: INVITATION_TTL_DAYS, invitations: rows.map(({ id, email, status, deliveryStatus, createdAt, expiresAt }) => ({
+      id, email, status, deliveryStatus: operator ? deliveryStatus : null, createdAt: createdAt.toISOString(), expiresAt: expiresAt.toISOString() })) };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -57,7 +59,7 @@ export async function action({ request }: Route.ActionArgs) {
   const multipleEmails = emailValues.length > 1 || emailValues.some(value => value.split(/[\s,;]+/u).filter(Boolean).length > 1);
   const emails = parseInvitationEmails(emailValues);
   // Reject forged operator fields before the ordinary invitation-visibility gate.
-  if (!operator && (multipleEmails || form.has("sendEmail") || form.has("mailLocale"))) {
+  if (!operator && (intent === "reissue" || multipleEmails || form.has("sendEmail") || form.has("mailLocale"))) {
     return data({ url: null, error: "invalid_operator_request" as const }, { status: 400 });
   }
   if (!canCreateInvitations(operator)) throw data("Not found", { status: 404 });
@@ -69,16 +71,23 @@ export async function action({ request }: Route.ActionArgs) {
   await requireWriter(request);
   if (operator) {
     await requirePrivilegedWriteSession(request);
-    const note = invitationNoteText(form.get("note") ?? "");
-    if (note === null) return { url: null, error: "invalid_note" as const };
-    if (!emails.length) return { url: null, error: "invalid_email" as const };
-    const locale = mailLocale(form.get("mailLocale") ?? getLocale());
-    if (!locale) return data({ url: null, error: "invalid_mail_locale" as const }, { status: 400 });
-    const outcome = await createOperatorInvitations(db, user, { emails, villageId: String(form.get("villageId") ?? "") || null,
-      note, sendEmail: form.get("sendEmail") === "1", locale });
+    const reissue = intent === "reissue";
+    let input;
+    if (reissue) {
+      if (form.get("confirm") !== "1") throw data("Bad request", { status: 400 });
+      input = { reissueId: String(form.get("id") ?? "") };
+    } else {
+      const note = invitationNoteText(form.get("note") ?? "");
+      if (note === null) return { url: null, error: "invalid_note" as const };
+      if (!emails.length) return { url: null, error: "invalid_email" as const };
+      const locale = mailLocale(form.get("mailLocale") ?? getLocale());
+      if (!locale) return data({ url: null, error: "invalid_mail_locale" as const }, { status: 400 });
+      input = { emails, villageId: String(form.get("villageId") ?? "") || null, note, sendEmail: form.get("sendEmail") === "1", locale };
+    }
+    const outcome = await createOperatorInvitations(db, user, input);
     if (outcome.error === "rate_limited" && outcome.rate) return data({ url: null, error: "bulk_rate_limited" as const, remaining: outcome.rate.remaining }, { status: 429, headers: rateLimitHeaders(outcome.rate) });
     if (outcome.error) return { url: null, error: outcome.error };
-    return { url: null, error: null, results: outcome.results };
+    return { url: null, error: null, reissue, results: outcome.results };
   }
   const email = parseEmail(String(form.get("email") ?? ""));
   if (!email) return { url: null, error: "invalid_email" as const };
@@ -106,7 +115,7 @@ export default function InvitesNew({ actionData, loaderData }: Route.ComponentPr
   // A created invitation empties the recipient and note, so a filled form is not mistaken for an unsent one.
   // The village, mail and language choices stay for the next invitation.
   useEffect(() => {
-    if (!actionData || actionData.error || (!actionData.url && !("results" in actionData))) return;
+    if (!actionData || actionData.error || ("reissue" in actionData && actionData.reissue) || (!actionData.url && !("results" in actionData))) return;
     for (const name of ["email", "note"]) {
       const field = formRef.current?.elements.namedItem(name);
       if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.value = "";
@@ -157,6 +166,7 @@ export default function InvitesNew({ actionData, loaderData }: Route.ComponentPr
           {loaderData.operator ? m.invites_bulk_submit() : m.invites_submit()}
         </Button>
       </Form>
+      {actionData?.error === "changed" && <p role="alert" className="text-destructive">{m.invites_delivery_changed()}</p>}
       {actionData?.error === "invalid_email" && <p className="text-destructive">{m.invites_invalid_email()}</p>}
       {actionData?.error === "invalid_note" && <p id="note-error" role="alert" className="text-destructive">{m.invites_note_invalid({ max: INVITATION_NOTE_MAX })}</p>}
       {actionData?.error === "self_invitation" && <p role="alert" className="text-destructive">{m.invites_self()}</p>}
@@ -182,6 +192,14 @@ export default function InvitesNew({ actionData, loaderData }: Route.ComponentPr
           <span>{invitation.email ?? m.invites_recipient_removed()}</span>
           <span className="ui-meta text-muted-foreground"><LocalTime iso={invitation.createdAt} /></span>
           <span>{invitation.status === "valid" ? m.admin_invitations_status_valid() : invitation.status === "used" ? m.admin_invitations_status_used() : invitation.status === "revoked" ? m.invites_revoked() : m.admin_invitations_status_expired()}</span>
+          <InvitationDelivery invitation={invitation} />
+          {loaderData.operator && invitation.status === "valid" && invitation.deliveryStatus === "pending" &&
+            <Form method="post" className="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="intent" value="reissue" />
+              <input type="hidden" name="id" value={invitation.id} />
+              <label><input type="checkbox" required name="confirm" value="1" /> {m.invites_reissue_confirm()}</label>
+              <Button type="submit" disabled={navigation.state !== "idle"}>{m.invites_reissue()}</Button>
+            </Form>}
           {invitation.status === "valid" && <span className="ui-meta text-muted-foreground">{m.invites_until()} <LocalTime iso={invitation.expiresAt} /></span>}
           {invitation.status === "valid" && <Form method="post"><input type="hidden" name="intent" value="revoke" /><input type="hidden" name="id" value={invitation.id} /><Button type="submit" variant="outline">{m.invites_revoke()}</Button></Form>}
         </li>)}</ul>
@@ -193,7 +211,7 @@ export default function InvitesNew({ actionData, loaderData }: Route.ComponentPr
 function invitationStatusText(status: OperatorInvitationStatus): string {
   const messages = { sent: m.invites_result_sent, created: m.invites_result_created, member: m.invites_result_member,
     existing: m.invites_result_existing, ineligible: m.invites_result_ineligible, invalid: m.invites_invalid_email,
-    self: m.invites_self, send_failed: m.invites_result_send_failed };
+    self: m.invites_self, send_failed: m.invites_result_send_failed, unknown: m.invites_delivery_unknown, changed: m.invites_delivery_changed };
   return messages[status]();
 }
 

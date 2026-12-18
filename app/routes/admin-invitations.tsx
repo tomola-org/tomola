@@ -1,3 +1,4 @@
+import { InvitationDelivery } from "~/components/invitation-delivery";
 import { SharedInvitationUsesTable } from "~/components/shared-invitation-uses-table";
 import { SharedInvitationsTable } from "~/components/shared-invitations-table";
 import { listSharedInvitations, listSharedInvitationUses, revokeSharedInvitation } from "~/lib/shared-invitations.server";
@@ -83,7 +84,7 @@ export default function AdminInvitations({ loaderData }: Route.ComponentProps) {
                     <TableCell className="py-1 pe-3">
                       <time dateTime={r.expiresAt.toISOString()}>{when(r.expiresAt)}</time>
                     </TableCell>
-                    <TableCell className="py-1 pe-3">{statusLabel(r.status)}{r.status === "valid" && <Form method="post"><input type="hidden" name="intent" value="revoke" /><input type="hidden" name="id" value={r.id} /><Button type="submit" variant="outline">{m.invites_revoke()}</Button></Form>}</TableCell>
+                    <TableCell className="py-1 pe-3">{statusLabel(r.status)}<InvitationDelivery invitation={r} />{r.status === "valid" && <Form method="post"><input type="hidden" name="intent" value="revoke" /><input type="hidden" name="id" value={r.id} /><Button type="submit" variant="outline">{m.invites_revoke()}</Button></Form>}</TableCell>
                     <TableCell className="py-1 pe-3">
                       {r.status !== "used"
                         ? "—"
