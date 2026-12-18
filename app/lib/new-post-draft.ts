@@ -1,4 +1,4 @@
-import { localDraftKey, olderLocalDraftKey, orBlank, pendingDraftPrefix, readLocalDraft, writeLocalDraft, removeLocalDraft, type DraftStore, type LocalDraft } from "./local-draft";
+import { draftWriter, localDraftKey, olderLocalDraftKey, orBlank, pendingDraftPrefix, readLocalDraft, writeLocalDraft, removeLocalDraft, type DraftStore, type LocalDraft } from "./local-draft";
 import { sameDraft } from "./set-aside-drafts";
 
 let firstEntry = true;
@@ -39,10 +39,10 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
   // them durable and read legacy slots live, rather than caching a tab copy.
   const aside = (name: string) => name.startsWith(olderLocalDraftKey(key)) || name.startsWith(pending);
   const read = (name: string) => aside(name) ? readLocalDraft(name) ?? (storage ? readLocalDraft(name, storage) : null) : memory.get(name) ?? (storage ? readLocalDraft(tabKey(name), storage) : null);
-  const write = (name: string, value: LocalDraft, backedUp = false) => {
+  const write = (name: string, value: LocalDraft, backedUp = false, put = draftWriter(value)) => {
     memory.set(name, value);
     if (!storage) return false;
-    if (writeLocalDraft(tabKey(name), value, storage)) return true;
+    if (put(tabKey(name), storage)) return true;
     // A failed replacement leaves the old tab value intact. Do not restore
     // that value over a newer device copy or acknowledged server save.
     if (backedUp) removeLocalDraft(tabKey(name), storage);
@@ -84,8 +84,9 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
     if (backup) {
       const recovered = { ...backup, editor };
       // A full device must not turn recovery into a tab-only copy.
-      const copied = source && (!undelivered(recovered) || writeLocalDraft(deviceKey, recovered));
-      write(key, recovered, Boolean(copied || backup === device));
+      const put = draftWriter(recovered);
+      const copied = source && (!undelivered(recovered) || put(deviceKey));
+      write(key, recovered, Boolean(copied || backup === device), put);
       if (copied) releaseSource();
     }
   }
@@ -108,9 +109,10 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
     // rather than merely the tab copy, is confirmed. It is now unsent writing.
     writeDurable(name, value) {
       const record = { ...value, pending: true, editor };
-      if (name !== key || !writeLocalDraft(deviceKey, record)) return false;
+      const put = draftWriter(record);
+      if (name !== key || !put(deviceKey)) return false;
       releaseSource();
-      write(name, record, true);
+      write(name, record, true, put);
       return true;
     },
     write(name, value) {
@@ -121,8 +123,9 @@ export function newPostDraftStore(owner: string, scope: string): DraftStore & { 
       if (value.pending === undefined && same && (same.body !== value.body || orBlank(same.title) !== orBlank(value.title))) record.pending = true;
       if (name !== key) return write(name, record);
       if (undelivered(record) && (record.body.trim() || orBlank(record.title).trim())) {
-        const durable = writeLocalDraft(deviceKey, record);
-        write(name, record, durable);
+        const put = draftWriter(record);
+        const durable = put(deviceKey);
+        write(name, record, durable, put);
         if (durable) releaseSource();
         return durable;
       }

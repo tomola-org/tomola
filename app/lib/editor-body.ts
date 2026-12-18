@@ -1,10 +1,10 @@
-import { bodyLength, bodyLimit, MAX_BODY_BYTES, type BodyKind } from "./body-length";
+import { bodyLength, bodyLimit, withinBodyBytes, type BodyKind } from "./body-length";
 import { bodyLimitMessage } from "./entry-error-message";
 import { possiblePastedBodies } from "./pasted-body";
 
 function measure(value: string, kind: BodyKind) {
   const length = bodyLength(value, kind);
-  const bytesOver = new TextEncoder().encode(value).byteLength > MAX_BODY_BYTES;
+  const bytesOver = !withinBodyBytes(value);
   return { kind, length, bytesOver, valid: !bytesOver && length <= bodyLimit(kind) };
 }
 
