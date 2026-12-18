@@ -121,9 +121,10 @@ it("logout clears legacy, independent and session records and invalidates delaye
   expect(keepDraft(key, record, owned)).toBe(false);
 });
 
-it("isolates owners and preserves the existing reply-family deletion boundary", () => {
+it("isolates owners and preserves the legacy reply-family deletion boundary", () => {
+  const legacy = { ...record, editor: undefined };
   const other = localDraftKey("other", "reply:1:"), anotherThread = localDraftKey("writer", "reply:2:");
-  keepDraft(key, record); keepDraft(`${key}42`, record); keepDraft(other, record); keepDraft(anotherThread, record);
+  keepDraft(key, legacy); keepDraft(`${key}42`, legacy); keepDraft(other, legacy); keepDraft(anotherThread, legacy);
   const owned = draftStoreForOwner("writer", localDraftStore);
   expect(setAsideDrafts(other, owned)).toEqual([]);
   expect(keepDraft(other, record, owned)).toBe(false);
@@ -132,4 +133,16 @@ it("isolates owners and preserves the existing reply-family deletion boundary", 
   expect(setAsideDrafts(`${key}42`)).toEqual([]);
   expect(setAsideDrafts(other)).toHaveLength(1);
   expect(setAsideDrafts(anotherThread)).toHaveLength(1);
+});
+
+it("reply-family cleanup leaves ongoing edits and their set-asides available on the same thread", () => {
+  const target = `${key}42`;
+  writeLocalDraft(key, record);
+  writeLocalDraft(target, { ...record, editor: "another-editor" });
+  keepDraft(key, record);
+  keepDraft(target, record);
+  removeLocalDraftFamily("writer", "reply:1:");
+  expect(readLocalDraft(key)).toEqual(record);
+  expect(readLocalDraft(target)?.editor).toBe("another-editor");
+  for (const scope of [key, target]) expect(setAsideDrafts(scope).map(entry => entry.record)).toEqual([record]);
 });

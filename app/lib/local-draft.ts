@@ -56,7 +56,7 @@ export function removeLocalDraft(key: string, storage?: Storage) {
   try { (storage ?? localStorage).removeItem(key); } catch { /* Storage is optional. */ }
 }
 
-// Unsent new posts can coexist in separate editors of the same screen.
+// Unsent drafts can coexist in separate editors of the same screen.
 export const pendingDraftPrefix = (key: string) => `${key}~pending:`;
 
 export const localDraftStore: DraftStore = { read: readLocalDraft, write: writeLocalDraft, remove: removeLocalDraft };
@@ -129,13 +129,13 @@ export function olderLocalDraftKey(key: string): string {
   return `${key}~older`;
 }
 
-// Every record of one screen family (the reply field of one thread keeps one record per reply target): used when what was typed is sent or discarded.
+// Only legacy family records have no editor. Newer tabs remove their own record explicitly.
 export function removeLocalDraftFamily(owner: string, family: string) {
   const prefix = localDraftKey(owner, family);
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const key = localStorage.key(i);
-      if (key?.startsWith(prefix)) localStorage.removeItem(key);
+      if (key?.startsWith(prefix) && !readLocalDraft(key)?.editor) localStorage.removeItem(key);
     }
   } catch { /* Storage is optional. */ }
 }

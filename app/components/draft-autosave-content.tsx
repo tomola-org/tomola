@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useActionData, useLocation, useNavigation } from "react-router";
 import { baseOf, draftStoreForOwner, orBlank, localDraftKey, localDraftStore, type DraftStore, type LocalDraft, type ServerDraftLink } from "~/lib/local-draft";
+import { snapshotOf, unpack, autosaveFields, applyDraftOptions, type DraftOptions } from "~/lib/draft-fields";
 import { keepDraft } from "~/lib/set-aside-drafts";
 import type { AutosavedDraft, AutosaveRequest } from "~/lib/draft-autosave";
 import { m } from "~/paraglide/messages.js";
@@ -11,8 +12,6 @@ import { Button } from "~/components/ui/button";
 const DELAY = 2500;
 // Leave room below Fetch's shared 64 KiB keepalive body quota.
 const KEEPALIVE_BODY_LIMIT = 60 * 1024;
-const fields = new Set(["title", "body", "lang", "asksStance", "stanceTag", "intro", "village", "villageExplicit", "altOf"]);
-const snapshotOf = (data: FormData) => JSON.stringify([...data].filter(([name]) => fields.has(name)).map(([name, value]) => [name, name === "village" && data.get("villageExplicit") === "0" ? "" : value]));
 const capture = (form: HTMLFormElement) => snapshotOf(new FormData(form));
 // Departure checks keep the existing whitespace rules; saves and replay detection use exact text.
 const comparable = (snapshot: string) => {
@@ -20,14 +19,8 @@ const comparable = (snapshot: string) => {
   catch { return snapshot; }
 };
 type SavedAction = { saved?: boolean; version?: number; signingView?: string; altRemoved?: boolean; previewFailed?: boolean; error?: string | null };
-const unpack = (snapshot: string) => {
-  const form = new FormData();
-  for (const [name, value] of JSON.parse(snapshot) as [string, string][]) form.append(name, value);
-  return form;
-};
-
-export default function DraftAutosave({ owner, scope, startTitle = "", startBody, draft, onSaved, onLinked, onRestore, newTopic = false, store = localDraftStore, recovered, recoveryToken, onSaveStatus }: {
-  owner: string; scope: string; startTitle?: string; startBody: string; draft?: { id: number; version: number };
+export default function DraftAutosave({ owner, scope, startTitle = "", startBody, draft, initialCopied = false, onSaved, onLinked, onRestore, newTopic = false, store = localDraftStore, recovered, recoveryToken, onSaveStatus }: {
+  owner: string; scope: string; startTitle?: string; startBody: string; initialCopied?: boolean; draft?: { id: number; version: number; options: DraftOptions };
   onSaved?: (saved: AutosavedDraft) => void; onLinked?: (id: number | undefined) => void; onRestore?: (fields: FormData) => void; newTopic?: boolean; store?: DraftStore; recovered?: LocalDraft | null;
   recoveryToken?: string; onSaveStatus?: (message: string) => void;
 }) {
@@ -44,7 +37,7 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
   const [status, setStatus] = useState<"" | "saving" | "saved" | "failed" | "missing">("");
   const statusRef = useRef(status);
   useEffect(() => { statusRef.current = status; }, [status]);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(initialCopied);
   const [missing, setMissing] = useState(false);
   const [unsavedMaterial, setUnsavedMaterial] = useState(false);
   const [localFailed, setLocalFailed] = useState(false);
@@ -120,10 +113,15 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
     setUnsavedMaterial(Boolean(initial.get("aiMaterial")?.toString().trim()));
     if (initial.has("title")) initial.set("title", startTitle);
     initial.set("body", startBody);
+    if (initialDraft.current) applyDraftOptions(initial, initialDraft.current.options);
     const pristine = snapshotOf(initial);
     // Loading this helper can finish after native edits. Only the server's
     // starting text, not those edits, has already been acknowledged.
-    let snapshot = rememberedServer?.snapshot ?? (initialDraft.current ? pristine : "");
+    let snapshot = initialDraft.current ? pristine : "";
+    if (rememberedServer?.snapshot) {
+      try { snapshot = snapshotOf(unpack(rememberedServer.snapshot)); }
+      catch { /* Use the current loader on a damaged older snapshot. */ }
+    }
     if (!newTopic) form.dataset.draftBase = base;
     let recoveryProtected = newTopic;
     const cannotPersist = () => stopped.current || disposed || !ownedStore.active();
@@ -134,17 +132,19 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
       const title = String(current.get("title") ?? ""), body = String(current.get("body") ?? "");
       // Unchanged loader text must wait for recovery. New edits can be kept
       // immediately, but first protect any writing the keeper has not restored.
-      if (!newTopic && form.dataset.draftRecovery !== "ready" && base === loaderBase && baseOf(title, body) === loaderBase) return;
+      const draftFields = captured ?? snapshotOf(current);
+      const deciding = !newTopic && form.dataset.draftRecovery !== "ready" && base === loaderBase;
+      if (deciding && draftFields === pristine) return;
       if (!recoveryProtected || form.dataset.draftPreserve) {
         const previous = readLocalDraft(key);
         // A copy of the acknowledged server text is not unsent writing.
-        if (previous && (form.dataset.draftPreserve || baseOf(previous.title, previous.body) !== base && (orBlank(previous.title) !== title || previous.body !== body))
+        if (previous && (form.dataset.draftPreserve || deciding && previous.pending && previous.fields !== draftFields
+          || baseOf(previous.title, previous.body) !== base && (orBlank(previous.title) !== title || previous.body !== body))
           && !keep(previous)) return;
         recoveryProtected = true;
       }
-      const draftFields = newTopic ? captured ?? snapshotOf(current) : undefined;
       const written = writeLocalDraft(key, { title, body, base, savedAt: Date.now(),
-        ...(draftFields !== undefined ? { fields: draftFields, pending: draftFields !== snapshot } : {}),
+        fields: draftFields, pending: draftFields !== snapshot,
         ...(link.current ? { server: { ...link.current, snapshot, attempted } } : {}) });
       setLocalFailed(!written);
     };
@@ -240,21 +240,20 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
       const previous = attempted;
       attempted = captured;
       persist(values, captured);
-      // Only publication accepts supplementary material.
-      values.delete("aiMaterial");
-      values.set("ownerId", owner);
-      if (newTopic) values.set("newTopic", "1");
-      if (link.current) { values.set("draftId", String(link.current.id)); values.set("version", String(link.current.version)); }
-      if (previous) values.set("previous", previous);
-      if (fork) values.set("fork", "1");
-      if (recovering && recoveryToken) values.set("recoveryToken", recoveryToken);
+      const payload = autosaveFields(values);
+      payload.set("ownerId", owner);
+      if (newTopic) payload.set("newTopic", "1");
+      if (link.current) { payload.set("draftId", String(link.current.id)); payload.set("version", String(link.current.version)); }
+      if (previous) payload.set("previous", previous);
+      if (fork) payload.set("fork", "1");
+      if (recovering && recoveryToken) payload.set("recoveryToken", recoveryToken);
       let retryConflict = false;
       let retryForce = false;
       delete form.dataset.autosaveError;
       setStatus("saving");
       pending = (async () => {
         try {
-          const body = new URLSearchParams([...values] as [string, string][]);
+          const body = new URLSearchParams([...payload] as [string, string][]);
           // URLSearchParams serializes to ASCII, including percent-encoded text.
           const response = await fetch(`/drafts/autosave${recovering ? "?newdraft=1" : ""}`, { method: "POST", body, keepalive: leaving && body.toString().length <= KEEPALIVE_BODY_LIMIT, credentials: "same-origin", redirect: "manual", cache: "no-store" });
           if (cannotWrite()) return null;
@@ -314,19 +313,26 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
     }
     recoverMissing.current = () => { if (!pending) void save(false, true, 0, true); };
     const changed = () => {
-      if (cannotPersist()) return;
+      if (cannotPersist() || form.dataset.draftRecovery === "restoring") return;
       const values = new FormData(form);
       if (newTopic) setUnsavedMaterial(Boolean(values.get("aiMaterial")?.toString().trim()));
       const current = snapshotOf(values);
       if (current === observed) return;
       observed = current;
       previewSubmitted.current = false;
-      if (!stopped.current) { if (newTopic) persist(values, current); setStatus("saving"); schedule(); }
+      if (!stopped.current) { persist(values, current); setStatus("saving"); schedule(); }
     };
     const observer = new MutationObserver(changed);
     const online = () => schedule();
     const visibility = () => { if (document.visibilityState === "hidden") void save(true); else if (statusRef.current === "failed") schedule(); };
-    const recoveryReady = () => persist();
+    const recoveryReady = () => {
+      if (record && record.pending !== false && !form.dataset.draftPreserve) {
+        // Input events emitted by recovery may precede the React commit of
+        // the other controls. Let those settle before replacing the backup.
+        recoveryProtected = true;
+        queueMicrotask(changed);
+      } else persist();
+    };
     const flush = (event: Event) => {
       const detail = (event as CustomEvent<AutosaveRequest>).detail;
       const operation = save(detail.leaving, !detail.leaving);
@@ -401,7 +407,10 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
     window.addEventListener("pagehide", pagehide);
     window.addEventListener("online", online);
     window.addEventListener("tomola:discard-unsaved", pause);
-    if (newTopic || capture(form) !== snapshot) schedule();
+    // A native edit may predate both lazy listeners. Keep it on the device
+    // before waiting for the first remote save.
+    if (observed !== pristine && observed !== record?.fields) persist(new FormData(form), observed);
+    if (newTopic || observed !== snapshot) schedule();
     return () => {
       disposed = true;
       acknowledge.current = null;
