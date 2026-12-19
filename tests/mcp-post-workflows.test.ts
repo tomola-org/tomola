@@ -120,7 +120,7 @@ describe("MCP post approvals through the browser routes", () => {
     expect(await getClientEntryEdit(h.db, owner, id)).toMatchObject({ body, stale: false });
     expect(await discardEntryEdit(h.db, differentMember, id, 1)).toBe(false);
     expect(await h.outcome(() => loader(h.args(h.request(path, { as: "workflow_reader" }), params)))).toMatchObject({ status: 404 });
-    expect(await h.outcome(() => loader(h.args(h.request(path, { as: "workflow_owner" }), params)))).toMatchObject({ value: { data: { content: { body }, current: { body: "Original source text." } } } });
+    expect(await h.outcome(() => loader(h.args(h.request(path, { as: "workflow_owner" }), params)))).toMatchObject({ value: { data: { content: { body }, current: { id: topic.id, kind: "topic", title: "Edit target", lang: "en" }, diff: { parts: [{ kind: "removed", text: "Original source text." }, { kind: "added", text: body }] } } } });
     const form = { intent: "apply", entryId: String(topic.id), entryKind: "topic", version: "1", body, lang: "en" };
     const request = (fields: Record<string, string> = form, headers?: Record<string, string>) => h.request(path, { as: "workflow_owner", form: fields, headers });
     const submit = (req: Request) => h.outcome(() => action(h.args(req, params)));

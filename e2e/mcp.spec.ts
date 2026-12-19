@@ -135,12 +135,17 @@ test("OAuth consent, draft publication, post and village review, and immediate r
     expect(await toolJson("tomola_draft_status", { id: draft.id })).toMatchObject(receipt);
     expect(await toolJson("tomola_draft_create", create, firstToken)).toMatchObject(receipt);
 
-    const edit = await toolJson("tomola_entry_edit_prepare", { entryId, body: "Revised text for the browser review." });
+    const edit = await toolJson("tomola_entry_edit_prepare", { entryId, body: "**Revised text for the browser review.**" });
     await ja.goto(edit.approvalUrl);
     await waitForClientRoute(ja);
     await expect(ja.getByRole("heading", { name: jaMessages.mcp_entry_edit_review })).toBeVisible();
-    await expect(ja.getByText("Revised text for the browser review.", { exact: true })).toBeVisible();
-    await ja.getByRole("button", { name: jaMessages.mcp_entry_apply }).click();
+    await expect(ja.locator("ins").filter({ hasText: "**Revised text for the browser review.**" })).toBeVisible();
+    const renderedEdit = ja.locator("strong").filter({ hasText: "Revised text for the browser review." });
+    await expect(renderedEdit).toHaveCount(0);
+    await ja.getByRole("button", { name: jaMessages.preview, exact: true }).click();
+    await expect(renderedEdit).toBeVisible();
+    const editActions = ja.getByRole("complementary", { name: jaMessages.mcp_entry_edit_review });
+    await editActions.getByRole("button", { name: jaMessages.mcp_entry_apply }).click();
     await ja.waitForURL(url => url.pathname === `/t/${entryId}` && url.searchParams.has("edited"));
     expect(await toolJson("tomola_entry_edit_status", { id: edit.id })).toMatchObject({ status: "applied", entryId });
 

@@ -12,9 +12,10 @@ type State =
 // Preview: POST the form body to /preview (members only) and show the server-rendered HTML.
 // Rendering uses the same server-side renderMarkdown as posts; no Markdown processor is shipped to the client.
 // fixedLang: the post language for forms without a language field, such as editing screens.
+// fixedBody: the reviewed source for a preview outside an editable form.
 // pasteFrontmatter: forms that read and remove initial frontmatter on submission (the value identifies the form kind; new topics and replies). Do not show that frontmatter in the preview either
 // (other forms save the body unchanged, so an initial --- is rendered unchanged too).
-export function EntryPreview({ kind = "topic", fixedLang, pasteFrontmatter, invalidateOnEdit = false, selectedLang }: { kind?: "topic" | "reply"; fixedLang?: string; pasteFrontmatter?: "topic" | "reply"; invalidateOnEdit?: boolean; selectedLang?: string }) {
+export function EntryPreview({ kind = "topic", fixedLang, fixedBody, pasteFrontmatter, invalidateOnEdit = false, selectedLang }: { kind?: "topic" | "reply"; fixedLang?: string; fixedBody?: string; pasteFrontmatter?: "topic" | "reply"; invalidateOnEdit?: boolean; selectedLang?: string }) {
   const [state, setState] = useState<State>({ status: "idle" });
   // Prevent an earlier response from replacing a later one after repeated clicks.
   const latest = useRef(0);
@@ -40,15 +41,16 @@ export function EntryPreview({ kind = "topic", fixedLang, pasteFrontmatter, inva
   async function show(button: HTMLButtonElement) {
     const form = button.form;
     const textarea = form?.elements.namedItem("body");
-    if (!form || !(textarea instanceof HTMLTextAreaElement)) return;
-    const langField = form.elements.namedItem("lang");
+    const source = fixedBody ?? (textarea instanceof HTMLTextAreaElement ? textarea.value : undefined);
+    if (source === undefined) return;
+    const langField = form?.elements.namedItem("lang");
     const lang = fixedLang ?? (langField instanceof HTMLInputElement ? langField.value : "");
     const id = ++latest.current;
     setState({ status: "loading" });
     const fail = (message: string) => id === latest.current && setState({ status: "error", message });
     try {
       const body = new FormData();
-      body.set("body", textarea.value);
+      body.set("body", source);
       body.set("kind", kind);
       // Use the body's language for fixed footnote labels, as in post rendering.
       if (lang) body.set("lang", lang);
