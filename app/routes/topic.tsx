@@ -783,7 +783,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
   // One reply, in three rows: the name row (mark of a question's reply, name, time, translation status), the body, and the row of actions. The main actions (Insightful, Reply) are on the left in the ink;
   // the minor ones (wrong translation, report, delete, moderation) are on the right, small and grey, each a single press as before. The words drawn are short; the full phrases are read out.
   const renderReply = (r: typeof replies[number], suppressParent = false) => (
-    <article key={r.id} id={`c-${r.id}`} className="relative space-y-2 border-t pt-3">
+    <article key={r.id} id={`c-${r.id}`} className="relative space-y-2 reply-card">
       {r.placeholder !== null ? (
         <PlaceholderEntry entry={r} />
       ) : (
