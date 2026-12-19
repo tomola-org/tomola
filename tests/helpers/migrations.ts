@@ -1,3 +1,6 @@
+import { sql } from "drizzle-orm";
+import type { Db } from "~/lib/db/client.server";
+import { acceptTrialFixture } from "./trial";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -37,4 +40,14 @@ export function migrationStatements(name: string): string[] {
     .readFileSync(migrationFile(name), "utf8")
     .split("--> statement-breakpoint")
     .filter((statement) => statement.replace(/^--.*$/gm, "").trim());
+}
+
+// Seed a member in historical schemas that already have personal villages.
+// Use only the columns present there, without current-schema RETURNING clauses.
+export async function addHistoricalMember(db: Db, userId: string, handle: string) {
+  await db.execute(sql`insert into "user" (id, name, email, email_verified) values (${userId}, '', ${userId + "@example.invalid"}, true)`);
+  await db.execute(sql`insert into profiles (user_id, handle, handle_key, home_area, read_langs) values (${userId}, ${handle}, ${handle}, 'ja', array['ja'])`);
+  await db.execute(sql`insert into villages (kind, owner_id) values ('personal', ${userId})`);
+  await db.execute(sql`update profiles set default_village_id = (select id from villages where owner_id = ${userId}) where user_id = ${userId}`);
+  await acceptTrialFixture(db, userId);
 }

@@ -50,6 +50,7 @@ export function nushiInVillage(village: Parameters<typeof nushiAllowedInVillage>
 }
 
 export function assertNushiConfig(env: LlmEnv = process.env) {
+  if (![undefined, "", "0", "1"].includes(env.VILLAGE_NUSHI_MATERIALS_PUBLIC)) throw new Error("VILLAGE_NUSHI_MATERIALS_PUBLIC must be 1, 0 or empty");
   if (![undefined, "", "0", "1"].includes(env.VILLAGE_NUSHI_VOICE)) throw new Error("VILLAGE_NUSHI_VOICE must be 1, 0 or empty");
   if (![undefined, "", "0", "1"].includes(env.VILLAGE_NUSHI)) throw new Error("VILLAGE_NUSHI must be 1, 0 or empty");
   if (![undefined, "", "0", "1"].includes(env.VILLAGE_CHAT_NUSHI)) throw new Error("VILLAGE_CHAT_NUSHI must be 1, 0 or empty");

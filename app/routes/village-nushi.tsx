@@ -1,3 +1,6 @@
+import { VillageAiMaterials } from "~/components/village-ai-materials";
+import { villageMaterialPage } from "~/lib/village-ai-materials.server";
+import { villageMaterialAction } from "~/lib/village-ai-material-action.server";
 import { data, Link, redirect } from "react-router";
 import type { Route } from "./+types/village-nushi";
 import { NushiVoicePublic, NushiVoiceSetting } from "~/components/nushi-voice";
@@ -25,11 +28,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   gate();
   const { db, user, profile } = await getReader(request);
   const village = await villageBySlug(db, params.slug);
-  if (!village?.slug || !await villageNushiAvailable(db, village)) throw data("Not found", { status: 404 });
+  if (!village?.slug || !["open", "invite_public"].includes(village.kind)) throw data("Not found", { status: 404 });
   const owner = user ? (await villageMembership(db, village.id, user.id)).owner : false;
+  const material = await villageMaterialPage(db, village, user ? await getViewer(db, user) : null, Number(new URL(request.url).searchParams.get("before")) || undefined);
+  if (!material?.owner && !material?.material && !await villageNushiAvailable(db, village)) throw data("Not found", { status: 404 });
   const localized = await localizeVillage(db, publicVillage(village), villageReaderFor(request, profile));
   const voice = await publicNushiVoice(db, village.id);
-  return { village: { slug: village.slug, name: villageName(localized) }, owner, ended: !!village.endedAt,
+  return { material, village: { slug: village.slug, name: villageName(localized) }, owner, ended: !!village.endedAt,
     ...(voice ? { voice } : {}),
     operator: user ? (await getViewer(db, user)).scope.operator : false,
     reported: user ? await openVillageReportTargets(db, village.id, user.id) : null };
@@ -40,8 +45,10 @@ export async function action({ request, params }: Route.ActionArgs) {
   assertSameOrigin(request);
   const { db, user } = await requireWriter(request);
   const village = await villageBySlug(db, params.slug);
-  if (!village?.slug || !await villageNushiAvailable(db, village)) throw data("Not found", { status: 404 });
+  if (!village?.slug || !["open", "invite_public"].includes(village.kind)) throw data("Not found", { status: 404 });
   const form = await request.formData(), intent = form.get("intent");
+  if (typeof intent === "string" && intent.startsWith("material-")) return villageMaterialAction(db, user, village.id, request, form);
+  if (!await villageNushiAvailable(db, village)) throw data("Not found", { status: 404 });
   if (intent === "flag") {
     if (form.get("target") !== "nushi_voice") throw data("Bad request", { status: 400 });
     await enforceMemberLimit(db, "report", user.id);
@@ -67,6 +74,8 @@ export default function VillageNushi({ loaderData: value, actionData }: Route.Co
     {value.owner && !value.ended && value.voice && <details id="village-management" open><summary className="cursor-pointer underline">{m.village_manage()}</summary>
       <NushiVoiceSetting text={value.voice.text} />
     </details>}
+    {actionData && "materialSaved" in actionData && <p role="status">{actionData.instructionWarning ? m.ai_material_instruction_warning() : m.ai_material_saved()}</p>}
+    <VillageAiMaterials view={value.material} />
     {value.operator && !value.owner && <Link className="underline" to={`/mod/village/${value.village.slug}`}>{m.village_mod_link()}</Link>}
     {!value.owner && value.reported && value.voice && <VillageReportForm reported={value.reported} voiceOnly voiceHistory={value.voice.history} />}
   </main>;

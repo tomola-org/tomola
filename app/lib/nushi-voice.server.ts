@@ -1,10 +1,12 @@
+import { postAskAiEnabled } from "./ai-question-config.server";
+import { hasVillageAiMaterial } from "./village-ai-materials.server";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "./db/client.server";
 import { profiles, villageEvents, villages } from "./db/schema";
 import { isVillageOwner, lockModeratedVillage, lockVillageActor } from "./village-moderation.server";
 import { villageDescriptionText } from "./villages";
 import { villagesEnabled } from "./villages-enabled.server";
-import { nushiInVillage, nushiVoiceEnabled } from "./nushi-config.server";
+import { nushiInVillage, nushiVoiceEnabled, nushiAllowedInVillage } from "./nushi-config.server";
 import { NUSHI_VOICE_MAX, nushiVoiceHref } from "./nushi-voice";
 import type { LlmEnv } from "./llm/types";
 import { NUSHI_VOICE_EVENT_ACTIONS, nushiVoiceHistory } from "./nushi-voice-history.server";
@@ -15,6 +17,7 @@ export type NushiVoice = { text: string; eventId: number | null };
 export { personalVoiceVillage } from "./personal-villages.server";
 
 export async function villageNushiAvailable(db: Db, village: Parameters<typeof nushiInVillage>[0] & { id: string }, env: LlmEnv = process.env) {
+  if (postAskAiEnabled(env) && nushiAllowedInVillage(village) || !village.language && !village.endedAt && ["personal", "open", "invite_public"].includes(village.kind) && await hasVillageAiMaterial(db, village.id)) return true;
   if (nushiInVillage(village, env) || chatNushiInVillage(village, env)) return true;
   if (!nushiVoiceEnabled(env)) return false;
   const [event] = await db.select({ id: villageEvents.id }).from(villageEvents)

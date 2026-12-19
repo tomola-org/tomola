@@ -1,3 +1,6 @@
+import { postAskAiEnabled } from "~/lib/ai-question-config.server";
+import { nushiEnabled } from "~/lib/nushi-config.server";
+import { hasVillageAiMaterial } from "~/lib/village-ai-materials.server";
 import { nushiVoiceEnabled } from "~/lib/nushi-config.server";
 import { nushiVoiceHistory } from "~/lib/nushi-voice-history.server";
 import { personalVillage } from "~/lib/personal-villages.server";
@@ -53,12 +56,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   });
   if ((content.page > 1 && content.topics.length === 0) || (content.personal && content.personal.page > 1 && content.personal.topics.length === 0)) throw data("Not found", { status: 404, headers: privateHeaders });
   // Other readers get the speaking-style link only when its page exists for them.
-  const voiceVillage = nushiVoiceEnabled() && content.personal ? await personalVillage(db, member.userId) : null;
-  const showVoice = !!voiceVillage && (user.id === member.userId || (await nushiVoiceHistory(db, [voiceVillage.id])).length > 0);
+  const voiceVillage = content.personal ? await personalVillage(db, member.userId) : null;
+  const activeNushi = voiceVillage?.nushiEnabled === true && !voiceVillage.endedAt && (nushiEnabled() || postAskAiEnabled());
+  const showVoice = !!voiceVillage && (user.id === member.userId || activeNushi || await hasVillageAiMaterial(db, voiceVillage.id) || nushiVoiceEnabled() && (await nushiVoiceHistory(db, [voiceVillage.id])).length > 0);
   return {
     ...content,
     ...(canFollow ? { following: await isFollowingMember(db, user.id, member.userId) } : {}),
-    ...(showVoice ? { nushiVoiceHref: `/v/personal/${member.handle}#nushi-voice` } : {}),
+    ...(showVoice ? { nushiVoiceHref: `/v/personal/${member.handle}` } : {}),
+    ...(activeNushi ? { activeNushi, ...(postAskAiEnabled() ? { nushiAsk: `/v/personal/${member.handle}/ask` } : {}) } : {}),
     reported: query.get("reported") === "1",
   };
 }
@@ -134,8 +139,10 @@ export default function MemberPage({ loaderData, actionData }: Route.ComponentPr
       ) : null}
       {personal && <section className="space-y-3" id="village" aria-labelledby="personal-village-heading">
         <h2 id="personal-village-heading" className="text-lg font-semibold">{m.member_page_topics_heading()}</h2>
-        <ReadingList topics={personal.topics} list={personal.list!} anchor="#village">{items => <MemberTopics topics={items} own={own} />}</ReadingList>
         {loaderData.nushiVoiceHref && <Link className="link-ui inline-block" to={loaderData.nushiVoiceHref}>{m.village_nushi_title()}</Link>}
+        {loaderData.activeNushi && <span className="ui-meta text-muted-foreground"> · {m.nushi_private_identity()}</span>}
+        {loaderData.nushiAsk && <> · <Link className="underline ui-meta" to={loaderData.nushiAsk}>{m.post_ask_entry()}</Link></>}
+        <ReadingList topics={personal.topics} list={personal.list!} anchor="#village">{items => <MemberTopics topics={items} own={own} />}</ReadingList>
       </section>}
       <section className="space-y-3" id="posts">
         <h2 className={personal || intro || own ? "text-lg font-semibold" : "sr-only"}>{personal ? m.member_page_elsewhere() : m.member_page_topics_heading()}</h2>

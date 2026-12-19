@@ -34,6 +34,8 @@ export default [
   route("drafts/ai-write", "routes/ai-draft.ts"),
   route("drafts/autosave", "routes/draft-autosave.ts"),
   route("t/:id/ask/action", "routes/post-ask-ai-action.ts"),
+  route("v/:slug/ask/action", "routes/village-ask-action.ts"),
+  route("v/personal/:handle/ask/action", "routes/village-ask-action.ts", { id: "personal-village-ask-action" }),
   // Which translations of one's own new topic are there yet (polled by the notice after posting).
   route("t/:id/translations", "routes/topic-translations.ts"),
   route("t/:id/posted-status", "routes/posted-status.ts"),
@@ -165,6 +167,8 @@ export default [
       route("villages/new", "routes/village-create.tsx"),
       route("village-proposals/:id", "routes/village-proposal.tsx"),
       route("v/:slug", "routes/village.tsx"),
+      route("v/:slug/ask", "routes/village-ask.tsx"),
+      route("v/personal/:handle/ask", "routes/village-ask.tsx", { id: "personal-village-ask" }),
       route("v/:slug/nushi", "routes/village-nushi.tsx"),
       route("v/personal/:handle", "routes/personal-village-voice.tsx"),
       route("v/:slug/chat", "routes/village-chat.tsx"),

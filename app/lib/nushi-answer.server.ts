@@ -28,7 +28,7 @@ export function verifyNushiAnswerResult(raw: string, materials: AiQuestionMateri
     delete answerData.clarificationNeeded;
   }
   if (answerData.status === "not_confirmed" && answerData.readings === undefined) answerData.readings = [];
-  const result = verifyQuestionAnswerResult(JSON.stringify(answerData), materials, options);
+  const result = verifyQuestionAnswerResult(JSON.stringify(answerData), materials, { ...options, allowReadingUrls: true });
   if (!result.ok) return result;
   const authors = new Set(materials.sources.map(source => source.author.normalize("NFKC").toLowerCase()).filter(author => author.startsWith("@")));
   // Match whole URLs so a supplied address never authorizes a longer, different address.

@@ -1,3 +1,5 @@
+import { postAskAiEnabled } from "~/lib/ai-question-config.server";
+import { aiQuestionLabels } from "~/lib/ai-question-labels.server";
 import { submitDraftPreview } from "~/lib/draft-preview-submit";
 import { preparePostAiMaterial, writePreparedPostAiMaterial } from "~/lib/post-ai-materials.server";
 import { POST_AI_MATERIAL_CHARS } from "~/lib/post-ai-materials";
@@ -75,7 +77,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   }
   return {
     ownerId: user.id,
-    connectDraftLabel: m.connect_draft_link(),
+    connectDraftLabel: m.connect_draft_link(), ...(postAskAiEnabled() ? { privateAsk: aiQuestionLabels(), privateAskVillage: `@${profile.handle}` } : {}),
     aiMaterialLabels: { add: m.ai_material_add(), title: m.ai_material_title(), help: m.ai_material_input_help({ count: POST_AI_MATERIAL_CHARS }), error: m.ai_material_error(), switchWarning: m.ai_material_switch_confirm() },
     // Unfinished topics the member has saved: offered as a link above the form.
     draftIds: await ownTopicDraftIds(db, user.id),
@@ -298,7 +300,7 @@ function TopicNewForm({ loaderData, actionData: result }: Route.ComponentProps) 
             <Textarea ref={aiMaterialRef} data-switch-warning={loaderData.aiMaterialLabels.switchWarning} id="new-ai-material" name="aiMaterial" rows={8} maxLength={POST_AI_MATERIAL_CHARS} defaultValue={actionData?.values?.aiMaterial ?? ""} />
             <p className="ui-help">{loaderData.aiMaterialLabels.help}</p>
           </details>
-          {!intro && <AiEditorTools ownerId={loaderData.ownerId} connectDraftLabel={loaderData.connectDraftLabel} kind="topic" />}
+          {!intro && <AiEditorTools ownerId={loaderData.ownerId} connectDraftLabel={loaderData.connectDraftLabel} privateAsk={loaderData.privateAsk} privateAskVillage={loaderData.privateAskVillage} kind="topic" />}
         </TopicFields>
       </EntryForm>
     </main>

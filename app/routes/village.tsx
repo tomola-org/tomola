@@ -1,3 +1,5 @@
+import { postAskAiEnabled } from "~/lib/ai-question-config.server";
+import { nushiAllowedInVillage } from "~/lib/nushi-config.server";
 import { CopyTextButton } from "~/components/copy-text-button";
 import { siteUrl } from "~/lib/md/urls.server";
 import { villageEmbedCode } from "~/lib/village-embed";
@@ -70,7 +72,7 @@ import { villageError } from "~/lib/village-errors";
 import { isFollowingVillage, setVillageFollow } from "~/lib/village-follows.server";
 import { safeLocalPath } from "~/lib/display-lang.server";
 import { formString } from "~/lib/entry-form.server";
-import { VILLAGE_DESCRIPTION_MAX, VILLAGE_NAME_MAX, VILLAGE_REMOVAL_REASON_MAX } from "~/lib/villages";
+import { isSharedVillageKind, VILLAGE_DESCRIPTION_MAX, VILLAGE_NAME_MAX, VILLAGE_REMOVAL_REASON_MAX } from "~/lib/villages";
 
 export const middleware: Route.MiddlewareFunction[] = [villageMdMiddleware, readingChunk(loader, result => result)];
 export function shouldRevalidate({ formAction, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) {
@@ -130,8 +132,10 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
     ...(resolveReportId !== null ? { resolveReportId } : {}),
     ...(villageChatEnabled() ? { chat: { joined: membership?.joined ?? false, unread: user && membership?.joined ? await chatUnreadCount(db, user.id, village.id) : 0 } } : {}),
     ...(user && profile ? { reported: await openVillageReportTargets(db, village.id, user.id) } : {}),
-    nushi: { setting: (nushiEnabled() || chatNushiEnabled()) && !village.language && membership?.owner ? village.nushiEnabled !== false : null, id: village.id },
-    nushiPage,
+    nushi: { setting: (nushiEnabled() || chatNushiEnabled() || postAskAiEnabled()) && !village.language && membership?.owner ? village.nushiEnabled !== false : null, id: village.id },
+    nushiPage: nushiPage || !!membership?.owner && isSharedVillageKind(village.kind) && !village.language && !village.endedAt,
+    ...(user && postAskAiEnabled() && nushiAllowedInVillage(village) ? { nushiAsk: true } : {}),
+    ...(nushiAllowedInVillage(village) && (nushiEnabled() || postAskAiEnabled()) ? { nushiBand: true } : {}),
     reader: !user,
     village: { ...localized, iconUrl: villageIconUrl(village), hasIcon: !!village.iconMediaId },
     source: { name: village.name, description: village.description, lang: village.sourceLang ?? (user && (membership?.owner || operator) ? (await decideVillageLangOf(db, village)).lang : null) },
@@ -279,6 +283,7 @@ export default function Village({ loaderData, actionData }: Route.ComponentProps
         </div>}
       </div>}
     </>} />
+    {loaderData.nushiPage && <p className="ui-meta text-muted-foreground"><Link className="underline" to={`/v/${village.slug}/nushi`}>{m.village_nushi_title()}</Link>{loaderData.nushiBand && <> · {m.nushi_private_identity()}</>}{loaderData.nushiAsk && <> · <Link className="underline" to={`/v/${village.slug}/ask`}>{m.post_ask_entry()}</Link></>}</p>}
     {!ended && membership && !membership.joined && village.kind === "open" && !village.language && <p className="ui-help">{m.village_join_visibility()}</p>}
     {actionData && "error" in actionData && <p role="alert">{villageError(String(actionData.error))}</p>}
     {ended && <p role="status">{m.village_ended()}</p>}
@@ -287,7 +292,7 @@ export default function Village({ loaderData, actionData }: Route.ComponentProps
       <OrderSwitch order={order} />
     </div>
     <ReadingList topics={topics} list={loaderData.list}>{items => <TopicList compactMeta trackNew={!loaderData.list.older && tracksNewPosts({ page, order, filtered: !loaderData.unfiltered })} reader={loaderData.reader} topics={items} order={order} langParam={langParam} empty={m.home_empty()} stanceMessage={stanceMessage} />}</ReadingList>
-    {loaderData.nushiPage && <Link className="link-ui inline-block" to={`/v/${village.slug}/nushi`}>{m.village_nushi_title()}</Link>}
+
     {management.canReadRoster && <details id="village-roster" open={search.get("notice") === "remove-member" || management.rosterPage > 1 || new URLSearchParams(location.search).has("membersPage") || location.hash === "#village-roster"}><summary className="link-ui cursor-pointer">{m.village_roster()}</summary>
       {notice && search.get("notice") === "remove-member" && <p role="status">{notice}</p>}
       <ul className="space-y-3 py-3">{management.roster.map(member => <li key={member.handle} className="flex flex-wrap items-center gap-x-3 gap-y-2">

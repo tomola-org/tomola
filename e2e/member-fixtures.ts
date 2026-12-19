@@ -75,7 +75,7 @@ export const MEMBER_FIXTURES: readonly SeedMember[] = [
   { email: "zslug_creator@example.com", handle: "zslug_creator", homeArea: "en", readLangs: ["en"], uiLocale: "en" },
   ...["supp_flow_author", "supp_flow_reader", "supp_public_author"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "en" as const, readLangs: ["en" as const], uiLocale: "en" as const })),
   ...["znushi_flow_owner", "znushi_flow_caller", "znushi_mod_owner", "znushi_expired_caller"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "en" as const, readLangs: ["en" as const], uiLocale: "en" as const })),
-  ...["zask_flow", "zask_peer", "zask_ja_flow", "zask_guest_owner", "zask_error"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "en" as const, readLangs: ["en" as const], uiLocale: "en" as const })),
+  ...["zask_flow", "zask_peer", "zask_ja_flow", "zask_guest_owner", "zask_error", "zask_shelf_owner"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "en" as const, readLangs: ["en" as const], uiLocale: "en" as const })),
   { email: "zai_use_author@example.com", handle: "zai_use_author", homeArea: "ja", readLangs: ["ja"], uiLocale: "en" },
   { email: "zai_use_reader@example.com", handle: "zai_use_reader", homeArea: "en", readLangs: ["en"], uiLocale: "en" },
   { email: "scribe_other_public@example.com", handle: "scribe_other_public", homeArea: "en", uiLocale: "en" },

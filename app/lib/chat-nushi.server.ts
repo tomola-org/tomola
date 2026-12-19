@@ -84,7 +84,7 @@ function answerBody(answer: AiQuestionAnswer, clarificationNeeded: boolean, lang
   for (const [index, citation] of answer.citations.entries()) {
     body += "\n\n";
     const start = body.length;
-    body += `[${index + 1}] @${citation.author} · ${dates.get(Number(/^e-(\d+)-/.exec(citation.sourceId)![1])) ?? ""}\n${citation.original.quote}\n${citation.translation ? citation.translation.quote + "\n" : ""}${siteUrl()}${citation.original.href}`;
+    body += `[${index + 1}] @${citation.author} · ${dates.get(Number(/^e-(\d+)-/.exec(citation.sourceId)?.[1])) ?? ""}\n${citation.original.quote}\n${citation.translation ? citation.translation.quote + "\n" : ""}${siteUrl()}${citation.original.href}`;
     citationRanges.push([start, body.length]);
   }
   body += "\n\n";
@@ -128,7 +128,7 @@ Prompt version: ${CHAT_NUSHI_PROMPT_VERSION}.` };
       const [current] = await tx.select().from(chatNushiRequests).where(eq(chatNushiRequests.id, id)).for("update");
       if (!current || current.state !== "processing" || current.token !== request.token) return null;
       if (!await nushiVoiceCurrent(tx, current.villageId, voice, env) || current.expiresAt <= clock() || !await callerFor(tx, current, env) || !await snapshotsCurrent(tx, input.snapshots, current.villageId) || !await reconstructNushiMaterials(tx, nushiMaterialIndex(input.materials.sources), language)) { await finish(tx, id, "changed", request.token!); return null; }
-      const cited = new Set(answer.citations.map(citation => Number(/^e-(\d+)-/.exec(citation.sourceId)![1])));
+      const cited = new Set(answer.citations.map(citation => Number(/^e-(\d+)-/.exec(citation.sourceId)?.[1])));
       const authors = [...new Set(input.snapshots.filter(source => cited.has(source.id)).map(source => source.authorId))].filter(author => author !== current.callerId);
       const limits = nushiLimits(env);
       if (!await reserve(tx, current, limits, clock(), env, authors)) { await finish(tx, id, "limit", request.token!); return null; }

@@ -72,7 +72,7 @@ export type SearchFound = {
 };
 
 // Top limit visible, undeleted posts by similarity.
-export async function findSimilar(db: Db, vector: readonly number[], model: string, limit: number = SEARCH_LIMIT, villageId?: string, excludedAuthorIds: readonly string[] = []): Promise<SearchFound[]> {
+export async function findSimilar(db: Db, vector: readonly number[], model: string, limit: number = SEARCH_LIMIT, villageId?: string, excludedAuthorIds: readonly string[] = [], crossOwnerId?: string): Promise<SearchFound[]> {
   const topic = alias(entries, "topic");
   const literal = JSON.stringify(vector);
   // HNSW first retrieves ef_search candidates (default 40), then filters models/deletions. Old-model or
@@ -105,7 +105,9 @@ export async function findSimilar(db: Db, vector: readonly number[], model: stri
       .innerJoin(entries, eq(entries.id, entryEmbeddings.entryId))
       .innerJoin(topic, eq(topic.id, sql`coalesce(${entries.threadId}, ${entries.id})`))
       .leftJoin(profiles, eq(profiles.userId, entries.authorId))
-      .where(and(eq(entryEmbeddings.model, model), isNull(entries.deletedAt), isNull(entries.hiddenAt), isNull(topic.deletedAt), isNull(topic.hiddenAt), publicTopicPlace(topic), villageId ? eq(topic.villageId, villageId) : undefined, excludedAuthorIds.length ? notInArray(entries.authorId, [...excludedAuthorIds]) : undefined))
+      .where(and(eq(entryEmbeddings.model, model), isNull(entries.deletedAt), isNull(entries.hiddenAt), isNull(topic.deletedAt), isNull(topic.hiddenAt), publicTopicPlace(topic), villageId ? eq(topic.villageId, villageId) : undefined, excludedAuthorIds.length ? notInArray(entries.authorId, [...excludedAuthorIds]) : undefined,
+        crossOwnerId ? and(eq(entries.authorId, crossOwnerId), eq(entries.kind, "topic"), eq(entries.nushiDisabled, false),
+          sql`exists (select 1 from ${villages} where ${villages.id} = ${entries.villageId} and ${villages.kind} in ('open', 'invite_public') and ${villages.endedAt} is null and ${villages.nushiEnabled} is distinct from false)`) : undefined))
       .orderBy(distance)
       .limit(limit)
       .as("nearest");

@@ -18,7 +18,7 @@ test("owners publish a speaking style and readers follow answer labels to its hi
     const roster = document.getElementById("village-roster");
     const management = document.getElementById("village-management");
     return !!posts && !!roster && !!management
-      && !!(posts.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING)
+      && !!(link.compareDocumentPosition(posts) & Node.DOCUMENT_POSITION_FOLLOWING)
       && !!(link.compareDocumentPosition(roster) & Node.DOCUMENT_POSITION_FOLLOWING)
       && !!(link.compareDocumentPosition(management) & Node.DOCUMENT_POSITION_FOLLOWING);
   })).toBe(true);
@@ -27,8 +27,8 @@ test("owners publish a speaking style and readers follow answer labels to its hi
   const saveNushi = nushiToggle.getByRole("button", { name: en.save, exact: true });
   await nushiToggle.getByRole("checkbox").uncheck();
   await saveNushi.click();
-  await expect(link).toHaveCount(0);
-  expect((await page.request.get("/v/chat-nushi-browser/nushi")).status()).toBe(404);
+  await expect(link).toHaveCount(1);
+  expect((await page.request.get("/v/chat-nushi-browser/nushi")).status()).toBe(200);
   await nushiToggle.getByRole("checkbox").check();
   await saveNushi.click();
   await expect(link).toHaveCount(1);
@@ -40,7 +40,10 @@ test("owners publish a speaking style and readers follow answer labels to its hi
     await expect(setting).toHaveCount(0);
     await expect(page.locator("#nushi-voice")).toHaveCount(0);
     expect((await page.request.post("/v/chat-nushi-browser/nushi", { headers: { Origin: state().baseURL }, form: { intent: "nushi-voice", voice: "Warm." } })).status()).toBe(404);
-    expect((await page.request.get("/v/personal/zcn_flow_owner")).status()).toBe(404);
+    expect((await page.request.post("/v/personal/zcn_flow_owner", { headers: { Origin: state().baseURL }, form: { intent: "nushi-voice", voice: "Warm." } })).status()).toBe(404);
+    expect((await page.request.get("/v/personal/zcn_flow_caller")).status()).toBe(404);
+    await page.goto("/v/personal/zcn_flow_owner?lang=en");
+    await expect(page.locator("#nushi-voice, [data-nushi-voice-setting]")).toHaveCount(0);
     return;
   }
   await expect(page.locator("[data-nushi-voice-text]")).toHaveText(en.nushi_voice_default);
@@ -130,14 +133,14 @@ test("a personal village's holder edits a style without exposing the member page
   await page.getByRole("button", { name: en.submit_post, exact: true }).click();
   await expect(page).toHaveURL(/\/t\/\d+/);
   const memberPath = "/u/znushi_flow_owner?lang=en";
-  const voiceHref = "/v/personal/znushi_flow_owner#nushi-voice";
+  const voiceHref = "/v/personal/znushi_flow_owner";
   await page.goto(memberPath);
   const link = page.locator("#village").getByRole("link", { name: en.village_nushi_title, exact: true });
   await expect(link).toHaveAttribute("href", voiceHref);
   await expect(page.locator("#village ul .topic-row")).toHaveCount(1);
   expect(await link.evaluate(link => {
     const posts = link.closest("#village")?.querySelector("ul");
-    return !!posts && !!(posts.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return !!posts && !!(link.compareDocumentPosition(posts) & Node.DOCUMENT_POSITION_FOLLOWING);
   })).toBe(true);
   const guest = await browser.newContext({ baseURL: state().baseURL, ignoreHTTPSErrors: true, serviceWorkers: "block", extraHTTPHeaders: clientHeaders("192.0.2.244") });
   try {

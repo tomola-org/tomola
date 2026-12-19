@@ -16,7 +16,7 @@ import { readVideoThumbnail } from "~/lib/video-cards.server";
 import { loadYoutubeArtwork } from "~/lib/youtube-fetch.server";
 import { addMember, createTestDb } from "./helpers/db";
 import { quietLogger as logger } from "./helpers/logger";
-import { migrationsBefore } from "./helpers/migrations";
+import { migrationsBefore, addHistoricalMember } from "./helpers/migrations";
 import { createScratchDb, REAL_PG_URL } from "./helpers/pg-real";
 import { PG_MODE } from "./helpers/pg-test";
 
@@ -39,7 +39,7 @@ describe.skipIf(!REAL_PG_URL)("additive YouTube video migration", { tags: ["post
       const database = drizzle(admin);
       await migrate(database, { migrationsFolder: before });
       const db = await scratch.open();
-      await addMember(db, "migration_writer", "migration_writer");
+      await addHistoricalMember(db, "migration_writer", "migration_writer");
       vi.stubEnv("VIDEO_CARDS", "");
       const input = { lang: "ja", title: "動画", body };
       const { rows: [written] } = await admin.query(`INSERT INTO entries (kind, lang, author_id, title, body, html, html_version)

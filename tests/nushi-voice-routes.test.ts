@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { entries, villages } from "~/lib/db/schema";
+import { entries, reports, villages } from "~/lib/db/schema";
 import { setTestMessages } from "./stubs/paraglide-messages";
 import { renderToStaticMarkup } from "react-dom/server";
 import { jsonMessages } from "./helpers/messages-json";
@@ -46,7 +46,7 @@ it("links to Nushi after posts and Load more, before roster and management, with
     const more = html.indexOf("data-load-more");
     expect(post).toBeGreaterThan(-1);
     expect(more).toBeGreaterThan(post);
-    expect(link).toBeGreaterThan(more);
+    expect(link).toBeLessThan(post);
     expect(link).toBeLessThan(html.indexOf('id="village-roster"'));
     expect(link).toBeLessThan(html.indexOf('id="village-management"'));
     expect(html).toContain(renderToStaticMarkup(m.village_nushi_title()));
@@ -136,7 +136,22 @@ it("rejects style writes and reports on the village page and non-style reports o
   await expect(nushiAction({ params, request: request("/v/nushi-test/nushi", { intent: "flag", target: "information" }) } as never)).rejects.toMatchObject({ init: { status: 400 } });
 });
 
-it("exposes only public style information on a personal village page and gates it before authentication when disabled", async () => {
+it("accepts personal voice reports only while the voice feature is enabled", async () => {
+  const f = await nushiFixture();
+  vi.stubEnv("VILLAGE_NUSHI_VOICE", "1");
+  const village = (await personalVoiceVillage(f.db, "znushi_owner"))!;
+  await setNushiVoice(f.db, "nushi-owner", village.id, "Brief.");
+  auth.requireWriter.mockResolvedValue({ db: f.db, user: { id: "nushi-caller", email: "caller@example.com" }, profile: await getProfile(f.db, "nushi-caller") });
+  const flag = () => personalAction({ params: { handle: "znushi_owner" }, request: request("/v/personal/znushi_owner", { intent: "flag", target: "nushi_voice", reason: "other" }) } as never);
+  vi.stubEnv("VILLAGE_NUSHI_VOICE", "0");
+  await expect(flag()).rejects.toMatchObject({ init: { status: 404 } });
+  expect(await f.db.select().from(reports)).toEqual([]);
+  vi.stubEnv("VILLAGE_NUSHI_VOICE", "1");
+  expect(await flag()).toEqual({ reported: true });
+  expect(await f.db.select().from(reports)).toHaveLength(1);
+});
+
+it("exposes public style information on a personal village page when styles are enabled", async () => {
   const f = await nushiFixture(); vi.stubEnv("VILLAGE_NUSHI_VOICE", "1");
   auth.getReader.mockResolvedValue({ db: f.db });
   const args = { request: request("/v/personal/znushi_owner"), params: { handle: "znushi_owner" } } as never;
@@ -151,12 +166,12 @@ it("exposes only public style information on a personal village page and gates i
   auth.getReader.mockResolvedValue({ db: f.db });
   const view = await personalLoader(args);
   expect(view).toMatchObject({ owner: false, operator: false, setting: null, reported: null, voice: { text: "", history: expect.any(Array) } });
-  expect(view.voice.history).toHaveLength(2);
+  expect(view.voice?.history).toHaveLength(2);
   expect(view).not.toHaveProperty("userId");
   expect(view).not.toHaveProperty("topics");
   vi.stubEnv("VILLAGE_NUSHI_VOICE", "0"); auth.getReader.mockClear();
   await expect(personalLoader(args)).rejects.toMatchObject({ init: { status: 404 } });
-  expect(auth.getReader).not.toHaveBeenCalled();
+  expect(auth.getReader).toHaveBeenCalled();
 });
 
 it("links to the personal Nushi after posts and Load more, for the owner or readers with style history", async () => {
@@ -165,7 +180,7 @@ it("links to the personal Nushi after posts and Load more, for the owner or read
   expect(topic.ok).toBe(true);
   const village = (await personalVoiceVillage(f.db, "znushi_owner"))!;
   await seedOlderPosts(f.db, village.id);
-  const href = "/v/personal/znushi_owner#nushi-voice";
+  const href = "/v/personal/znushi_owner";
   const args = { request: request("/u/znushi_owner"), params: { handle: "znushi_owner" } } as never;
   const load = async (id: string) => {
     auth.requireMember.mockResolvedValue({ db: f.db, user: { id }, profile: await getProfile(f.db, id) });
@@ -185,7 +200,7 @@ it("links to the personal Nushi after posts and Load more, for the owner or read
       const more = html.indexOf(`data-load-more="true" href="/u/znushi_owner?vlist_after=${view.personal!.list!.next}#village"`);
       expect(post).toBeGreaterThan(-1);
       expect(more).toBeGreaterThan(post);
-      expect(link).toBeGreaterThan(more);
+      expect(link).toBeLessThan(post);
       expect(html).toContain(`>${renderToStaticMarkup(m.list_load_more())}</a>`);
       expect(link).toBeLessThan(html.indexOf('id="posts"'));
     }
@@ -197,7 +212,7 @@ it("links to the personal Nushi after posts and Load more, for the owner or read
   await setNushiVoice(f.db, "nushi-owner", village.id, "");
   await render("nushi-caller", true);
   vi.stubEnv("VILLAGE_NUSHI_VOICE", "0");
-  await render("nushi-owner", false);
+  await render("nushi-owner", true);
   await render("nushi-caller", false);
 });
 

@@ -200,6 +200,7 @@ export const villages = pgTable("villages", {
   iconMediaId: text("icon_media_id").references((): AnyPgColumn => media.id, { onDelete: "set null" }),
   iconActionId: bigint("icon_action_id", { mode: "number" }).references((): AnyPgColumn => moderationActions.id, { onDelete: "set null" }),
   nushiEnabled: boolean("nushi_enabled"),
+  nushiCrossVillage: boolean("nushi_cross_village").notNull().default(false),
   nushiVoice: text("nushi_voice").notNull().default(""),
   system: boolean("system").notNull().default(false),
   // Retain the immutable account ID after deletion; never reassign it to the shared deleted identity.
@@ -788,6 +789,49 @@ export const postAiMaterialVersions = pgTable("post_ai_material_versions", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [unique("post_ai_material_versions_unique").on(t.topicId, t.version),
   check("post_ai_material_versions_event_check", oneOf(t.event, ["edit", "hide", "unhide"]))]);
+
+export const villageAiMaterials = pgTable("village_ai_materials", {
+  instanceId: text("instance_id").notNull().default(sql`gen_random_uuid()::text`),
+  villageId: text("village_id").primaryKey().references(() => villages.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
+  lang: text("lang").notNull().default("en"),
+  langCode: text("lang_code"),
+  version: integer("version").notNull().default(1),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  hiddenAt: timestamp("hidden_at", { withTimezone: true }),
+  operatorHidden: boolean("operator_hidden").notNull().default(false),
+}, t => [check("village_ai_materials_lang_check", oneOf(t.lang, SOURCE_LANGS)), check("village_ai_materials_lang_code_check", sql`${t.langCode} is null or (${t.lang} = 'other' and ${t.langCode} ~ '^[a-z]{2,3}$')`), check("village_ai_materials_version_check", sql`${t.version} > 0`)]);
+
+export const villageAiMaterialVersions = pgTable("village_ai_material_versions", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  villageId: text("village_id").notNull().references(() => villageAiMaterials.villageId, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  body: text("body").notNull(),
+  actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
+  event: text("event").notNull().default("edit"),
+  note: text("note").notNull().default(""),
+  instructionWarnings: jsonb("instruction_warnings").$type<string[]>().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [unique("village_ai_material_versions_unique").on(t.villageId, t.version),
+  check("village_ai_material_versions_event_check", oneOf(t.event, ["edit", "hide", "unhide"]))]);
+
+export const villageAiMaterialReports = pgTable("village_ai_material_reports", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  villageId: text("village_id").notNull().references(() => villages.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  reporterId: text("reporter_id").references(() => user.id, { onDelete: "set null" }),
+  reason: text("reason").notNull(),
+  note: text("note").notNull().default(""),
+  status: text("status").notNull().default("open"),
+  handledBy: text("handled_by").references(() => user.id, { onDelete: "set null" }),
+  handledAt: timestamp("handled_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("village_ai_material_reports_open_unique").on(t.villageId, t.reporterId).where(sql`${t.status} = 'open' AND ${t.reporterId} IS NOT NULL`),
+  index("village_ai_material_reports_status_idx").on(t.status, t.createdAt),
+  check("village_ai_material_reports_reason_check", oneOf(t.reason, REPORT_REASONS)),
+  check("village_ai_material_reports_status_check", oneOf(t.status, REPORT_STATUSES)),
+]);
 
 // A move changes the placement of the entire discussion, independently of text revisions.
 // Keep stable village references, never a copy of a personal handle or a moderated name.

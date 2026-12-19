@@ -1,3 +1,4 @@
+import { exportVillageAiMaterials } from "./village-ai-materials.server";
 import { exportPostAiMaterials } from "./post-ai-materials.server";
 import { ownPushSubscriptions } from "./push/subscriptions.server";
 import { exportVillageIcons } from "./village-icon.server";
@@ -313,7 +314,7 @@ export async function buildObservationExport(
 // Version 19 includes the member's pending post edits and village proposals.
 // Version 20 added previewed_at to drafts, recording when they were last saved with Preview.
 // Version 21 withholds signature payloads when they may contain another member's text.
-export const MEMBER_EXPORT_VERSION = 21;
+export const MEMBER_EXPORT_VERSION = 22;
 
 export type MemberExport = {
   format: "tomola-member-export";
@@ -408,6 +409,7 @@ export type MemberExport = {
   village_follows: Array<{ village: string; created_at: string }>;
   member_follows: Array<{ handle: string; created_at: string }>;
   signatures: Array<{ id: number; entry_id: number | null; source_hash: string | null; operation: string; signed_payload?: string; payload_hash: string; challenge: string; credential_id: string; public_key: string; rp_id: string; origin: string; assertion?: Record<string, unknown>; authenticator_data: string; client_data_json: string; signature: string; created_at: string; payload_withheld: "not_author" | "unknown_owner" | null }>;
+  village_ai_materials: Awaited<ReturnType<typeof exportVillageAiMaterials>>;
   ai_materials: Awaited<ReturnType<typeof exportPostAiMaterials>>;
   chat_messages: Awaited<ReturnType<typeof exportOwnChat>>;
   nushi_sources: Array<{ answer_id: number; entry_id: number; author: string; created_at: string }>;
@@ -472,6 +474,7 @@ export async function buildMemberExport(db: Db, userId: string, opts: { now?: Da
   const sourceRows = await db.select().from(nushiSources).where(eq(nushiSources.authorId, userId)).orderBy(asc(nushiSources.answerId), asc(nushiSources.entryId));
   const pushRows = await ownPushSubscriptions(db, userId);
   return {
+    village_ai_materials: villagesEnabled() ? await exportVillageAiMaterials(db, userId) : { materials: [], versions: [] },
     ai_materials: await exportPostAiMaterials(db, userId),
     format: "tomola-member-export",
     nushi_sources: sourceRows.map(row => ({ answer_id: row.answerId, entry_id: row.entryId, author: row.author, created_at: row.createdAt.toISOString() })),

@@ -5,6 +5,7 @@ export const publicOnly = [
   ["post-ai-materials", "public readers read supplements"],
   ["village-nushi", ".*"],
   ["nushi-voice", ".*"],
+  ["nushi-private-ask", ".*"],
   ["post-ask-ai", "anonymous readers"],
   ["chat-search", ".*"],
   ["color-scheme", "signed-out readers"],

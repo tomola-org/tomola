@@ -1,3 +1,4 @@
+import { villageQuestionSource } from "./ai-question-materials.server";
 import { getWriter } from "./members.server";
 import { chatNushiEnabled } from "./chat-nushi-config.server";
 import { createHash } from "node:crypto";
@@ -54,7 +55,7 @@ export async function nushiCaller(db: Db, request: typeof nushiRequests.$inferSe
 }
 export type NushiSnapshot = { textHash?: string | null; id: number; revision: number; sourceHash: string; authorId: string; author: string; createdAt: Date };
 export type NushiMaterials = { materials: AiQuestionMaterials; snapshots: NushiSnapshot[]; dates: { from: string | null; to: string | null }; language: Lang; answerLanguage: SourceLang; answerLangCode: string | null; context: unknown; query: string };
-export type NushiMaterialIndex = Array<{ id: string; chars: number; translation?: { chars: number; hash: string } }>;
+export type NushiMaterialIndex = Array<{ id: string; chars: number; hash?: string; translation?: { chars: number; hash: string } }>;
 const snapshotHash = (entry: { title: string | null; body: string; lang: string; langCode: string | null }) => createHash("sha256").update(JSON.stringify([hashPost(entry.title, entry.body, entry.lang), entry.langCode])).digest("hex");
 const textHash = (entry: { title: string | null; body: string }) => createHash("sha256").update(entry.title ?? "").update("\0").update(entry.body).digest("hex");
 const translationHash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -68,19 +69,28 @@ export function withPostDates<T extends { id: string }>(sources: readonly T[], s
 }
 
 export function nushiMaterialIndex(sources: readonly AiQuestionSource[]): NushiMaterialIndex {
-  return sources.map(source => ({ id: source.id, chars: source.original.length, ...(source.translation ? { translation: { chars: source.translation.text.length, hash: translationHash(source.translation) } } : {}) }));
+  return sources.map(source => ({ id: source.id, chars: source.original.length, ...(source.id.startsWith("vm-") ? { hash: source.sourceHash! } : {}), ...(source.translation ? { translation: { chars: source.translation.text.length, hash: translationHash(source.translation) } } : {}) }));
 }
 
 // Reconstruct the exact bounded source fields for an opted-in error report.
 // The persisted index contains lengths and hashes, never material text.
 export async function reconstructNushiMaterials(db: Db, index: NushiMaterialIndex, language: Lang, snapshots?: readonly NushiSnapshot[]): Promise<AiQuestionSource[] | null> {
-  const ids = [...new Set(index.map(item => Number(/^e-(\d+)-/.exec(item.id)![1])))];
-  if (!ids.length) return [];
-  const rows = await db.select({ entry: entries, author: retainedAuthorColumn(entries.authorId, profiles.handle, "handle") }).from(entries).innerJoin(rootTopic, rootTopicOn()).leftJoin(profiles, eq(profiles.userId, entries.authorId)).where(and(inArray(entries.id, ids), visibleWithTopic()));
+  if (!index.length) return [];
+  const ids = [...new Set(index.map(item => Number(/^e-(\d+)-/.exec(item.id)?.[1])).filter(Number.isSafeInteger))];
+  const rows = ids.length ? await db.select({ entry: entries, author: retainedAuthorColumn(entries.authorId, profiles.handle, "handle") }).from(entries).innerJoin(rootTopic, rootTopicOn()).leftJoin(profiles, eq(profiles.userId, entries.authorId)).where(and(inArray(entries.id, ids), visibleWithTopic())) : [];
   const translations = await loadMdTranslations(db, rows.map(({ entry }) => ({ id: entry.id, lang: entry.lang as SourceLang, sourceHash: entry.sourceHash })), language);
   const locations = await loadReplyLocations(db, [...new Set(rows.map(({ entry }) => entry.threadId ?? entry.id))], rows.filter(({ entry }) => entry.kind === "reply").map(({ entry }) => entry.id));
   const sources: AiQuestionSource[] = [];
   for (const item of index) {
+    const shelf = /^vm-([a-f0-9]{32})-(\d+)$/.exec(item.id);
+    if (shelf) {
+      const source = await villageQuestionSource(db, shelf[1], language);
+      if (!source || source.id !== item.id || source.sourceHash !== item.hash) return null;
+      const projected = await projectQuestionSource(source);
+      projected.original = clipQuestionText(projected.original, item.chars);
+      sources.push(projected);
+      continue;
+    }
     const parsed = /^e-(\d+)-(title|body)$/.exec(item.id);
     if (!parsed) return null;
     const row = rows.find(({ entry }) => entry.id === Number(parsed[1]));
@@ -111,7 +121,7 @@ export async function reconstructNushiMaterials(db: Db, index: NushiMaterialInde
 }
 
 export type NushiRetrievalOptions = { env: LlmEnv; now: Date; clock: () => Date; signal?: AbortSignal; embedding?: EmbeddingEngine };
-export async function collectNushiMaterials(db: Db, input: { villageId: string; callerId: string | null; callingPost: string; language: Lang; excludeEntryId?: number; priorityEntryIds?: readonly number[]; contextThreadId?: number }, options: NushiRetrievalOptions) {
+export async function collectNushiMaterials(db: Db, input: { villageId: string; callerId: string | null; callingPost: string; language: Lang; excludeEntryId?: number; priorityEntryIds?: readonly number[]; contextThreadId?: number; includeVillageMaterial?: boolean }, options: NushiRetrievalOptions) {
   const language = input.language;
   const exhausted = chatNushiEnabled(options.env) ? (await db.execute(sql`select key from (select key, day from nushi_reservations union all select key, day from chat_nushi_reservations) shared where day = ${options.now.toISOString().slice(0, 10)} and key like 'author:%' group by key having count(*) >= ${nushiLimits(options.env).author}`) as { rows: { key: string }[] }).rows : await db.select({ key: nushiReservations.key }).from(nushiReservations)
     .where(and(eq(nushiReservations.day, options.now.toISOString().slice(0, 10)), like(nushiReservations.key, "author:%")))
@@ -162,6 +172,10 @@ export async function collectNushiMaterials(db: Db, input: { villageId: string; 
         ...(text && tr ? { translation: { text, lang: language, stale: tr.stale } } : {}) });
     }
   }
+  if (input.includeVillageMaterial && options.env.VILLAGE_NUSHI_MATERIALS_PUBLIC === "1") {
+    const shelf = await villageQuestionSource(db, input.villageId, language);
+    if (shelf) searchInputs.unshift(shelf);
+  }
   // Reserve at least half the text budget for village-wide search, including translations.
   const context = await boundQuestionMaterials(contextInputs, replies.length > AI_QUESTION_LIMITS.replies, Math.floor(AI_QUESTION_LIMITS.materialChars / 2));
   const contextChars = context.sources.reduce((sum, source) => sum + source.original.length + (source.translation?.text.length ?? 0), 0);
@@ -169,7 +183,7 @@ export async function collectNushiMaterials(db: Db, input: { villageId: string; 
   const materials: AiQuestionMaterials = { sources: [...context.sources, ...search.sources], scope: {
     sources: context.scope.sources + search.scope.sources, replies: context.scope.replies + search.scope.replies, truncated: context.scope.truncated || search.scope.truncated,
   } };
-  const used = new Set(materials.sources.map(source => Number(/^e-(\d+)-/.exec(source.id)![1])));
+  const used = new Set(materials.sources.map(source => Number(/^e-(\d+)-/.exec(source.id)?.[1])));
   const dependencies = new Map(rows.filter(({ entry }) => used.has(entry.id)).map(row => [row.entry.id, row]));
 
   for (const id of [...new Set(rows.map(({ entry }) => entry.threadId ?? entry.id))]) {
@@ -190,7 +204,7 @@ export async function nushiMaterials(db: Db, request: typeof nushiRequests.$infe
   const contextText = async (original: string, field: "title" | "body" = "body") => (await projectQuestionSource({ kind: "post", field, author: "", original })).original;
   const callingPost = await contextText(caller.entry.body);
   const language = isLang(caller.entry.lang) ? caller.entry.lang : "en";
-  const collected = await collectNushiMaterials(db, { villageId: request.villageId, callerId: request.callerId, callingPost, language, excludeEntryId: request.entryId, priorityEntryIds: [...(caller.parent ? [caller.parent.id] : []), request.threadId], contextThreadId: request.threadId }, options);
+  const collected = await collectNushiMaterials(db, { villageId: request.villageId, callerId: request.callerId, callingPost, language, excludeEntryId: request.entryId, priorityEntryIds: [...(caller.parent ? [caller.parent.id] : []), request.threadId], contextThreadId: request.threadId, includeVillageMaterial: true }, options);
   const dependencies = new Map<number, { entry: typeof entries.$inferSelect; author: string | null }>();
   // Track calling context as well as evidence, so an edit cannot leave old context public.
   for (const id of [request.entryId, request.threadId, caller.entry.parentId].filter((id): id is number => id !== null)) {

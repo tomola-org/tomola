@@ -9,7 +9,7 @@ import { migrationsFolder } from "~/lib/db/client.server";
 import { explainMigrationError, migrateDatabase, MIGRATE_LOCK_KEY } from "~/lib/db/migrate.server";
 import { apiTokens, mediaUploadTickets, memberSignatures, oauthClient, oauthConsent, profiles, signingChallenges, user } from "~/lib/db/schema";
 import { addMember, createTestDb } from "./helpers/db";
-import { migrationsBefore, migrationStatements } from "./helpers/migrations";
+import { migrationsBefore, migrationStatements, addHistoricalMember } from "./helpers/migrations";
 import { handleKey } from "~/lib/handles";
 import { createScratchDb, REAL_PG_URL, type ScratchDb } from "./helpers/pg-real";
 
@@ -95,7 +95,7 @@ describe.skipIf(!REAL_PG_URL)("pnpm db:migrate on PostgreSQL (TEST_DATABASE_URL)
     finally { fs.rmSync(old, { recursive: true, force: true }); }
     const db = await s.open();
     const userId = "upload-ticket-upgrade", clientId = "upload-ticket-client";
-    await addMember(db, userId, "upload_ticket_upgrade");
+    await addHistoricalMember(db, userId, "upload_ticket_upgrade");
     const legacy = { userId, name: "Existing draft credential", kind: "draft", mediaUpload: true, tokenHash: "legacy-hash" };
     const [legacyToken] = await db.insert(apiTokens).values(legacy).returning();
     await db.insert(oauthClient).values({ id: clientId, clientId, scopes: ["read", "draft"], redirectUris: ["https://client.example/callback"] });

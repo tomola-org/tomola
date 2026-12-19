@@ -1,3 +1,5 @@
+import { aiQuestionLabels } from "~/lib/ai-question-labels.server";
+import { readableQuestionPost } from "~/lib/ai-question-materials.server";
 import { pathWithoutNoticeParams } from "~/lib/notice-params";
 import { hasPostAiMaterial, hasPostAiMaterialInstructionWarning } from "~/lib/post-ai-materials.server";
 import { renderNushiThread } from "~/lib/nushi-html.server";
@@ -359,7 +361,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
       ? topicShare(db, topic, url.search, indexingOrigin && !hasShareMarker ? { shown: articleDisplay.shown, lang: displayLang } : undefined) : null,
     nushiPromise,
     nushiOn ? nushiPreferences(db, user?.id, request) : { hide: false, citations: true },
-    nushiOn && user?.id === topic.authorId ? nushiTopicDisabled(db, topic.id) : null,
+    (nushiOn || postAskAiEnabled()) && user?.id === topic.authorId ? nushiTopicDisabled(db, topic.id) : null,
     writerPromise,
     nushiReplyId > 0 && Number.isSafeInteger(nushiReplyId) ? readNushiAnswer(db, nushiReplyId) : null,
     topicVisible ? hasPostAiMaterial(db, topic.id) : null,
@@ -459,7 +461,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     nushi: renderNushiThread(nushiView, [{ id: topic.id }, ...replies.map(reply => ({ id: reply.id, nushiParentId: reply.nushiParentId }))], { threadId: topic.id, member: !!user, back: `/t/${topic.id}${url.search}`, refreshable, reply: nushiReply && !nushiReply.hidden && nushiReply.threadId === topic.id ? nushiReply.id : undefined }),
     nushiAvailable: canWriteReply && nushi.available,
     reader: !user,
-    askAi: user && topic.visibility === "visible" && postAskAiEnabled()
+    askAi: user && topic.visibility === "visible" && postAskAiEnabled() && await readableQuestionPost(db, topic.id)
       ? { href: `/t/${topic.id}/ask?${new URLSearchParams({ lang: displayLang })}`, label: m.post_ask_entry() } : null,
     canReply: !!user && topic.visibility === "visible",
     respondWithPost: canWriteReply
@@ -522,7 +524,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     // Show deletion in moderation controls only to operators.
     operator: viewer?.scope.operator ?? false,
     ownerId: user?.id ?? null,
-    connectDraftLabel: m.connect_draft_link(),
+    connectDraftLabel: m.connect_draft_link(), ...(canWriteReply && postAskAiEnabled() ? { privateAsk: aiQuestionLabels() } : {}),
     defaultLang: profile ? defaultPostLang(profile) : displayLang,
     displayLang,
     readingLanguage: readingLanguageChoice(request, profile),
@@ -1099,7 +1101,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
                   (a client-side navigation) chooses the mark; the text typed so far is kept. */}
               {question.asksStance && <StanceTagChips error={actionData?.intent === "reply" ? actionData.error ?? undefined : undefined} errorId="reply-error" key={writeTag ?? "none"} defaultValue={writeTag} />}
             </>}
-            aiTools={replyAccepted ? undefined : { ownerId: loaderData.ownerId, connectDraftLabel: loaderData.connectDraftLabel, kind: "reply", threadId: topic.id }}
+            aiTools={replyAccepted ? undefined : { ownerId: loaderData.ownerId, connectDraftLabel: loaderData.connectDraftLabel, privateAsk: loaderData.privateAsk, kind: "reply", threadId: topic.id }}
           >
             {renderNushi(loaderData.nushi.reply)}
             {loaderData.replyToTopic && !replyTarget && <input type="hidden" name="parentId" value="" />}

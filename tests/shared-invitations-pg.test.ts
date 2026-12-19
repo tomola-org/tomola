@@ -240,7 +240,7 @@ describe.skipIf(!REAL_PG_URL)("shared invitation registration on PostgreSQL", { 
       // The legacy database predates later profile columns, so write only the columns it already had.
       await old.execute(sql`insert into profiles (user_id, handle, handle_key, home_area, read_langs) values ('legacy_issuer', 'legacy_issuer', 'legacy_issuer', 'other', array['en'])`);
       await acceptTrialFixture(old, "legacy_issuer");
-      const [village] = await old.insert(villages).values({ slug: "legacy-village", kind: "invite_public", name: "Legacy village" }).returning();
+      const [village] = (await (await legacy.admin()).query<{ id: string }>("insert into villages (slug, kind, name) values ('legacy-village', 'invite_public', 'Legacy village') returning id")).rows;
       await old.insert(villageMembers).values({ userId: "legacy_issuer", villageId: village.id, role: "owner" });
       // Create the fixture with the columns available before delivery tracking.
       const legacyInvitation = async (email: string) => {

@@ -988,6 +988,13 @@
       "when": 1797655759407,
       "tag": "0140_topic_moves",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1797664506889,
+      "tag": "0141_village_ai_materials",
+      "breakpoints": true
     }
   ]
 }

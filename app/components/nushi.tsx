@@ -21,8 +21,8 @@ export function NushiAnswer({ answer: value, hide = false, member = false, back,
     {hide && <a className="ms-2 underline" href={`/nushi/${value.id}`}>{m.notification_open()}</a>}
   </div>;
   const sources = value.answer.citations.map(citation => {
-    const label = value.labels.find(source => source.id === Number(/^e-(\d+)-/.exec(citation.sourceId)![1]));
-    return { author: citation.author, date: label?.date.slice(0, 10) ?? "", href: citation.original.href, left: label?.left, quote: <>
+    const label = value.labels.find(source => source.id === Number(/^e-(\d+)-/.exec(citation.sourceId)?.[1]));
+    return { author: citation.sourceId.startsWith("vm-") ? m.village_material_owner_label() : citation.author, date: label?.date.slice(0, 10) ?? "", href: citation.original.href, left: label?.left, quote: <>
       {label?.left && <p className="ui-meta">{m.nushi_left()}</p>}
       <blockquote className="border-s ps-3" lang={citation.original.lang}><a className="underline" href={citation.original.href}>{citation.original.quote}</a></blockquote>
       {citation.translation && <blockquote className="border-s ps-3" lang={citation.translation.lang}><a className="underline" href={citation.translation.href}>{citation.translation.quote}</a></blockquote>}

@@ -2,6 +2,7 @@ import type { Lang } from "./languages";
 
 export const AI_QUESTION_LIMITS = {
   questionChars: 2_000,
+  workshopChars: 8_000,
   materialChars: 24_000,
   sourceChars: 8_000,
   replies: 40,
@@ -12,7 +13,7 @@ export const AI_QUESTION_LIMITS = {
   fragmentChars: 80,
   outputTokens: 4_096,
   outputChars: 32_000,
-  requestBytes: 96 * 1_024,
+  requestBytes: 384 * 1_024,
   receiptSeconds: 3_600,
   monthlyBudgetUsd: 10,
   memberDaily: 10,
@@ -35,11 +36,13 @@ export type AiQuestionCitation = {
 export type AiQuestionAnswer = {
   status: "answered" | "not_confirmed";
   askPerson?: boolean;
+  questions?: string[];
   readings: Array<{ text: string; citations: number[] }>;
   citations: AiQuestionCitation[];
 };
 export type AiQuestionContent = {
   answer: AiQuestionAnswer;
+  workshop?: boolean;
   scope: AiQuestionScope;
   language: Lang;
   engine: string;

@@ -82,7 +82,7 @@ export function resolveNushiCompleter(env: LlmEnv = process.env): JsonCompleter 
     const beforeAnswer = (globalThis as typeof globalThis & { __tomolaFakeBeforeNushiAnswer?: (callingPost: string) => Promise<void> }).__tomolaFakeBeforeNushiAnswer;
     if (beforeAnswer && typeof data.context?.callingPost === "string") await beforeAnswer(data.context.callingPost);
     const source = data.materials[0];
-    const text = JSON.stringify(source ? { status: "answered", readings: [{ text: (req.system.includes("(ja)") || req.system.includes("Answer in ja.")) ? "この投稿には、次の箇所があります。" : "This post contains the following passage.", citations: [{ sourceId: source.id, quote: clipQuestionText(source.original, 120), ...(source.translation ? { translatedQuote: clipQuestionText(source.translation.text, 120) } : {}) }] }] } : { status: "not_confirmed", readings: [] });
+    const text = JSON.stringify(source ? { status: "answered", readings: [{ text: (req.system.includes("(ja)") || req.system.includes("Answer in ja.")) ? "この投稿には、次の箇所があります。" : "This post contains the following passage.", citations: [{ sourceId: source.id, quote: clipQuestionText(source.original, 120), ...(source.translation ? { translatedQuote: clipQuestionText(source.translation.text, 120) } : source.quoteLanguage ? { translatedQuote: clipQuestionText(source.original, 120) } : {}) }] }] } : { status: "not_confirmed", readings: [] });
     return { text, inputTokens: Math.ceil(req.user.length / 4), outputTokens: Math.ceil(text.length / 4) };
   } };
 }
@@ -96,7 +96,7 @@ export async function processNushiRequest(db: Db, id: string, options: { env?: L
     if (!await nushiCaller(db, request, env)) { await finish(db, id, "changed", request.token!); return; }
     const input = await nushiMaterials(db, request, { env, now: clock(), clock, signal, embedding: options.embedding });
     if (!input) { await finish(db, id, "private", request.token!); return; }
-    if (!await nushiCaller(db, request, env) || !await snapshotsCurrent(db, input.snapshots, request.villageId)) { await finish(db, id, "changed", request.token!); return; }
+    if (!await nushiCaller(db, request, env) || !await snapshotsCurrent(db, input.snapshots, request.villageId) || !await reconstructNushiMaterials(db, nushiMaterialIndex(input.materials.sources).filter(source => source.id.startsWith("vm-")), input.language)) { await finish(db, id, "changed", request.token!); return; }
     const completer = options.completer ?? resolveNushiCompleter(env);
     const voice = await readNushiVoice(db, request.villageId, env);
     const prompt = { ...nushiPrompt(input, "public-reply", voice), signal };
@@ -113,7 +113,7 @@ export async function processNushiRequest(db: Db, id: string, options: { env?: L
       if (!await nushiVoiceCurrent(tx, current.villageId, voice, env) || !nushiEnabled(env) || current.expiresAt <= clock() || !await nushiCaller(tx, current, env) || !await snapshotsCurrent(tx, input.snapshots, current.villageId) || !await reconstructNushiMaterials(tx, nushiMaterialIndex(input.materials.sources), input.language)) {
         await finish(tx, id, current.expiresAt <= clock() ? "expired" : "changed", request.token!); return;
       }
-      const cited = new Set(answer.citations.map(citation => Number(/^e-(\d+)-/.exec(citation.sourceId)![1])));
+      const cited = new Set(answer.citations.map(citation => Number(/^e-(\d+)-/.exec(citation.sourceId)?.[1])));
       const authors = [...new Set(input.snapshots.filter(source => cited.has(source.id)).map(source => source.authorId))].filter(author => author !== current.callerId);
       const limits = nushiLimits(env);
       if (!await reserve(tx, current, limits, clock(), env, authors)) { await finish(tx, id, "limit", request.token!); return; }
@@ -174,9 +174,11 @@ function answerRows(db: Db, condition: SQL, language?: Lang) {
 async function presentNushiAnswers(db: Db, rows: Awaited<ReturnType<typeof answerRows>>, place: Awaited<ReturnType<typeof nushiPlace>>, env: LlmEnv) {
   if (!place) return [];
   const active = rows.filter(row => !row.answer.hiddenAt && row.villageId === place.village.id);
-  const [sourcesByAnswer, voiceLink] = await Promise.all([
+  const [sourcesByAnswer, voiceLink, shelfChecks] = await Promise.all([
     publishedNushiSources(db, active.map(row => row.answer.id)),
     nushiVoiceLinks(db, active.map(row => ({ villageId: row.villageId, voiceEventId: row.answer.voiceEventId })), env),
+    Promise.all(active.map(async row => ({ id: row.answer.id, current: !!await reconstructNushiMaterials(db,
+      row.answer.scope.materialIndex.filter(source => source.id.startsWith("vm-")), row.answer.scope.materialLanguage) }))),
   ]);
   return rows.map(({ answer, entryId, threadId, villageId, parentId, caller, translation }) => {
     const position = { id: answer.id, entryId, threadId };
@@ -185,7 +187,7 @@ async function presentNushiAnswers(db: Db, rows: Awaited<ReturnType<typeof answe
     // Keep direct links from human replies usable without attributing old answers to a new village.
     if (villageId !== place.village.id) return marker("source_changed");
     const sources = sourcesByAnswer.get(answer.id) ?? [];
-    if (sources.some(source => !source.available)) return marker("source_changed");
+    if (sources.some(source => !source.available) || shelfChecks.some(check => check.id === answer.id && !check.current)) return marker("source_changed");
     const warningIds = new Set([entryId, threadId, parentId, ...answer.scope.materialIndex.map(material =>
       Number(/^e-(\d+)-/.exec(material.id)?.[1]))].filter((id): id is number => id !== null && Number.isSafeInteger(id)));
     const voiceHref = voiceLink({ villageId, voiceEventId: answer.voiceEventId });

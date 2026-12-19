@@ -19,8 +19,8 @@ export function nushiBody(value: NonNullable<Awaited<ReturnType<typeof readNushi
   }
   for (const reading of value.answer.readings) lines.push(`${reading.text} ${reading.citations.map(index => `[${index}]`).join(" ")}`);
   value.answer.citations.forEach((citation, index) => {
-    const label = value.labels.find(source => source.id === Number(/^e-(\d+)-/.exec(citation.sourceId)![1]));
-    lines.push(`[${index + 1}] ${citation.author} · ${label?.date.slice(0, 10) ?? ""}${label?.left ? " · author has left this village" : ""}`, `> ${citation.original.quote.replace(/\n/g, "\n> ")}\n${citation.original.href}`);
+    const label = value.labels.find(source => source.id === Number(/^e-(\d+)-/.exec(citation.sourceId)?.[1]));
+    lines.push(`[${index + 1}] ${citation.sourceId.startsWith("vm-") ? m.village_material_owner_label() : citation.author} · ${label?.date.slice(0, 10) ?? ""}${label?.left ? " · author has left this village" : ""}`, `> ${citation.original.quote.replace(/\n/g, "\n> ")}\n${citation.original.href}`);
     if (citation.translation) lines.push(`> ${citation.translation.quote.replace(/\n/g, "\n> ")}\n${citation.translation.href}`);
   });
   lines.push(`Consulted: ${value.scope.posts} posts · ${value.scope.from ?? "—"}–${value.scope.to ?? "—"}.`, `/search?village=${encodeURIComponent(value.villageSlug ?? value.villageId)}`, `/ai-use#nushi · ${value.model} · ${value.promptVersion}`, "/principles#s6");

@@ -1,3 +1,5 @@
+import { postAskAiEnabled } from "~/lib/ai-question-config.server";
+import { aiQuestionLabels } from "~/lib/ai-question-labels.server";
 import { submitDraftPreview } from "~/lib/draft-preview-submit";
 import { useRestoreDraftPreviewPosition } from "~/lib/draft-preview-position";
 import { withMarkdownRead } from "~/lib/markdown-budget.server";
@@ -44,7 +46,7 @@ async function loaderImplementation({ request, params }: Route.LoaderArgs) {
   const { user, db, profile } = await requireMember(request);
   const draft = await getDraft(db, user.id, parseId(params.id));
   if (!draft) throw data("Not found", { status: 404 });
-  return { ownerId: user.id, connectDraftLabel: m.connect_draft_link(), draft, recoveryToken: await draftRecoveryToken(db, user.id, draft), signingView: signingViewToken({ userId: user.id, kind: "draft", id: draft.id, version: String(draft.version), title: draft.title, body: draft.body, lang: draft.lang }), ...(villagesEnabled() && draft.kind === "topic" ? { posting: await postingVillages(db, user.id, null, { reader: villageReaderFor(request, profile) }) } : {}) };
+  return { ownerId: user.id, connectDraftLabel: m.connect_draft_link(), ...(postAskAiEnabled() ? { privateAsk: aiQuestionLabels(), privateAskVillage: `@${profile.handle}` } : {}), draft, recoveryToken: await draftRecoveryToken(db, user.id, draft), signingView: signingViewToken({ userId: user.id, kind: "draft", id: draft.id, version: String(draft.version), title: draft.title, body: draft.body, lang: draft.lang }), ...(villagesEnabled() && draft.kind === "topic" ? { posting: await postingVillages(db, user.id, null, { reader: villageReaderFor(request, profile) }) } : {}) };
 }
 
 export async function action(args: Route.ActionArgs) {
@@ -170,7 +172,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
     {draft.kind === "topic" && <DraftPreviewButton />}
     <noscript><SendButton variant="outline" intent="save" formNoValidate>{m.save_draft()}</SendButton></noscript>
   </>;
-  const ai = browserDraft && <AiEditorTools ownerId={loaderData.ownerId} connectDraftLabel={loaderData.connectDraftLabel} kind={draft.kind} threadId={draft.threadId ?? undefined} parentId={draft.parentId} draft={{ id: draft.id, version }} onSaved={saved => { setVersion(saved.version); setSigningView(saved.signingView); }} candidate={candidate} onCandidateChange={setCandidate} />;
+  const ai = browserDraft && <AiEditorTools ownerId={loaderData.ownerId} connectDraftLabel={loaderData.connectDraftLabel} privateAsk={loaderData.privateAsk} privateAskVillage={loaderData.privateAskVillage} kind={draft.kind} threadId={draft.threadId ?? undefined} parentId={draft.parentId} draft={{ id: draft.id, version }} onSaved={saved => { setVersion(saved.version); setSigningView(saved.signingView); }} candidate={candidate} onCandidateChange={setCandidate} />;
   const autosave = store && <DraftAutosave store={store} initialCopied={copied} inline={draft.kind === "topic"} notice={savedInRow ? m.draft_autosave_saved() : undefined} owner={loaderData.ownerId} recoveryToken={loaderData.recoveryToken} scope={`draft:${draft.id}`} startTitle={orBlank(guardDraft.title)} startBody={guardDraft.body} draft={{ id: draft.id, version, options }} onSaved={saved => {
     setVersion(saved.version); setSigningView(saved.signingView);
     setResolvedConflict(actionData);
@@ -249,7 +251,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
             defaultLang={draft.lang} selectedLang={(editorRound === 0 ? submitted?.lang : undefined) || draft.lang} defaultBody={draft.body}
             above={draft.threadAsksStance ? <StanceTagChips defaultValue={draft.stanceTag} /> : undefined}
             actions={buttons}
-            aiTools={browserDraft ? { ownerId: loaderData.ownerId, connectDraftLabel: loaderData.connectDraftLabel, kind: draft.kind, threadId: draft.threadId ?? undefined, parentId: draft.parentId, draft: { id: draft.id, version }, onSaved: saved => { setVersion(saved.version); setSigningView(saved.signingView); }, candidate, onCandidateChange: setCandidate } : undefined}
+            aiTools={browserDraft ? { ownerId: loaderData.ownerId, connectDraftLabel: loaderData.connectDraftLabel, privateAsk: loaderData.privateAsk, privateAskVillage: loaderData.privateAskVillage, kind: draft.kind, threadId: draft.threadId ?? undefined, parentId: draft.parentId, draft: { id: draft.id, version }, onSaved: saved => { setVersion(saved.version); setSigningView(saved.signingView); }, candidate, onCandidateChange: setCandidate } : undefined}
           />
           {status}
           {latestVersion}

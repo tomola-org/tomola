@@ -1,8 +1,11 @@
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
-import { createTopic } from "~/lib/entries.server";
-import { aiQuestionReports, drafts, entries, llmUsage, rateLimits } from "~/lib/db/schema";
+import { createReply, createTopic } from "~/lib/entries.server";
+import { aiQuestionReports, drafts, entries, llmUsage, rateLimits, user, villageMembers, villages } from "~/lib/db/schema";
+import { DELETED_MEMBER_EMAIL, DELETED_MEMBER_ID } from "~/lib/deleted-member";
+import { setTestMessages } from "./stubs/paraglide-messages";
+import { jsonMessages } from "./helpers/messages-json";
 import { action, loader as resourceLoader } from "~/routes/post-ask-ai-action";
 import { loader } from "~/routes/post-ask-ai";
 import { loader as topicLoader } from "~/routes/topic";
@@ -31,7 +34,7 @@ beforeEach(async () => {
   await h.db.delete(rateLimits);
   await h.db.update(entries).set({ hiddenAt: null, deletedAt: null }).where(eq(entries.id, id));
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); setTestMessages(); });
 
 function jsonRequest(payload: unknown, as = "zask_route_reader", headers: Record<string, string> = {}) {
   const original = h.request(`/t/${id}/ask/action?lang=en`, { as, headers });
@@ -146,4 +149,79 @@ it("cannot ask, report or create a draft for a hidden target", async () => {
   }
   expect(await h.db.select().from(aiQuestionReports)).toEqual([]);
   expect(await h.db.select().from(drafts)).toEqual([]);
+});
+
+it("answers article and shared village questions using retained posts and replies with departed member labels", async () => {
+  vi.stubEnv("VILLAGES", "1");
+  setTestMessages(jsonMessages());
+  const { loader: villageLoader } = await import("~/routes/village-ask");
+  const { action: villageAction } = await import("~/routes/village-ask-action");
+  const author = h.ids.zask_route_author;
+  const reader = "zask_route_reader";
+  const [village] = await h.db.insert(villages).values({ kind: "open", slug: "retained-question-village" }).returning();
+  await h.db.insert(villageMembers).values({ villageId: village.id, userId: author, role: "owner" });
+  const topic = await createTopic(h.db, author, { title: "Retained topic", body: "The orchard plan is available for review.", lang: "en", village: village.slug });
+  if (!topic.ok) throw new Error(topic.error);
+  const reply = await createReply(h.db, author, topic.id, { body: "The orchard review will cover timing.", lang: "en" });
+  if (!reply.ok) throw new Error(reply.error);
+  await h.db.insert(user).values({ id: DELETED_MEMBER_ID, email: DELETED_MEMBER_EMAIL, name: "" });
+  for (const entryId of [topic.id, reply.id]) {
+    await h.db.update(entries).set({ authorId: DELETED_MEMBER_ID }).where(eq(entries.id, entryId));
+  }
+  const citations = [
+    { sourceId: `e-${topic.id}-body`, quote: "The orchard plan is available for review." },
+    { sourceId: `e-${reply.id}-body`, quote: "The orchard review will cover timing." },
+  ];
+  vi.spyOn(engines, "resolveQuestionCompleter").mockReturnValue({ engine: "fake", model: "fake-question", async complete() {
+    return { text: JSON.stringify({ status: "answered", readings: [{ text: "The posts discuss timing and review.", citations }] }), inputTokens: 10, outputTokens: 10 };
+  } });
+  const questionRequest = (path: string) => new Request(h.request(path + "/action?lang=en", { as: reader, headers: { "content-type": "application/json" } }), {
+    method: "POST", body: JSON.stringify({ intent: "ask", question: "What is the orchard review about?" }),
+  });
+  const articlePath = `/t/${topic.id}/ask`, articleParams = { id: String(topic.id) };
+  const article = await topicLoader(h.args(h.request(`/t/${topic.id}`, { as: reader }), articleParams));
+  expect(article.askAi?.href).toBe(`${articlePath}?lang=en`);
+  expect((await h.outcome(() => loader(h.args(h.request(articlePath, { as: reader }), articleParams)))).status).toBe(200);
+  const villagePath = `/v/${village.slug}/ask`, villageParams = { slug: village.slug! };
+  expect((await h.outcome(() => villageLoader(h.args(h.request(villagePath, { as: reader }), villageParams)))).status).toBe(200);
+  for (const response of [await action(h.args(questionRequest(articlePath), articleParams)), await villageAction(h.args(questionRequest(villagePath), villageParams))]) {
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ answer: { status: "answered", citations: [
+      { sourceId: citations[0].sourceId, kind: "post", author: "Departed member" },
+      { sourceId: citations[1].sourceId, kind: "reply", author: "Departed member" },
+    ] } });
+  }
+});
+
+it("gates private village endpoints and checks same-origin before consuming questions", async () => {
+  vi.stubEnv("VILLAGES", "1");
+  const { loader: villageLoader } = await import("~/routes/village-ask");
+  const { action: villageAction, loader: villageResource } = await import("~/routes/village-ask-action");
+  const [village] = await h.db.insert(villages).values({ kind: "open", slug: "question-village" }).returning();
+  await h.db.insert(villageMembers).values({ villageId: village.id, userId: h.ids.zask_route_author, role: "owner" });
+  const page = "/v/question-village/ask", params = { slug: "question-village" };
+  const make = (as?: string, origin = "http://localhost:5173") => new Request(h.request(page + "/action", { as }), { method: "POST", headers: { ...Object.fromEntries(h.request(page, { as }).headers), origin, "content-type": "application/json" }, body: JSON.stringify({ intent: "ask", question: "Private village question" }) });
+  expect((await h.outcome(() => villageLoader(h.args(h.request(page), params)))).status).toBe(302);
+  expect((await h.outcome(() => villageAction(h.args(make(), params)))).status).toBe(302);
+  expect((await h.outcome(() => villageAction(h.args(make("zask_route_reader", "https://example.invalid"), params)))).status).toBe(403);
+  expect(villageResource().status).toBe(405);
+  const answer = await villageAction(h.args(make("zask_route_reader"), params));
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(answer.headers.get("X-Robots-Tag")).toBe("noindex");
+  expect(await answer.json()).toMatchObject({ answer: { status: "not_confirmed" } });
+  await h.db.update(villages).set({ nushiEnabled: false }).where(eq(villages.id, village.id));
+  expect((await villageAction(h.args(make("zask_route_reader"), params))).status).toBe(404);
+  const { personalVillage } = await import("~/lib/personal-villages.server");
+  const personal = (await personalVillage(h.db, h.ids.zask_route_author))!;
+  await h.db.update(villages).set({ nushiEnabled: true }).where(eq(villages.id, personal.id));
+  expect(await villageLoader(h.args(h.request("/v/personal/zask_route_author/ask", { as: "zask_route_reader" }), { handle: "zask_route_author" }))).toMatchObject({ path: "/v/personal/zask_route_author" });
+  await h.db.insert(villages).values({ kind: "closed", slug: "closed-question-village" });
+  for (const slug of ["@zask_route_author", "closed-question-village"]) {
+    const path = `/v/${slug}/ask`;
+    const request = h.request(path, { as: "zask_route_reader", headers: { "content-type": "application/json" } });
+    expect((await h.outcome(() => villageLoader(h.args(request, { slug })))).status).toBe(404);
+    const post = new Request(request, { method: "POST", body: JSON.stringify({ intent: "ask", question: "Private village question" }) });
+    expect((await villageAction(h.args(post, { slug }))).status).toBe(404);
+  }
 });

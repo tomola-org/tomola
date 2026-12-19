@@ -70,7 +70,7 @@ it.each(["public-reply", "chat"] as const)("checks named handles against materia
     const raw = answer([{ ...reading, text }]);
     expect(verifyNushiAnswerResult(raw, supplied, destination)).toEqual({ ok: false, reason: "unknown_author", counts: { readings: 1, citations: 1 } });
     expect(verifyNushiAnswer(raw, supplied, destination)).toBeNull();
-    expect(verifyQuestionAnswerResult(raw, supplied)).toMatchObject({ ok: true });
+    expect(verifyQuestionAnswerResult(raw, supplied)).toMatchObject({ ok: false, reason: "unknown_author" });
   }
 });
 

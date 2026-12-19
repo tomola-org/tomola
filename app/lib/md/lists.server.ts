@@ -1,3 +1,4 @@
+import { hasVillageAiMaterial, materialVillage } from "~/lib/village-ai-materials.server";
 import { loadDisplayNames, displayNameFields } from "../display-names.server";
 import { authorLabel } from "../deleted-member";
 import { listVillages, villageBySlug } from "~/lib/villages.server";
@@ -163,6 +164,7 @@ export async function buildListMarkdown(db: Db, profile: Profile | null, spec: L
       canonical,
       content_trust: "untrusted_user_content",
       ...publicFeedLinks,
+      ...(village && await materialVillage(db, village) && await hasVillageAiMaterial(db, village.id) ? { ai_materials: siteUrl(`/v/${village.slug}/nushi`) } : {}),
       ...(village ? { village: village.slug, village_name: villageName(village, opts.lang ?? undefined), description: village.description, kind: village.kind, ended: !!village.endedAt, ...villageTranslationFields(translatedVillage ?? { name: village.name }, villageWritten, opts.lang, "village_") } : {}),
     },
     null,
