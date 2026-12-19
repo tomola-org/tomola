@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { entries, follows, profiles, topicListingStats, topicMoves, translations, villageMembers, villages } from "~/lib/db/schema";
 import { createReply, createTopic, editEntry } from "~/lib/entries.server";
 import { readEntryHistory } from "~/lib/entry-history.server";
+import { formatCursor, loadChanges, parseCursor } from "~/lib/md/changes.server";
 import { buildHistoryMarkdown } from "~/lib/md/history.server";
 import { buildThreadMarkdown } from "~/lib/md/thread.server";
 import { moveTopic, topicMoveOptions } from "~/lib/topic-move.server";
@@ -74,6 +75,16 @@ it("places the existing discussion in the destination listing without republishi
   expect((await readEntryHistory(db, reply.id, null))?.moves).toEqual([]);
   vi.stubEnv("VILLAGES", "");
   expect(await buildHistoryMarkdown(db, id, undefined, null, null)).not.toContain("orchard");
+});
+
+it("reports a move once when a reader advances the change feed cursor", async () => {
+  const { db, id, move } = await setup();
+  const [post] = (await loadChanges(db, { since: null })).changes;
+  expect(await move("orchard")).toEqual({ ok: true });
+  const { changes } = await loadChanges(db, { since: null, cursor: { at: post.changedAt, id } });
+  expect(changes).toMatchObject([{ id, kind: "edited" }]);
+  const cursor = parseCursor(formatCursor({ at: changes[0].changedAt, id }));
+  expect((await loadChanges(db, { since: null, cursor })).changes).toEqual([]);
 });
 
 it("rejects unavailable places, replies and hidden or deleted sources without leaving move records", async () => {

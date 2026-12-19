@@ -58,9 +58,9 @@ export async function moveTopic(db: Db, userId: string, topicId: number, version
     if (!target || target.id === row.village.id) return { ok: false, error: "village_required" };
 
     await tx.insert(topicMoves).values({ topicId, fromVillageId: row.village.id, toVillageId: target.id });
-    // Notify change-feed consumers without bumping publication or activity.
+    // Match the millisecond precision of the change feed's cursor.
     await tx.update(entries).set({ villageId: target.id,
-      metaChangedAt: sql`greatest(${entries.metaChangedAt}, statement_timestamp())`,
+      metaChangedAt: sql`greatest(${entries.metaChangedAt}, date_trunc('milliseconds', statement_timestamp()))`,
     }).where(eq(entries.id, topicId));
     return { ok: true };
   });
