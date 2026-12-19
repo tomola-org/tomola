@@ -2290,7 +2290,7 @@
   "ai_help_paste": "AI가 작성한 내용 붙여넣기",
   "drafts_resume": "작성 중인 임시 저장 글 {count}개",
   "field_lang_reply": "이 답글의 언어",
-  "reply_more": "더 보기: 미리보기, 작성 팁, AI와 함께 작성하기",
+  "reply_more": "더 보기: 작성 팁, AI와 함께 작성하기",
   "editor_more": "기타 서식",
   "posted_topic_public": "{place}에 게시되었습니다. {lang}(으)로 공개되었습니다.",
   "posted_topic_public_no_place": "게시되었습니다. {lang}(으)로 공개되었습니다.",

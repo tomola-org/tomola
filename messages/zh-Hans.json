@@ -1772,7 +1772,7 @@
   "ai_help_paste": "粘贴 AI 生成的文本",
   "drafts_resume": "{count} 篇未完成的草稿",
   "field_lang_reply": "此回复的语言",
-  "reply_more": "更多：预览、写作提示、与 AI 一同写作",
+  "reply_more": "更多：写作提示、与 AI 一同写作",
   "editor_more": "更多格式",
   "posted_topic_public": "已发布到{place}。已作为{lang}发布。",
   "posted_topic_public_no_place": "已发布。已作为{lang}发布。",

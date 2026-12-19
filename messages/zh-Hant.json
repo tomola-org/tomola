@@ -1772,7 +1772,7 @@
   "ai_help_paste": "貼上 AI 的文字",
   "drafts_resume": "{count} 篇未完成的草稿",
   "field_lang_reply": "此回覆的語言",
-  "reply_more": "更多：預覽、撰寫提示、與 AI 一同撰寫",
+  "reply_more": "更多：撰寫提示、與 AI 一同撰寫",
   "editor_more": "更多格式",
   "posted_topic_public": "已發布到{place}。已以{lang}公開。",
   "posted_topic_public_no_place": "已發布。已以{lang}公開。",
