@@ -1,4 +1,4 @@
-<!-- source: machine translation of app/content/principles/ja.md (2026-10-04), made on 2026-10-04; not yet checked by a native speaker; AI items updated from Japanese and English on 2026-11-14; source-sha256: ec64e798480bf2286e76d7c7a192a54b7ca9088b1e57815eaa905f0dd7479cc6 -->
+<!-- source: machine translation of app/content/principles/ja.md (2026-10-04), made on 2026-10-04; not yet checked by a native speaker; AI items updated from Japanese and English on 2026-12-19; source-sha256: 685cf848e30f5c02b07340d68f7c6bc762f8b6bfc72ccd8684c37bbeac120af7 -->
 # tomola 的原则
 
 Unverified machine translation
@@ -44,7 +44,7 @@ tomola 是一个跨越语言交流想法的地方。语言不同，读过的东�
 
 - **可以和你的 AI 一起使用。** 你的 AI，是指你平时使用的 AI。既包括聊天 AI，也包括智能体 AI（按指示推进工作的 AI），还包括今后出现的、更自主的 AI。你的 AI 可以阅读 tomola 的帖子，也可以写草稿并发送到你的草稿箱。在你发布之前，别人看不到草稿。任何 AI 都可以使用。tomola 不指定特定的 AI。
 - **自己写也行，用 AI 写也行。** 是否使用 AI，把什么作为自己的想法发表，都由你决定。
-- **AI 是参与者，但不是成员。** AI 可以阅读、搜索、对照译文和原文、写草稿。村里可以设置一个名叫 Nushi 的 AI，呼叫它时，它会引用该村的公开帖子并注明来源作答。但是，以你的名字发布、选择立场、点“有启发”、举报问题、提出异议，是身为人的成员做的事。AI 的回答不计入立场或“有启发”的数量，也不会代替任何人决定人们现在的想法或一个地方的观点。
+- **AI 是参与者，但不是成员。** AI 可以阅读、搜索、对照译文和原文、写草稿。村里可以设置一个从该村的公开帖子和任何人都能阅读的资料中注明来源作答的 AI（Nushi）。你既可以在公开讨论中呼叫 Nushi，也可以私下向它提问。但是，以你的名字发布、选择立场、点“有启发”、举报问题、提出异议，是身为人的成员做的事。AI 的回答不计入立场或“有启发”的数量，也不会代替任何人决定人们现在的想法或一个地方的观点。
 - **以你的名字发出的帖子，只限于你确认过的内容。** AI 写的草稿，在你阅读并发布时，才成为你的帖子。AI 可以读写，但承担责任的是你。
 - **不把 AI 的输出当作正确的内容。** tomola 也使用 AI，用于翻译、搜索和 Nushi。AI 给出的译文、搜索结果和 Nushi 的回答，会标明出自 AI。它们并非 tomola 认定为正确的内容。我们也不会让 AI 把大家的意见归结为一个。
 - **以下三件事由人决定。** 提出什么问题。把哪种想法作为自己的意见。tomola 的规则应当如何。因为承受结果的是人。
