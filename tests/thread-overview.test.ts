@@ -65,6 +65,9 @@ describe("the overview at the start of a thread file", () => {
     });
     expect(Object.keys(fm)).not.toContain("next");
     expect(body).toMatch(/not a record of what any reader has read or processed/);
+    expect(body).toContain("Short replies and questions in any language are welcome");
+    expect(body).toContain("http://localhost:5173/connect.md");
+    expect(body).toContain("confirm it in your browser");
     expect(body).not.toContain("stances.md");
     expect(JSON.stringify(fm)).not.toMatch(/fr|"en"|stance|alternatives/);
     // The final paging block and the placeholders are unchanged: a deleted reply with no undeleted child has no placeholder, a hidden one keeps its.

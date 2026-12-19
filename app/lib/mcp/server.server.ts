@@ -1,5 +1,4 @@
 import { safeErrorText } from "~/lib/error-text.server";
-import { loadDisplayNames, displayNameFields } from "../display-names.server";
 import { withMarkdownScope, MarkdownBudgetError, MarkdownBusyError } from "../markdown-budget.server";
 import { McpServer, createMcpHandler, readRequestBody, requireScopes } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -26,8 +25,7 @@ import { hitRateLimit, hitMemberLimit, hitIpLimit, hitPublicReadLimit, READ_RATE
 import { searchFound, checkQuery, MAX_QUERY_LENGTH } from "~/lib/search.server";
 import { resolveDisplayLang } from "~/lib/display";
 import { loadReasonsPanel } from "~/lib/reasons.server";
-import { listNotifications } from "~/lib/notifications.server";
-import { isContentKind } from "~/lib/notifications";
+import { memberActivityNotifications } from "./activity.server";
 import { MAX_TITLE_LENGTH } from "~/lib/entries.server";
 import { STANCE_TAGS, POSITIONS } from "~/lib/stances";
 import { AI_ASSISTANCE } from "~/lib/ai-assistance";
@@ -111,15 +109,11 @@ function createTomolaMcpServer(db: Db, principal: McpPrincipal | null, onBusy?: 
       if (!rate.allowed) return failure("Search rate limit reached.");
       return buildSearchMarkdown(db, checked.query, await searchFound(db, checked.query), { lang: displayLang(args.lang), k: null });
     }));
-    server.registerTool("tomola_activity", { description: "Public post changes, or content-only notifications (replies, mentions, followed threads). Never moderation, appeal, personal stance or stance-change records." + contentWarning, inputSchema: z.object({ notifications: z.boolean().default(false), page: paging.page, since: z.string().optional(), cursor: z.string().optional() }), annotations: readOnly, ...readScope }, async (args) => read("tomola_activity", async () => {
+    server.registerTool("tomola_activity", { description: "Public post changes or post notifications with current reply status and opening URLs. OAuth members may opt in to shared public village chat mention/reply metadata without message text. Never moderation, appeal, personal stance or stance-change records." + contentWarning, inputSchema: z.object({ notifications: z.boolean().default(false), includeChatNotifications: z.boolean().default(false), page: paging.page, since: z.string().optional(), cursor: z.string().optional() }), annotations: readOnly, ...readScope }, async (args) => read("tomola_activity", async () => {
       if (args.notifications) {
         const rate = await hitMemberLimit(db, "notifications", principal.userId);
         if (!rate.allowed) return failure("Notification rate limit reached.");
-        const result = await listNotifications(db, principal.userId, { page: args.page });
-        // Explicit projection prevents private moderation/appeal notes from entering the output.
-        const names = await loadDisplayNames(db, result.items.filter(item => isContentKind(item.kind) && !item.unavailable).map(item => item.actorHandle));
-        const items = result.items.filter((item) => isContentKind(item.kind)).map((item) => ({ kind: item.kind, at: item.createdAt.toISOString(), unavailable: item.unavailable, actor: item.actorHandle, ...displayNameFields(item.unavailable ? undefined : names.get(item.actorHandle ?? "")), title: item.topicTitle, threadId: item.threadId, entryId: item.entryId, count: item.count }));
-        return JSON.stringify({ items, page: result.page, hasNext: result.hasNext });
+        return JSON.stringify(await memberActivityNotifications(db, principal, args.page, args.includeChatNotifications));
       }
       const parsedSince = args.since !== undefined ? parseSince(args.since) : null;
       const cursor = args.cursor ? parseCursor(args.cursor) : null;

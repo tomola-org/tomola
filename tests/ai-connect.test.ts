@@ -167,6 +167,8 @@ describe("connection data and discovery", () => {
     const guide = mcpConnectionGuide();
     expect(guide).toContain(clientSetupMarkdown(plan));
     expect(guide).toContain(plan.connectMdUrl);
+    for (const field of ["openUrl", "ownerRepliedDirectly", "ownerRepliedInThread", "includeChatNotifications: true"]) expect(guide).toContain(field);
+    expect(guide).toContain("Personal access tokens always receive only post notifications.");
     const api = await (await loader(args("/help/ai.md")) as Response).text();
     expect(api).toContain(plan.connectMdUrl);
     expect(api).toMatch(/## 1\. Create tokens for scripts/);

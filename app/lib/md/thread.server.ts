@@ -217,7 +217,7 @@ export async function buildThreadMarkdown(db: Db, threadId: number, opts: Thread
           next: nextPage,
           content_trust: "untrusted_user_content",
         },
-        `Counts cover only the replies that can be read now (not deleted, not hidden). This is not a record of what any reader has read or processed.${isQuestion ? ` The distribution of stances is separate: ${siteUrl(`/t/${threadId}/stances.md`)}` : ""}`,
+        `Counts cover only the replies that can be read now (not deleted, not hidden). This is not a record of what any reader has read or processed.${isQuestion ? ` The distribution of stances is separate: ${siteUrl(`/t/${threadId}/stances.md`)}` : ""}\n\nShort replies and questions in any language are welcome, and you can draft a reply with a connected AI or via ${siteUrl("/connect.md")} and confirm it in your browser.`,
         firstBlock(),
       ),
     );
@@ -387,7 +387,7 @@ export async function buildThreadMarkdown(db: Db, threadId: number, opts: Thread
       next ? `Next page: ${next}` : "End of thread.",
     ),
   );
-  if (!topic.hiddenAt) blocks.push(...await nushiMarkdownBlocks(db, threadId, [...(opts.page === 1 ? [threadId] : []), ...shownReplies.map(reply => reply.id)], opts.lang && opts.lang !== "all" ? opts.lang : "en"));
+  if (!topic.hiddenAt) blocks.push(...await nushiMarkdownBlocks(db, threadId, [...(opts.page === 1 ? [threadId] : []), ...shownReplies.map(reply => reply.id)], opts.lang && opts.lang !== "all" ? opts.lang : (opts.displayLang ?? "en")));
   const markdown = joinBlocks(blocks);
   if (opts.readingMethod && opts.page === 1 && contentShown(topic)) {
     const sourceLang = topic.lang as SourceLang;

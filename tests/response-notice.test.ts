@@ -12,7 +12,11 @@ import { DELETED_MEMBER_ID, DELETED_MEMBER_EMAIL } from "~/lib/deleted-member";
 import { runRetentionCleanup } from "~/lib/retention.server";
 import { RETENTION } from "~/lib/retention";
 import { responsePostLine, responsePostPrefill } from "~/lib/response-post.server";
-import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
+import { getAuth } from "~/lib/auth/auth.server";
+import { handleMcpRequest } from "~/lib/mcp/server.server";
+import { createApiToken } from "~/lib/tokens.server";
+import { parseBlocks } from "./helpers/md";
+import { BASE, setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
 let h: RouteHarness;
@@ -175,4 +179,37 @@ it("applies the ordinary notification retention periods to response notices", as
   await h.db.update(notifications).set({ readAt: new Date(now.getTime() - (RETENTION.readNotificationDays + 1) * 86_400_000) }).where(eq(notifications.id, notice.id));
   await runRetentionCleanup(h.db, now);
   expect(await notices(response)).toEqual([]);
+});
+
+
+it("recognizes a visible response opening after its notification expires", async () => {
+  const source = await topic("znotice_source", undefined, "A question for @znotice_writer");
+  const response = await topic("znotice_writer", source, responsePostLine(source, "Source topic", "znotice_source", "en") + "\n\nPublic response");
+  const token = await createApiToken(h.db, h.ids.znotice_writer, { name: "Response activity fixture", kind: "read" });
+  if (!token.ok) throw new Error(token.error);
+  const read = async () => {
+    const result = await handleMcpRequest(new Request(BASE + "/mcp", {
+      method: "POST", headers: { authorization: `Bearer ${token.token}`, "content-type": "application/json",
+        accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "tomola_activity" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "tomola_activity", arguments: { notifications: true }, _meta: {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": { name: "Response activity fixture", version: "1" },
+        "io.modelcontextprotocol/clientCapabilities": {},
+      } } }),
+    }), { db: h.db, auth: await getAuth(), baseURL: BASE });
+    expect(result.status, await result.clone().text()).toBe(200);
+    const output = await result.json();
+    expect(output.result.isError).not.toBe(true);
+    return JSON.parse(parseBlocks(output.result.content[0].text)[0].body).items.find((item: { entryId: number }) => item.entryId === source);
+  };
+  const replied = { ownerRepliedDirectly: true, ownerRepliedInThread: false };
+  expect(await read()).toMatchObject(replied);
+  const [notice] = await notices(response);
+  const now = new Date();
+  await h.db.update(notifications).set({ readAt: new Date(now.getTime() - (RETENTION.readNotificationDays + 1) * 86_400_000) }).where(eq(notifications.id, notice.id));
+  await runRetentionCleanup(h.db, now);
+  expect(await notices(response)).toEqual([]);
+  expect(await read()).toMatchObject(replied);
+  expect(await editEntry(h.db, h.ids.znotice_writer, response, { body: `An ordinary reference to [the source](/t/${source}).` })).toMatchObject({ ok: true });
+  expect(await read()).toMatchObject({ ownerRepliedDirectly: false, ownerRepliedInThread: false });
 });

@@ -4,14 +4,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { Client as LegacyClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport as LegacyTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { DrizzleQueryError, eq, inArray, like } from "drizzle-orm";
+import { DrizzleQueryError, and, eq, inArray, like } from "drizzle-orm";
 import * as search from "~/lib/search.server";
 import * as clientDrafts from "~/lib/mcp/drafts.server";
 import * as rates from "~/lib/rate-limit.server";
 import { createAuth } from "~/lib/auth/auth.server";
 import { isAllowedAuthEndpoint } from "~/lib/auth/endpoints.server";
 import type { Db } from "~/lib/db/client.server";
-import { apiTokens, draftReceipts, oauthAccessToken, oauthClientAssertion, oauthConsent, oauthClient, drafts, entries, notifications, profiles, translations, oauthRefreshToken, mcpRevokedToken, rateLimits, session, verification, villages, villageMembers } from "~/lib/db/schema";
+import { apiTokens, draftReceipts, oauthAccessToken, oauthClientAssertion, oauthConsent, oauthClient, drafts, entries, notifications, profiles, translations, oauthRefreshToken, mcpRevokedToken, rateLimits, session, verification, villages, villageMembers, chatMessages, chatReads, chatConsents, nushiAnswers, nushiRequests, nushiTranslations } from "~/lib/db/schema";
 import { browserBindingIdentifier } from "~/lib/auth/magic-link-browser.server";
 import { MCP_ACCESS_TOKEN_SECONDS, MCP_REFRESH_RETRY_SECONDS, lineMark, revokedLineId } from "~/lib/mcp/line.server";
 import { authenticateRead } from "~/lib/api/read-auth.server";
@@ -51,8 +51,12 @@ import { parseBlocks } from "./helpers/md";
 import { AI_USE_GUIDANCE } from "~/lib/api/ai-use-guidance.server";
 import { messageOf } from "~/lib/draft-errors.server";
 import { DRAFT_ISSUES_NOTICE } from "~/lib/draft-issues";
-import { TOPICS_PER_PAGE } from "~/lib/pagination";
+import { REPLIES_PER_PAGE, TOPICS_PER_PAGE } from "~/lib/pagination";
 import { ensureLanguageVillages } from "~/lib/villages.server";
+import { CHAT_CONSENT_VERSION } from "~/lib/village-chat-consent";
+import { moveTopic, topicMoveOptions } from "~/lib/topic-move.server";
+import { processNushiRequest } from "~/lib/nushi.server";
+import { writePostAiMaterial } from "~/lib/post-ai-materials.server";
 
 let db: Db;
 let auth: ReturnType<typeof createAuth>;
@@ -345,6 +349,40 @@ describe("MCP ownership and output security", () => {
     await expect(action({ request, params: {} } as never)).rejects.toMatchObject({ status: 302 });
     await expect(loader({ request: new Request(`${base}${pathname}/preview`, { headers }), params: { id } } as never)).rejects.toMatchObject({ status: 302 });
     await memberCall(accessToken, "tomola_draft_delete", { id: draft.id, expectedVersion: 1 });
+  });
+
+  it("refuses stale browser publication after another authorized client updates the shared draft", async () => {
+    const first = (await authorize(await register())).access_token;
+    const second = (await authorize(await register())).access_token;
+    const editor = await import("~/routes/draft");
+    const preview = await import("~/routes/draft-preview");
+    const signing = await import("~/routes/signing");
+    const draft = await callForJson(first, "tomola_draft_create", { kind: "topic", title: "Reviewed title", body: "Reviewed text.", lang: "en" });
+    const pathname = `/drafts/${draft.id}`, params = { id: String(draft.id) };
+    const get = (path: string) => ({ request: new Request(base + path, { headers: { cookie } }), params } as never);
+    const old = await editor.loader(get(pathname));
+    const shown = (await preview.loader(get(pathname + "/preview"))).data;
+    const fields = { intent: "publish", version: String(old.draft.version), signingView: old.signingView,
+      title: old.draft.title!, body: old.draft.body, lang: old.draft.lang };
+    const review = await signing.action({ request: new Request(base + "/signing", {
+      method: "POST", headers: { cookie, origin: base }, body: JSON.stringify({ intent: "preview", pathname, fields: Object.entries(fields) }),
+    }), params: {} } as never);
+    const { confirmation } = await review.json();
+    expect(confirmation).toEqual(expect.any(String));
+    expect(shown).toMatchObject({ version: draft.version, confirmation: expect.any(String), signingView: expect.any(String) });
+    expect(await callForJson(second, "tomola_draft_update", { id: draft.id, expectedVersion: draft.version, title: "Replacement title", body: "Replacement text." }))
+      .toMatchObject({ version: draft.version + 1, title: "Replacement title", body: "Replacement text." });
+    const before = await db.select().from(entries).orderBy(entries.id);
+    const submit = (path: string, values: Record<string, string>) => ({
+      request: new Request(base + path, { method: "POST", headers: { cookie, origin: base }, body: new URLSearchParams(values) }), params,
+    } as never);
+    expect(await editor.action(submit(pathname, { ...fields, confirmation })))
+      .toMatchObject({ init: { status: 409 }, data: { error: "confirmation_changed" } });
+    expect(await preview.action(submit(pathname + "/preview", { ...fields, version: String(shown.version), signingView: shown.signingView, confirmation: shown.confirmation! })))
+      .toMatchObject({ init: { status: 409 }, data: { error: "draft_conflict" } });
+    expect(await db.select().from(entries).orderBy(entries.id)).toEqual(before);
+    expect(await callForJson(first, "tomola_draft_get", { id: draft.id })).toMatchObject({ version: draft.version + 1, body: "Replacement text." });
+    await memberCall(first, "tomola_draft_delete", { id: draft.id, expectedVersion: draft.version + 1 });
   });
 
   it("includes canonical AI guidance in member initialization instructions", async () => {
@@ -761,6 +799,183 @@ describe("MCP ownership and output security", () => {
     await (await modern("tools/call", readToken, { name: "tomola_thread", arguments: { id: topic.id } })).json();
     expect(await stored()).toEqual(before);
   });
+  it("returns current reply locations and distinguishes direct, later and withdrawn replies", async () => {
+    vi.stubEnv("VILLAGES", "1");
+    try {
+      const owner = "activity-reader";
+      await addMember(db, owner, "activity_reader");
+      const pat = await createApiToken(db, owner, { name: "Activity fixture", kind: "read" });
+      if (!pat.ok) throw new Error(pat.error);
+      const [from, to, closed] = await db.insert(villages).values([
+        { slug: "activity-from", kind: "open" }, { slug: "activity-to", kind: "invite_public" }, { slug: "activity-closed", kind: "closed" },
+      ]).returning();
+      await db.insert(villageMembers).values([from, to].map(v => ({ villageId: v.id, userId: owner })));
+      const at = new Date("2026-01-01T00:00:00Z");
+      const later = new Date(at.getTime() + 1000);
+      const topic = async (authorId: string, villageId = from.id) => (await db.insert(entries).values({
+        kind: "topic", authorId, villageId, title: "Activity fixture", body: "Discussion", lang: "en", createdAt: at,
+      }).returning())[0].id;
+      const reply = async (threadId: number, authorId: string, createdAt: Date, parentId?: number) => (await db.insert(entries).values({
+        kind: "reply", threadId, authorId, createdAt, parentId, body: "Reply fixture", lang: "en",
+      }).returning())[0].id;
+      const direct = await topic(owner);
+      await db.insert(entries).values(Array.from({ length: REPLIES_PER_PAGE }, () => ({
+        kind: "reply", threadId: direct, authorId: "other", body: "Earlier reply", lang: "en", createdAt: at,
+      })));
+      const target = await reply(direct, "other", later);
+      // Equal timestamps still have a strict reply order by ID.
+      const answer = await reply(direct, owner, later, target);
+      const branch = await topic("other");
+      const branchTarget = await reply(branch, "other", at);
+      await reply(branch, owner, later);
+      const earlier = await topic("other");
+      await reply(earlier, owner, at);
+      const earlierTarget = await reply(earlier, "other", later);
+      const mentioned = await topic("other");
+      const response = await createTopic(db, owner, { lang: "en", title: "Response fixture",
+        body: "A public response.", village: from.slug }, { responseTo: mentioned, now: later });
+      if (!response.ok) throw new Error(response.error);
+      const mentionedWithReply = await topic("other");
+      await reply(mentionedWithReply, owner, at);
+      const source = await topic(owner);
+      const responseTarget = await topic("other");
+      await reply(responseTarget, owner, later);
+      const followed = await topic("other");
+      const followedTarget = await reply(followed, "other", at);
+      await reply(followed, owner, later);
+      const hiddenTarget = await reply(earlier, "other", later);
+      const deletedTarget = await reply(earlier, "other", later);
+      await db.update(entries).set({ hiddenAt: later }).where(eq(entries.id, hiddenTarget));
+      await db.update(entries).set({ deletedAt: later }).where(eq(entries.id, deletedTarget));
+      await db.insert(notifications).values([
+        { userId: owner, kind: "reply_to_topic", threadId: direct, entryId: target },
+        { userId: owner, kind: "reply_to_reply", threadId: branch, entryId: branchTarget },
+        { userId: owner, kind: "mention", threadId: earlier, entryId: earlierTarget },
+        { userId: owner, kind: "mention", threadId: mentioned, entryId: mentioned },
+        { userId: owner, kind: "mention", threadId: mentionedWithReply, entryId: mentionedWithReply },
+        { userId: owner, kind: "response_to_topic", threadId: source, entryId: responseTarget },
+        { userId: owner, kind: "followed_thread", threadId: followed, entryId: followedTarget, firstEntryId: followedTarget },
+        { userId: owner, kind: "mention", threadId: earlier, entryId: hiddenTarget },
+        { userId: owner, kind: "reply_to_reply", threadId: earlier, entryId: deletedTarget },
+      ].map(n => ({ actorId: "other", createdAt: at, ...n })));
+      const read = async () => (await callForJson(pat.token, "tomola_activity", { notifications: true })).items as Record<string, unknown>[];
+      const check = (items: Record<string, unknown>[], entryId: number, path: string, direct: boolean, inThread: boolean) =>
+        expect(items.find(item => item.entryId === entryId)).toMatchObject({ unavailable: false, openUrl: base + path, ownerRepliedDirectly: direct, ownerRepliedInThread: inThread });
+      const first = await read();
+      check(first, target, `/t/${direct}?page=2#c-${target}`, true, true);
+      check(first, branchTarget, `/t/${branch}#c-${branchTarget}`, false, true);
+      check(first, earlierTarget, `/t/${earlier}#c-${earlierTarget}`, false, false);
+      check(first, mentioned, `/t/${mentioned}`, true, false);
+      check(first, mentionedWithReply, `/t/${mentionedWithReply}`, true, true);
+      check(first, responseTarget, `/t/${responseTarget}`, true, true);
+      check(first, followedTarget, `/t/${followed}#c-${followedTarget}`, false, true);
+      const unavailable = first.filter(item => item.unavailable);
+      expect(unavailable).toHaveLength(2);
+      for (const item of unavailable) expect(item).toMatchObject({ entryId: null, openUrl: null, ownerRepliedDirectly: false, ownerRepliedInThread: false });
+      const options = await topicMoveOptions(db, owner, direct, { readLangs: ["en"], displayLang: "en" });
+      expect(await moveTopic(db, owner, direct, options!.version, to.slug!)).toEqual({ ok: true });
+      check(await read(), target, `/t/${direct}?page=2#c-${target}`, true, true);
+      for (const state of [{ hiddenAt: later }, { hiddenAt: null, deletedAt: later }]) {
+        await db.update(entries).set(state).where(eq(entries.id, answer));
+        check(await read(), target, `/t/${direct}?page=2#c-${target}`, false, false);
+      }
+      await db.update(entries).set({ hiddenAt: later }).where(eq(entries.id, response.id));
+      check(await read(), mentioned, `/t/${mentioned}`, false, false);
+      await db.update(entries).set({ villageId: closed.id }).where(eq(entries.id, direct));
+      const last = await read();
+      expect(last.filter(item => item.unavailable)).toHaveLength(3);
+      expect(last.some(item => item.entryId === target)).toBe(false);
+    } finally { vi.stubEnv("VILLAGES", ""); }
+  });
+
+  it("opts in to body-free chat notice metadata only for OAuth members with current public village access", async () => {
+    vi.stubEnv("VILLAGES", "1");
+    vi.stubEnv("VILLAGE_CHAT", "1");
+    vi.stubEnv("VILLAGE_NUSHI", "1");
+    vi.stubEnv("VILLAGE_CHAT_NUSHI", "1");
+    try {
+      const token = (await authorize(await register())).access_token;
+      const locations = await db.insert(villages).values([
+        { kind: "open", slug: "activity-chat-open", name: "Open chat" },
+        { kind: "invite_public", slug: "activity-chat-invite", name: "Invite chat" },
+        { kind: "closed", slug: "activity-chat-closed", name: "Closed chat" },
+        { kind: "open", slug: "activity-chat-left", name: "Left chat" },
+        { kind: "open", slug: "activity-chat-consent", name: "Old consent chat" },
+      ]).returning();
+      await db.insert(villageMembers).values(locations.map(v => ({ villageId: v.id, userId: "member" })));
+      await db.insert(chatConsents).values(locations.map(v => ({ villageId: v.id, userId: "member", version: CHAT_CONSENT_VERSION })));
+      await db.insert(chatReads).values(locations.map(v => ({ villageId: v.id, userId: "member", seq: 0 })));
+      const messages = await db.insert(chatMessages).values(locations.map(v => ({
+        villageId: v.id, authorId: "other", lang: "en", body: "PRIVATE-CHAT-FIXTURE", createdSeq: 1, changedSeq: 1,
+      }))).returning();
+      await db.insert(notifications).values(messages.map((message, i) => ({
+        kind: i === 1 ? "chat_reply" : "chat_mention", userId: "member", villageId: message.villageId, chatMessageId: message.id, actorId: "other",
+      })));
+      await db.insert(notifications).values({ kind: "chat_nushi_cited", userId: "member", villageId: locations[0].id, chatMessageId: messages[0].id, nushiDay: "2026-01-01" });
+      const [extra] = await db.insert(chatMessages).values({ villageId: locations[0].id, authorId: "other", lang: "en", body: "WITHHELD-CHAT-FIXTURE", createdSeq: 2, changedSeq: 2, hiddenAt: new Date() }).returning();
+      await db.insert(notifications).values({ kind: "chat_mention", userId: "member", villageId: locations[0].id, chatMessageId: extra.id });
+      await db.delete(villageMembers).where(and(eq(villageMembers.villageId, locations[3].id), eq(villageMembers.userId, "member")));
+      await db.update(chatConsents).set({ version: CHAT_CONSENT_VERSION + 1 }).where(eq(chatConsents.villageId, locations[4].id));
+      const state = async () => ({
+        notifications: await db.select().from(notifications).where(eq(notifications.userId, "member")).orderBy(notifications.id),
+        reads: await db.select().from(chatReads).where(eq(chatReads.userId, "member")).orderBy(chatReads.villageId),
+      });
+      const before = await state();
+      const read = (credential: string, includeChatNotifications?: boolean) => callForJson(credential, "tomola_activity", { notifications: true, includeChatNotifications });
+      const chat = (result: { items: Record<string, unknown>[] }) => result.items.filter(item => String(item.kind).startsWith("chat_"));
+      expect(chat(await read(token))).toEqual([]);
+      const pat = await read(readToken, true);
+      expect(pat.chatNotificationsIncluded).toBe(false);
+      expect(chat(pat)).toEqual([]);
+      const opted = await read(token, true);
+      expect(opted.chatNotificationsIncluded).toBe(true);
+      const notices = chat(opted);
+      expect(notices).toHaveLength(2);
+      expect(notices).toEqual(expect.arrayContaining([
+        expect.objectContaining({ kind: "chat_mention", unavailable: false, actor: "june", villageSlug: locations[0].slug, villageName: locations[0].name, openUrl: base + "/v/" + locations[0].slug + "/chat" }),
+        expect.objectContaining({ kind: "chat_reply", unavailable: false, actor: "june", villageSlug: locations[1].slug, villageName: locations[1].name, openUrl: base + "/v/" + locations[1].slug + "/chat" }),
+      ]));
+      for (const notice of notices) {
+        expect(notice).not.toHaveProperty("body");
+        expect(notice).not.toHaveProperty("excerpt");
+        expect(notice).not.toHaveProperty("chatMessageId");
+      }
+      expect(JSON.stringify(opted)).not.toContain("CHAT-FIXTURE");
+      expect(await state()).toEqual(before);
+      await db.update(profiles).set({ suspendedUntil: new Date(Date.now() + 60_000) }).where(eq(profiles.userId, "member"));
+      try { expect(chat(await read(token, true))).toEqual([]); }
+      finally { await db.update(profiles).set({ suspendedUntil: null }).where(eq(profiles.userId, "member")); }
+      await db.update(chatMessages).set({ body: "", deletedAt: new Date() }).where(eq(chatMessages.id, messages[0].id));
+      await db.update(chatMessages).set({ hiddenAt: new Date() }).where(eq(chatMessages.id, messages[1].id));
+      expect(chat(await read(token, true))).toEqual([]);
+    } finally {
+      for (const name of ["VILLAGES", "VILLAGE_CHAT", "VILLAGE_NUSHI", "VILLAGE_CHAT_NUSHI"]) vi.stubEnv(name, "");
+    }
+  });
+
+  it("selects the member's Nushi translation for all languages and includes the public author supplement", async () => {
+    vi.stubEnv("VILLAGES", "1");
+    vi.stubEnv("VILLAGE_NUSHI", "1");
+    vi.stubEnv("PUBLIC_READING", "1");
+    try {
+      const [village] = await db.insert(villages).values({ kind: "open", slug: "activity-nushi", name: "Reading village" }).returning();
+      await db.insert(villageMembers).values([{ villageId: village.id, userId: "member", role: "member" }, { villageId: village.id, userId: "other", role: "owner" }]);
+      expect(await createTopic(db, "other", { title: "Orchard evidence", body: "The orchard needs seasonal pruning.", lang: "en", village: village.slug })).toMatchObject({ ok: true });
+      const topic = await createTopic(db, "member", { body: "@nushi orchard", lang: "en", village: village.slug });
+      if (!topic.ok) throw new Error(topic.error);
+      const [request] = await db.select().from(nushiRequests).where(eq(nushiRequests.entryId, topic.id));
+      await processNushiRequest(db, request.id);
+      const [answer] = await db.select().from(nushiAnswers).where(eq(nushiAnswers.requestId, request.id));
+      await db.insert(nushiTranslations).values({ answerId: answer.id, lang: "ja", readings: answer.answer.readings.map(() => "果樹園についての公開回答。"), engine: "fake", model: "fake" });
+      expect(await writePostAiMaterial(db, "member", topic.id, { body: "Public supplementary evidence.", version: 0 })).toMatchObject({ ok: true });
+      const text = await memberOutput(await memberCall(readToken, "tomola_thread", { id: topic.id, lang: "all" }));
+      const blocks = parseBlocks(text);
+      expect(blocks.find(block => block.fm.type === "ai_reply")?.body).toContain("果樹園についての公開回答。");
+      expect(blocks.find(block => block.fm.type === "ai_supplement")?.body).toBe("Public supplementary evidence.");
+      expect(blocks.find(block => block.fm.type === "index")?.body).toContain("Short replies and questions in any language are welcome");
+    } finally { vi.stubEnv("VILLAGES", ""); vi.stubEnv("VILLAGE_NUSHI", ""); vi.stubEnv("PUBLIC_READING", ""); }
+  });
+
   it("continues activity before the seven-day default when only a cursor is supplied", async () => {
     const topic = await createTopic(db, "member", { lang: "ja", title: "Old cursor fixture", body: "old body" });
     if (!topic.ok) throw new Error(topic.error);

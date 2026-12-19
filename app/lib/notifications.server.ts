@@ -423,7 +423,7 @@ const isPostNotice = (kind: string) => isContentKind(kind) || isInAppOnlyKind(ki
 export async function listNotifications(
   db: Db,
   userId: string,
-  opts: { ids?: number[]; id?: number; page?: number; limit?: number; display?: { readLangs: readonly Lang[]; displayLang: Lang }; typesetTitles?: boolean; excerpts?: boolean } = {},
+  opts: { ids?: number[]; id?: number; page?: number; limit?: number; display?: { readLangs: readonly Lang[]; displayLang: Lang }; typesetTitles?: boolean; excerpts?: boolean; chatScope?: "none" | "shared-public" } = {},
 ): Promise<{ items: NotificationItem[]; page: number; hasNext: boolean }> {
   const page = opts.page ?? 1;
   const limit = opts.limit ?? NOTIFICATIONS_PER_PAGE;
@@ -460,8 +460,14 @@ export async function listNotifications(
     .from(translationReports).innerJoin(profiles, eq(profiles.userId, translationReports.reporterId))
     .where(and(inArray(translationReports.id, resultIds), eq(translationReports.reporterId, userId))) : [];
   const results = new Map(resultRows.map(row => [row.id, row]));
-  const chatRows = pageRows.filter(row => isChatNotification(row.kind));
+  const chatRows = opts.chatScope === "none" ? [] : pageRows.filter(row =>
+    opts.chatScope === "shared-public" ? row.kind === "chat_mention" || row.kind === "chat_reply" : isChatNotification(row.kind));
   const chatLocations = chatRows.length ? await chatNotificationLocations(db, chatRows.map(row => ({ id: row.id, kind: row.kind, villageId: row.villageId ?? null, chatMessageId: row.chatMessageId ?? null })), userId) : new Map<number, ChatNotificationLocation>();
+  if (opts.chatScope === "shared-public") {
+    for (const [id, location] of chatLocations) {
+      if (location.kind !== "open" && location.kind !== "invite_public") chatLocations.delete(id);
+    }
+  }
   const chatAuthors = chatLocations.size ? await db.select({ id: chatMessages.id, handle: profiles.handle }).from(chatMessages)
     .leftJoin(profiles, eq(profiles.userId, chatMessages.authorId)).where(inArray(chatMessages.id, [...chatLocations.values()].map(location => location.id))) : [];
   const chatHandles = new Map(chatAuthors.map(row => [row.id, row.handle]));
