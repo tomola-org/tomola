@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
-import { captureScreenshot, formatMessage, openPostSettings, openReplyMore, useMember, clientHeaders, enMessages as en, messageTitleField as titleField, waitForFormReady, state } from "./helpers";
+import { captureScreenshot, formatMessage, openPostSettings, useMember, clientHeaders, enMessages as en, messageTitleField as titleField, waitForFormReady, state } from "./helpers";
 
 // Each case owns its draft and resets the shared editor in beforeEach.
 // Default ordering permits a retry of the annotated case without rerunning its siblings.
@@ -455,7 +455,6 @@ test("reply and edit previews stay inline and the draft article preview uses the
     const reply = page.locator("form", { has: body() });
     await waitForFormReady(reply);
     await body().fill("Original reply preview");
-    await openReplyMore(page);
     await reply.getByRole("button", { name: en.preview, exact: true }).click();
     await expect(reply.locator(".longread")).toContainText("Original reply preview");
     await body().fill("Edited reply input");

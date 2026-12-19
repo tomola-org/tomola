@@ -13,7 +13,7 @@ import type { ReplyExtrasProps } from "~/components/reply-extras-content";
 
 const Extras = lazy(() => import("./reply-extras-content"));
 
-// The reply field: a light field that starts as one line and opens up when it is used, with one button. The language (a line under the field) and "…" (preview, writing help, writing
+// The reply field: a light field that starts as one line and opens up when it is used. The preview (once text is present), language and "…" (writing help, writing
 // with an AI) come after the page is ready, from a part loaded then. What is typed is kept on this device (DraftKeeper), so a reply has no draft button of its own.
 // `above` holds what belongs above the field (the reply target, the tag of a reply to a question); `aiTools` the writing-with-AI entry (inside "…").
 // `actions` replaces the reply button (the draft screen has its own); `keeper` names the local copy and the text the screen starts from (a reply form starts empty); `autoLang` false

@@ -442,7 +442,7 @@ export async function forgetLocalDrafts(page: Page): Promise<void> {
   await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("tomola:draft:")) localStorage.removeItem(key); });
 }
 
-// The reply field keeps preview, writing tips and writing with an AI behind "…" (a closed <details>). Open it.
+// The reply field keeps writing tips and writing with an AI behind "…" (a closed <details>). Open it.
 export async function openReplyMore(page: Page): Promise<void> {
   await page.locator("[data-reply-more]").first().evaluate(element => { (element as HTMLDetailsElement).open = true; });
 }

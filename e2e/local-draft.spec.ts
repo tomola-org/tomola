@@ -201,6 +201,7 @@ test("text typed in the reply field goes with the member to another reply target
   // Reloaded, the text comes back; the field of the target left has nothing.
   await page.reload();
   await expect(body(page, "#reply")).toHaveValue("Typed for the first reply");
+  await expect(form.getByRole("button", { name: en.preview, exact: true })).toBeVisible();
   await page.goto(`${thread}?reply_to=`);
   await expect(body(page, "#reply")).toHaveValue("");
   // Discarding the restored text of one target clears the records of the whole thread's reply field.

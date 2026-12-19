@@ -1652,7 +1652,7 @@
   "ai_help_paste": "AI の文を貼る",
   "drafts_resume": "下書き {count} 件",
   "field_lang_reply": "この返信の言語",
-  "reply_more": "その他：プレビュー、書き方、AIと書く",
+  "reply_more": "その他：書き方、AIと書く",
   "editor_more": "ほかの書式",
   "posted_topic_public": "{place}に投稿しました。{lang}として公開しました。",
   "posted_topic_public_no_place": "投稿しました。{lang}として公開しました。",

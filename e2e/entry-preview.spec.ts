@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { test } from "./editor-fixture";
-import { enMessages as en, openReplyMore, useMember, waitForFormReady } from "./helpers";
+import { enMessages as en, useMember, waitForFormReady } from "./helpers";
 
 test("topic and reply previews retain their published reading modes when edited", async ({ page, baseURL }) => {
   await useMember(page, "longread_preview@example.com", "/t/new?intro=1");
@@ -32,10 +32,25 @@ test("topic and reply previews retain their published reading modes when edited"
   await show(false);
 
   await page.goto(topic);
-  await waitForFormReady(page.locator("form", { has: textarea() }));
+  const replyForm = page.locator("form", { has: textarea() });
+  await waitForFormReady(replyForm);
+  // Wait for the deferred controls before checking the empty field.
+  await expect(replyForm.locator("[data-reply-more]")).toBeVisible();
+  const previewButton = replyForm.getByRole("button", { name: en.preview, exact: true });
+  await expect(textarea()).toBeEmpty();
+  await expect(previewButton).toBeHidden();
   await textarea().fill(body);
-  await openReplyMore(page);
+  await expect(previewButton).toBeVisible();
+  await expect(replyForm.locator("[data-reply-more]")).not.toHaveAttribute("open", "");
   await show(true);
+  const rendered = (await replyForm.locator(".longread").boundingBox())!;
+  const field = (await textarea().boundingBox())!;
+  const button = (await previewButton.boundingBox())!;
+  expect(Math.abs(rendered.width - field.width)).toBeLessThanOrEqual(1);
+  expect(rendered.y).toBeGreaterThanOrEqual(button.y + button.height);
+  await textarea().fill("");
+  await expect(previewButton).toBeHidden();
+  await expect(replyForm.locator(".longread")).toBeHidden();
   const reply = await page.request.post(topic, { headers: { origin: baseURL! }, form: { lang: "ja", body }, maxRedirects: 0 });
   expect(reply.status()).toBe(302);
   await page.goto(new URL(reply.headers().location, baseURL).href);

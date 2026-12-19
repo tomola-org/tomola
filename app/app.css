@@ -783,6 +783,23 @@ form:not([data-ready]):has(input[name="title"]:placeholder-shown):has(textarea[n
   visibility: hidden;
 }
 
+/* The reply preview's button joins the actions; its output takes a full row below them. */
+[data-reply-preview], [data-reply-preview] > [data-entry-preview] {
+  display: contents;
+}
+[data-reply-preview] > [data-entry-preview] > * {
+  margin-block: 0;
+}
+[data-reply-preview] [data-preview-output] {
+  order: 1;
+  flex: 0 0 100%;
+  min-width: 0;
+}
+/* Use the actual field value, including text restored or inserted by other controls. */
+form:has(textarea[data-body-kind="reply"]:placeholder-shown) [data-reply-preview] {
+  display: none;
+}
+
 /* A post without a title in a list: the interface's voice, plain, at most two lines, so that a remark is not mistaken for an essay's title. a.topic-title is one step more specific than the language rules above. */
 a.topic-title[data-remark] {
   font-family: var(--font-ui);

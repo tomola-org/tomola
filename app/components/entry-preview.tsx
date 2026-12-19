@@ -75,16 +75,16 @@ export function EntryPreview({ kind = "topic", fixedLang, pasteFrontmatter, inva
   }
 
   return (
-    <div ref={element} className="space-y-2">
+    <div ref={element} data-entry-preview className="space-y-2">
       <Button variant="outline" type="button" onClick={(e) => void show(e.currentTarget)}>
         {m.preview()}
       </Button>
-      <div aria-live="polite" className="empty:sr-only">
+      <div data-preview-output aria-live="polite" className="empty:sr-only">
         {state.status === "loading" && <p className="ui-help text-muted-foreground">{m.preview_loading()}</p>}
         {state.status === "error" && <p className="text-destructive">{state.message}</p>}
       </div>
       {state.status === "ready" && (
-        <div dir="auto" lang={state.lang || undefined} className={`longread ${kind === "reply" ? "longread-compact " : ""}rounded border p-3`} dangerouslySetInnerHTML={{ __html: state.html }} />
+        <div data-preview-output dir="auto" lang={state.lang || undefined} className={`longread ${kind === "reply" ? "longread-compact " : ""}rounded border p-3`} dangerouslySetInnerHTML={{ __html: state.html }} />
       )}
     </div>
   );

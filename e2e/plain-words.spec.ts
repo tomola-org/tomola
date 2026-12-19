@@ -100,7 +100,7 @@ test("post controls, metadata and empty states work at desktop and phone widths,
       const form = page.locator("#reply form");
       await waitForFormReady(form);
       await expect(page.getByLabel(en.field_body, { exact: true })).toHaveCount(1);
-      // The reply field's extras (preview, writing help, writing with an AI) are behind "…"; the writing help is two short lines and says nothing of frontmatter.
+      // Writing help and writing with an AI are behind "…"; the writing help says nothing of frontmatter.
       await expect(form.getByText(en.writing_math_help, { exact: true })).toBeHidden();
       await openReplyMore(page);
       await expect(form.getByText(en.writing_math_help, { exact: true })).toBeVisible();
@@ -155,6 +155,7 @@ test("post controls, metadata and empty states work at desktop and phone widths,
       await quote.click();
       await expect(form.getByText(formatMessage(en.reply_target_note, { handle: "kim" }), { exact: true })).toBeVisible();
       await expect(form.locator('input[name="parentId"]')).toHaveValue(String(f.replies[0]));
+      await expect(form.getByRole("button", { name: en.preview, exact: true })).toBeVisible();
       await page.goto(`/t/${f.topicId}?reply_to=c-${f.replies[2]}`);
       await expect(page.locator("#reply").getByText(en.reply_parent_unavailable, { exact: true })).toBeVisible();
       await expect(page.locator("#reply").getByText(formatMessage(en.reply_target_note, { handle: "kim" }), { exact: true })).toHaveCount(0);

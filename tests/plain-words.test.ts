@@ -5,6 +5,7 @@ import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { setTestMessages } from "./stubs/paraglide-messages";
 import { jsonMessages } from "./helpers/messages-json";
 import { EntryFields } from "~/components/entry-fields";
+import ReplyExtrasContent from "~/components/reply-extras-content";
 import { TranslationReportForm } from "~/components/translation-report-form";
 import { languageLabel } from "~/lib/language-label";
 import { LANGS, languageName } from "~/lib/languages";
@@ -33,6 +34,16 @@ it("keeps all writing help in one closed disclosure, outside the body label", as
   expect(details).not.toContain("frontmatter");
   expect(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1]))).toBe(true);
   expect(html).toMatch(new RegExp(`<label[^>]*for="[^"]+"[^>]*>${messageMarkup(m.field_body())}</label>`));
+});
+it("puts the reply preview button before the language and writing help disclosures", async () => {
+  const html = await render(createElement(ReplyExtrasContent, { defaultLang: "en", autoLang: true, invalidatePreviewOnEdit: false }));
+  const previews = [...html.matchAll(new RegExp(`<button\\b[^>]*>${messageMarkup(m.preview())}</button>`, "g"))];
+  expect(previews).toHaveLength(1);
+  const settings = html.indexOf("data-post-settings");
+  const more = html.indexOf("data-reply-more");
+  expect(previews[0].index).toBeLessThan(settings);
+  expect(settings).toBeLessThan(more);
+  expect(html.slice(more)).toContain(messageMarkup(m.writing_math_help()));
 });
 it("shows the invitation note on the same login form for every recipient", async () => {
   const html = await render(routeElement(Login, { loaderData: { next: "/", codePending: null, loggedOut: false, reauth: false } }));

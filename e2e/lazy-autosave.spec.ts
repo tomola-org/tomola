@@ -81,6 +81,10 @@ test("a reply draft stays clean on opening and saves writing entered before auto
   await page.goto(`/drafts/${id}`);
   await waitForFormReady(form(page));
   await saved(page);
+  const preview = form(page).getByRole("button", { name: en.preview, exact: true });
+  await expect(preview).toBeVisible();
+  await preview.click();
+  await expect(form(page).locator(".longread")).toContainText("The saved reply");
   await page.waitForTimeout(3000);
   expect(writes).toBe(0);
   expect(await (await page.request.get(`/drafts/autosave?draftId=${id}`)).json()).toEqual({ id, version: 1 });
