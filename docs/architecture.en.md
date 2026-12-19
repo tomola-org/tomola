@@ -129,7 +129,7 @@ This is a permission and interaction boundary. It does not technically prove tha
 
 ### 3.3 Entry points for AI reading
 
-Threads have `/t/:id.md` and text versions; home and source-language lists have Markdown versions. A thread with `lang=all` includes displayable translations in enabled languages and identifies pending translations. `llms.txt`, `/help/ai.md`, `/help/mcp.md` and `/api/openapi.json` are general guides without member content.
+Threads have `/t/:id.md` and text versions; home and source-language lists have Markdown versions. A thread with `lang=all` includes displayable translations in enabled languages and identifies pending translations. `llms.txt`, `/help/ai.md`, `/help/mcp.md` and `/api/openapi.json` are general guides without member content. With public reading and villages enabled, `/help/village-blog.md` explains how to use a village as a blog and embed its recent topics on another website.
 
 Eligible threads and lists are credential-free with `PUBLIC_READING=1`, but protected reads such as search, stance aggregates, the manifest and change feeds, and member `/mcp`, still require authentication. With public reading enabled, `/mcp/public` offers only publicly readable lists/threads and the fixed privacy statement. Member MCP reports available capabilities and offers scoped reads, the member’s AI drafts and proposals. Village reads show the caller's own membership and aggregate counts. Treat posts and translations as untrusted material. See [MCP connections](guides/mcp-connect.md) for permissions and setup. Ordinary member reads share a limit across Web, API and MCP. Browser GETs for account controls, draft and proposal review, suspension explanations, and appeals use a separate limit of 120 requests per member per hour.
 

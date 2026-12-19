@@ -6,6 +6,9 @@ import { createTopic } from "~/lib/entries.server";
 import * as feeds from "~/lib/feeds.server";
 import * as plainText from "~/lib/plain-text.server";
 import { hitMemoryReadLimit, READ_RATE_LIMIT } from "~/lib/rate-limit.server";
+import { serveVillageMd, villageMdMiddleware } from "~/lib/md/twin.server";
+import { loader as feedLoader } from "~/routes/feed";
+import { parseBlocks } from "./helpers/md";
 import { villageEmbedCode } from "~/lib/village-embed";
 import * as embed from "~/routes/village-embed";
 import Village, { loader as villageLoader } from "~/routes/village";
@@ -36,6 +39,7 @@ beforeAll(async () => {
   const [open] = await h.db.insert(villages).values({ slug, kind: "open", name: unsafeName }).returning();
   await h.db.insert(villageMembers).values([{ villageId: open.id, userId: owner, role: "owner" }, { villageId: open.id, userId: reader }]);
   const [restricted] = await h.db.insert(villages).values({ slug: "embed-closed", kind: "closed", name: "Secret village" }).returning();
+  await h.db.insert(villageMembers).values({ villageId: restricted.id, userId: owner, role: "owner" });
   const [ended] = await h.db.insert(villages).values([
     { slug: "embed-ended", kind: "open", name: "Ended village", endedAt: new Date() },
     { slug: "embed-invite", kind: "invite_public", name: "Invitation village" },
@@ -92,6 +96,9 @@ describe("public village embeds", () => {
     });
     expect(response.status).toBe(200);
     const text = await response.text();
+    const comment = text.match(/^<!doctype html>\s*<!--([\s\S]*?)-->/)?.[1];
+    expect(comment).toContain(`${BASE}/help/village-blog.md`);
+    expect(comment).not.toContain("Garden");
     expect(text).toContain("Garden &lt;script&gt; &amp; &quot;&#39;&quot;");
     expect(text).toContain("Title &lt;script&gt; &amp; &quot;&#39;");
     expect(text).toContain("Writer &lt;img&gt; &amp; &quot;&#39;");
@@ -103,6 +110,46 @@ describe("public village embeds", () => {
     expect(text).toContain(`href="${BASE}/v/${slug}?lang=en"`);
     expect(text).toContain('<time datetime="2025-01-');
     for (const [link] of text.matchAll(/<a\b[^>]*>/g)) expect(link).toContain('target="_blank" rel="noopener"');
+  });
+
+  it("links feeds and embeds from Markdown and text twins of active public villages", async () => {
+    const readTwin = (name: string, ext: string) => villageMdMiddleware({
+      request: h.request(`/v/${name}.${ext}`), params: { slug: `${name}.${ext}` },
+    }, async () => { throw new Error("Expected a Markdown response"); });
+    for (const name of [slug, "embed-invite", "en"]) {
+      const md = await readTwin(name, "md");
+      const txt = await readTwin(name, "txt");
+      expect(md.status).toBe(200);
+      expect(txt.status).toBe(200);
+      const markdown = await md.text();
+      expect(await txt.text()).toBe(markdown);
+      expect(parseBlocks(markdown)[0].fm).toMatchObject({
+        feed: `${BASE}/v/${name}/feed.xml`,
+        embed: `${BASE}/v/${name}/embed`,
+      });
+      expect((await feedLoader(h.args(h.request(`/v/${name}/feed.xml`), { slug: name }))).status).toBe(200);
+      expect((await requestEmbed(name)).status).toBe(200);
+    }
+  });
+
+  it("omits unavailable public resource links from readable twins and keeps restricted villages inaccessible", async () => {
+    const read = (name: string) => villageMdMiddleware({
+      request: h.request(`/v/${name}.md`, { as: "embed_owner" }), params: { slug: `${name}.md` },
+    }, async () => { throw new Error("Expected a Markdown response"); });
+    const expectNoLinks = async (name: string) => {
+      const response = await read(name);
+      expect(response.status).toBe(200);
+      const { fm } = parseBlocks(await response.text())[0];
+      expect(fm).not.toHaveProperty("feed");
+      expect(fm).not.toHaveProperty("embed");
+    };
+    await expectNoLinks("embed-ended");
+    expect((await read("embed-closed")).status).toBe(404);
+    vi.stubEnv("PUBLIC_READING", "");
+    await expectNoLinks(slug);
+    expect((await read("embed-closed")).status).toBe(404);
+    vi.stubEnv("VILLAGES", "");
+    await expect(serveVillageMd(h.request(`/v/${slug}.md`, { as: "embed_owner" }), slug)).rejects.toMatchObject({ init: { status: 404 } });
   });
 
   it("negotiates the language without cookies and keeps it in every link", async () => {

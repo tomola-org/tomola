@@ -2,6 +2,7 @@ import { loadDisplayNames, displayNameFields } from "../display-names.server";
 import { authorLabel } from "../deleted-member";
 import { listVillages, villageBySlug } from "~/lib/villages.server";
 import { localizeVillage, localizeVillages } from "~/lib/village-translations.server";
+import { activeFeedVillage, publicVillageFeedsEnabled } from "~/lib/village-feeds.server";
 import { villageName } from "~/lib/village-name";
 import type { Db } from "~/lib/db/client.server";
 import { listTopics, type TopicOrder, type TopicSummary } from "~/lib/entries.server";
@@ -144,6 +145,9 @@ export async function buildListMarkdown(db: Db, profile: Profile | null, spec: L
   const village = spec.kind === "village" ? await villageBySlug(db, spec.slug) : null;
   const translatedVillage = village && opts.lang ? await localizeVillage(db, { slug: village.slug, name: village.name, description: village.description, language: village.language }, { displayLang: opts.lang, readLangs: [] }) : null;
   const villageWritten = village?.sourceLang;
+  const publicFeedLinks = publicVillageFeedsEnabled() && activeFeedVillage(village)
+    ? { feed: siteUrl(`/v/${encodeURIComponent(village.slug)}/feed.xml`), embed: siteUrl(`/v/${encodeURIComponent(village.slug)}/embed`) }
+    : {};
   const header = mdBlock(
     {
       type: "index",
@@ -158,6 +162,7 @@ export async function buildListMarkdown(db: Db, profile: Profile | null, spec: L
       ...(titledOnly ? { titled_only: true } : {}),
       canonical,
       content_trust: "untrusted_user_content",
+      ...publicFeedLinks,
       ...(village ? { village: village.slug, village_name: villageName(village, opts.lang ?? undefined), description: village.description, kind: village.kind, ended: !!village.endedAt, ...villageTranslationFields(translatedVillage ?? { name: village.name }, villageWritten, opts.lang, "village_") } : {}),
     },
     null,

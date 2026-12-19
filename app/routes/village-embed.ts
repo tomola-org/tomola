@@ -7,13 +7,12 @@ import { FEED_ITEMS, loadFeedItems } from "~/lib/feeds.server";
 import { pickEnabledLang } from "~/lib/http/locale.server";
 import { defaultLangOf } from "~/lib/languages";
 import { siteUrl } from "~/lib/md/urls.server";
-import { publicReading } from "~/lib/public-reading.server";
+import { activeFeedVillage, publicVillageFeedsEnabled, VILLAGE_EMBED_DEFAULT_LIMIT } from "~/lib/village-feeds.server";
 import { hitPublicReadLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
 import { renderVillageEmbed } from "~/lib/village-embed";
 import { villageName } from "~/lib/village-name";
 import { localizeVillage } from "~/lib/village-translations.server";
 import { villageBySlug } from "~/lib/villages.server";
-import { villagesEnabled } from "~/lib/villages-enabled.server";
 import { m } from "~/paraglide/messages.js";
 
 const EMBED_HEADERS = {
@@ -34,7 +33,7 @@ export const middleware: MiddlewareFunction[] = [({ request }, next) =>
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   if (!isRead(request)) return embedHeaders(methodNotAllowed(request, "text", "GET, HEAD"));
-  if (!publicReading() || !villagesEnabled()) return embedHeaders(notFound(request, "text"));
+  if (!publicVillageFeedsEnabled()) return embedHeaders(notFound(request, "text"));
 
   return embedHeaders(await guarded(request, "text", "village-embed", async () => {
     const db = await getDb();
@@ -46,13 +45,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     const enabled = enabledLangs();
     if (langParam !== null && !isEnabledLang(langParam)) return errorResponse(request, "text", 400, "invalid_lang", `?lang= must be one of the languages of this site: ${enabled.join(", ")}.`);
     const lang = langParam ?? pickEnabledLang(request.headers.get("Accept-Language"), enabled) ?? defaultLangOf(enabled);
-    const limit = query.has("limit") ? Number(query.get("limit")) : 10;
-    if (!/^[1-9][0-9]*$/.test(query.get("limit") ?? "10") || !Number.isInteger(limit) || limit > FEED_ITEMS) {
+    const limit = query.has("limit") ? Number(query.get("limit")) : VILLAGE_EMBED_DEFAULT_LIMIT;
+    if (!/^[1-9][0-9]*$/.test(query.get("limit") ?? String(VILLAGE_EMBED_DEFAULT_LIMIT)) || !Number.isInteger(limit) || limit > FEED_ITEMS) {
       return errorResponse(request, "text", 400, "invalid_limit", `?limit= must be an integer from 1 to ${FEED_ITEMS}.`);
     }
 
     const village = await villageBySlug(db, params.slug);
-    if (!village?.slug || village.endedAt !== null) return notFound(request, "text");
+    if (!activeFeedVillage(village)) return notFound(request, "text");
     const items = await loadFeedItems(db, { kind: "village", village }, lang, limit, { description: false });
     const localized = await localizeVillage(db, village, { displayLang: lang, readLangs: [] });
     const html = renderVillageEmbed({
@@ -60,6 +59,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       theme: query.get("theme") === "dark" ? "dark" : "light",
       name: villageName(localized, lang),
       url: siteUrl(`/v/${encodeURIComponent(village.slug)}?lang=${lang}`),
+      guideUrl: siteUrl("/help/village-blog.md"),
       items,
       empty: m.village_embed_empty({}, { locale: lang }),
       visit: m.village_embed_visit({}, { locale: lang }),

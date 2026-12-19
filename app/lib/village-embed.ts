@@ -12,18 +12,20 @@ type EmbedPage = {
   theme: ColorScheme;
   name: string;
   url: string;
+  guideUrl: string;
   items: readonly FeedItem[];
   empty: string;
   visit: string;
 };
 
-export function renderVillageEmbed({ lang, theme, name, url, items, empty, visit }: EmbedPage): string {
+export function renderVillageEmbed({ lang, theme, name, url, guideUrl, items, empty, visit }: EmbedPage): string {
   const link = (href: string, label: string) => `<a href="${h(href)}" target="_blank" rel="noopener">${h(label)}</a>`;
   const dates = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeZone: "UTC" });
   const list = items.length ? `<ul>${items.map(item =>
     `<li>${link(item.link, item.title)}<p><time datetime="${h(item.pubDate.toISOString())}">${h(dates.format(item.pubDate))}</time> · <bdi>${h(item.creator)}</bdi></p></li>`,
   ).join("\n")}</ul>` : `<p>${h(empty)}</p>`;
   return `<!doctype html>
+<!-- Recent village topics for embedding on another website. Guide: ${h(guideUrl)} -->
 <html lang="${h(lang)}" dir="auto">
 <head>
 <meta charset="utf-8">

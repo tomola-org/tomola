@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DRAFT_ISSUE_KINDS } from "~/lib/draft-issues";
 import { DRAFT_RESPONSE_GUIDE } from "~/lib/api/draft-response-guide";
 import { loader } from "~/routes/llms-txt";
+import * as blogGuide from "~/routes/village-blog-guide";
+import { createStaticHandler, RouterContextProvider } from "react-router";
+import { FEED_ITEMS } from "~/lib/feeds.server";
+import { VILLAGE_EMBED_DEFAULT_LIMIT } from "~/lib/village-feeds.server";
 import { MEMBER_EXPORT_VERSION } from "~/lib/exports.server";
 import { AI_USE_GUIDANCE, AI_USE_GUIDANCE_TITLE } from "~/lib/api/ai-use-guidance.server";
 import { connectMarkdown, connectPlan } from "~/lib/api/connect.server";
@@ -12,6 +16,66 @@ import { expectedPrinciplesStatus } from "./helpers/principles-source";
 
 const BASE = "http://localhost:5173";
 const get = async (path: string, method = "GET") => (await loader({ request: new Request(`${BASE}${path}`, { method }), params: {}, context: {} } as never)) as Awaited<Promise<Response>>;
+
+describe("village blog guide discovery", () => {
+  const origin = "https://forum.example.org";
+  const path = "/help/village-blog.md";
+  const requestGuide = async (method = "GET") => {
+    const request = new Request(`${origin}${path}`, { method });
+    const handler = createStaticHandler([{ id: "blog", path, loader: blogGuide.loader as never, middleware: blogGuide.middleware }]);
+    return handler.queryRoute(request, {
+      routeId: "blog",
+      requestContext: new RouterContextProvider(),
+      generateMiddlewareResponse: async queryRoute => await queryRoute(request) as Response,
+    }) as Promise<Response>;
+  };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("serves public instructions with configured URLs and the generated embed code", async () => {
+    vi.stubEnv("BETTER_AUTH_URL", origin);
+    vi.stubEnv("PUBLIC_READING", "1");
+    vi.stubEnv("VILLAGES", "1");
+    const response = await requestGuide();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    const body = await response.text();
+    for (const suffix of ["/v/<slug>/embed", "/v/<slug>/feed.xml", "/llms.txt", "/connect.md"]) {
+      expect(body).toContain(origin + suffix);
+    }
+    expect(body).toContain(`<iframe src="${origin}/v/your-village/embed"`);
+    expect(body).not.toContain("&lt;");
+    expect(body).toContain(`1–${FEED_ITEMS} topics (${VILLAGE_EMBED_DEFAULT_LIMIT} by default)`);
+    expect(body).not.toContain("{{");
+    const head = await requestGuide("HEAD");
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+    expect([...head.headers]).toEqual([...response.headers]);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+      const denied = await requestGuide(method);
+      expect(denied.status, method).toBe(405);
+      expect(denied.headers.get("Allow"), method).toBe("GET, HEAD");
+    }
+  });
+
+  it.each([["1", "1"], ["", "1"], ["1", ""], ["", ""]])("advertises blog resources only with public reading %s and villages %s", async (reading, villages) => {
+    vi.stubEnv("BETTER_AUTH_URL", origin);
+    vi.stubEnv("PUBLIC_READING", reading);
+    vi.stubEnv("VILLAGES", villages);
+    const enabled = reading === "1" && villages === "1";
+    expect((await requestGuide()).status).toBe(enabled ? 200 : 404);
+    const llms = await (await get("/llms.txt")).text();
+    for (const term of [origin + path, origin + "/v/<slug>/embed", origin + "/v/<slug>/feed.xml", "`feed` (RSS) and `embed`"]) {
+      expect(llms.includes(term), term).toBe(enabled);
+    }
+    for (const other of ["/ai.txt", "/help/ai.md", "/api/openapi.json"]) {
+      const body = await (await get(other)).text();
+      expect(body).not.toContain(path);
+      expect(body).not.toContain("/v/<slug>/embed");
+    }
+  });
+});
 
 describe("public guides", () => {
   it("shares the upload ticket and browser recovery instructions", async () => {

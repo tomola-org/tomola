@@ -11,6 +11,7 @@ import { siteUrl } from "~/lib/md/urls.server";
 import { principlesLangs, principlesReviewStates } from "~/lib/principles.server";
 import { publicReading } from "~/lib/public-reading.server";
 import { searchIndexingOrigin } from "~/lib/search-indexing-config.server";
+import { publicVillageFeedsEnabled } from "~/lib/village-feeds.server";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
 import { OPEN_IN_AI_TTL_SECONDS } from "~/lib/open-in-ai.server";
 
@@ -19,12 +20,12 @@ import { OPEN_IN_AI_TTL_SECONDS } from "~/lib/open-in-ai.server";
 
 export const GUIDE_CONTENT_TYPE = "text/plain; charset=utf-8";
 
-function villageGuide(origin: string): string {
+function villageGuide(origin: string, describeFeedLinks = false): string {
   if (!villagesEnabled()) return "";
   return `
 ## Village destinations
 
-Read ${origin}/villages.md (or .txt) for public villages and ${origin}/v/<slug>.md (or .txt) for a village's topics. A member's view includes membership information; an anonymous view does not. Replies stay in their topic's village. A village's name and description stay in the language they were written in (lang); with ?lang=<tag> the machine translation into that language is added beside them (name_translation, description_translation), as for a topic title. The name of a language village (a village made for a language) is made by each screen's language and is not translated by AI; a description an operator wrote for it is.
+Read ${origin}/villages.md (or .txt) for public villages and ${origin}/v/<slug>.md (or .txt) for a village's topics. A member's view includes membership information; an anonymous view does not. Replies stay in their topic's village. A village's name and description stay in the language they were written in (lang); with ?lang=<tag> the machine translation into that language is added beside them (name_translation, description_translation), as for a topic title. The name of a language village (a village made for a language) is made by each screen's language and is not translated by AI; a description an operator wrote for it is.${describeFeedLinks && publicVillageFeedsEnabled() ? ` The frontmatter of ${origin}/v/<slug>.md includes \`feed\` (RSS) and \`embed\` (embeddable HTML) URLs when those public resources are available.` : ""}
 
 For a topic draft, optional frontmatter village: <slug> selects the destination. Without a selection, use the member's default village. Omission keeps the draft destination unspecified until publication, when the current default is used (the member’s own village if no default is set). An explicit village: "@<your-handle>" selects your own village; another member’s handle is refused. Other destinations must be active public villages the member has joined. An unjoined, ended, missing or nonpublic explicit destination returns village_required. An invalid selection never switches to a different village.
 
@@ -79,11 +80,13 @@ Each page has a Markdown twin at the same URL plus \`.md\` (or \`.txt\`; identic
 - Community numbers (aggregate counts with small numbers withheld; ${publicReading() ? "readable without credentials" : "member credentials required"}): ${o}/stats.md
 - AI used by tomola, current models and operator-written model history (public, no credentials): ${o}/ai-use.md
 ${publicReading() ? `- RSS feed of the newest topics (RSS 2.0, no credentials; 30 items, titles and the beginning of each post; \`?lang=<tag>\` gives titles and descriptions in that language): ${o}/feed.xml
-${villagesEnabled() ? `- RSS feed of one village: ${o}/v/<slug>/feed.xml
+${publicVillageFeedsEnabled() ? `- RSS feed of one village: ${o}/v/<slug>/feed.xml
+- Embeddable HTML list of recent topics in one village (no credentials; \`lang\`, \`limit\`, \`theme=dark\`): ${o}/v/<slug>/embed
 ` : ""}` : ""}- The principles of the site (public, no token needed; Japanese is the original. Add \`?lang=<tag>\` to choose an edition. Available editions (${principlesLangs().length}): ${principlesLangs().join(", ")}, independently of the posting and interface languages in ENABLED_LANGS. The frontmatter \`status\` gives each edition's review state; current states: ${principlesStatuses}): ${o}/principles.md
 - Writing Markdown, preparing images and creating drafts (public): ${o}${WRITING_MD_PATH}
 - This guide: ${o}/llms.txt. Usage policy: ${o}/ai.txt. Examples: ${o}/help/ai.md. OpenAPI 3.1: ${o}/api/openapi.json. Steps for connecting an AI tool (public): ${o}/connect.md
-
+${publicVillageFeedsEnabled() ? `- Using a village as an organization’s blog and displaying recent topics on another website: ${o}/help/village-blog.md
+` : ""}
 The HTML pages link to their twin with <link rel="alternate" type="text/markdown">.${searchIndexingOrigin() ? `\nThe search sitemap at ${o}/sitemap.xml lists eligible public HTML pages. Markdown twins stay out of search indexes. See the operator's policy at ${o}/ai.txt for automated use.` : ""}
 
 A thread twin always includes the ORIGINAL text. A displayable translation follows each post when available. Without \`?lang=\`, the translation language is the member’s saved preference, then their last stored interface language, then the first enabled language they read in the original, then the site default. Accept-Language does not affect machine reads. Add \`?lang=<tag>\` to override this language for one request. \`<tag>\` must be one of the languages of this site (${langs}); another tag is 400 \`invalid_lang\`. Replies are paged by 100 (\`?page=\`, from 1); the last block of every file says which page it is and gives the URL of the next one.
@@ -205,7 +208,7 @@ Follow the AI instructions in "${AI_USE_GUIDANCE_TITLE}" at ${o}/help/ai.md when
 
 Publishing happens only in the member's browser: the member opens approvalUrl, checks the displayed text and publishes it. API and MCP credentials cannot publish. Create a draft with \`POST ${o}/api/drafts\` (a draft token \`Authorization: Bearer tml_draft_…\` and a Markdown body, Content-Type text/markdown or text/plain, up to 384 KiB including frontmatter); it returns \`{ "id": …, "approve_url": …, "lang": …, "language": …, "issues": [], "issues_truncated": false }\`. The member opens approve_url, checks the full text and publishes it in the browser. Optional frontmatter: type (topic | reply; post and comment are accepted too), title (optional; leave it out for a short remark; a question needs it), lang, reply_to (p-<id> or c-<id>), ai_assistance (optional; omitted when absent, and then nothing is recorded), asks_stance, alt_of, stance_tag (see "Questions"). 30 drafts per hour per member across REST and MCP, and at most 100 drafts from the API waiting for the member to publish or delete them. Details: ${o}/help/ai.md and ${o}/api/openapi.json.
 ${mediaUploadGuide(o)}
-` + villageGuide(o);
+` + villageGuide(o, true);
 }
 
 export function aiTxt(): string {

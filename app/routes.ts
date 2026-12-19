@@ -94,6 +94,7 @@ export default [
   route("ai.txt", "routes/llms-txt.ts", { id: "ai-txt" }),
   route("help/ai.md", "routes/llms-txt.ts", { id: "help-ai" }),
   route("help/mcp.md", "routes/mcp-guide.ts"),
+  route("help/village-blog.md", "routes/village-blog-guide.ts"),
   route("api/openapi.json", "routes/llms-txt.ts", { id: "openapi" }),
   route("api/drafts", "routes/api.drafts.ts"),
   route("api/media", "routes/api.media.ts"),
