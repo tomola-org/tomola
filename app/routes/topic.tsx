@@ -979,7 +979,6 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
                     {languageMenu}
                     {topic.own && <>
                       {topic.canEdit && <Link to={`/t/${topic.id}/edit`} className="reading-control link-ui underline">{m.edit()}</Link>}
-                      {loaderData.canMove && <Link to={`/t/${topic.id}/move`} className="reading-control link-ui underline">{m.topic_move()}</Link>}
                       <DeleteEntryForm inline entryId={topic.id} kind="topic" />
                     </>}
                     <noscript className="reading-mobile-fallback"><a href={aiOpen.mdPath} className="link-ui underline">{m.open_in_ai_noscript()}</a></noscript>

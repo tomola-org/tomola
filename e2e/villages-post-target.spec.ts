@@ -440,7 +440,9 @@ test("authors can move a published post to a joined village and back, keeping it
   await expect(page).toHaveURL(/\/t\/\d+/);
   const article = new URL(page.url()).pathname;
 
-  const openMove = () => page.locator("[data-article-details]").getByRole("link", { name: m.topic_move, exact: true }).click();
+  const moveLink = page.getByRole("link", { name: m.topic_move, exact: true });
+  await expect(moveLink).toHaveCount(1);
+  const openMove = () => page.locator("[data-article-details]").locator(moveLink).click();
   const destination = page.getByRole("combobox", { name: m.topic_move_destination, exact: true });
   const confirm = () => page.getByRole("button", { name: m.topic_move_confirm, exact: true }).click();
   const move = async (slug: string) => {
