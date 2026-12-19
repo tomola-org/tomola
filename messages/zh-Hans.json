@@ -2669,5 +2669,16 @@
   "email_change_notice_body": "你的 tomola 账号电子邮件地址已于 {date} 更改。如果这不是你本人的操作，请立即联系运营者：{contact}。",
   "reauth_for_change_email": "验证你的身份以更改电子邮件地址。",
   "email_change_reassign_previous": "运营者已于 {date} 验证账号持有人的身份，并重新分配了该 tomola 账号的电子邮件地址。此前所有的通行密钥、Google 关联和访问权限均已被撤销。如果此更改不在你的意料之中，请立即联系运营者：{contact}。",
-  "email_change_reassign_new": "运营者已于 {date} 验证账号持有人的身份，并将此地址分配给了该 tomola 账号。此前所有的通行密钥、Google 关联和访问权限均已被撤销。请使用发送到此地址的验证码登录，并重新设置你的登录方式。如果此更改不在你的意料之中，请立即联系运营者：{contact}。"
+  "email_change_reassign_new": "运营者已于 {date} 验证账号持有人的身份，并将此地址分配给了该 tomola 账号。此前所有的通行密钥、Google 关联和访问权限均已被撤销。请使用发送到此地址的验证码登录，并重新设置你的登录方式。如果此更改不在你的意料之中，请立即联系运营者：{contact}。",
+  "topic_move": "更改发布的村",
+  "topic_move_current": "当前所在的村",
+  "topic_move_destination": "移至",
+  "topic_move_help": "回复会随帖子一起移动。帖子的 URL 和发布日期不变。公开的帖子历史记录将显示移出和移入的村以及移动时间。",
+  "topic_move_nushi": "移动后，部分 Nushi 回答可能不再显示。",
+  "topic_move_empty": "目前没有可移入的其他村。加入其他村后，就可以在这里选择。",
+  "topic_move_unavailable": "无法将帖子移至该村。请选择其他村。",
+  "topic_move_conflict": "帖子已更改。请确认当前所在的村，重新选择要移入的村。",
+  "topic_move_confirm": "移至此村",
+  "topic_move_history": "帖子移动记录",
+  "topic_move_personal": "个人村"
 }

@@ -9,6 +9,7 @@ export async function buildHistoryMarkdown(db: Db, id: number, version: string |
   if (!history || expectedKind && history.kind !== expectedKind) return null;
   const link = (v: string) => mdUrl(`${history.path}/${v}.md`, { k, lang: null });
   if (version === undefined) return mdBlock({ type: "revision_index", content_trust: "untrusted_user_content", entry_id: id, canonical: siteUrl(history.path),
+    ...(history.moves.length ? { village_moves: history.moves.map(move => ({ timestamp: move.at, from: move.from, to: move.to })) } : {}),
     versions: history.versions.map((v, i) => ({ id: v.id, timestamp: v.at, event: i === 0 ? "posted" : "updated", current: v.current, deleted: v.deleted, md: link(v.id) })),
   }, "", { preamble: twinPreamble() });
   const selected = history.versions.find(v => v.id === version)!;

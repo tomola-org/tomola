@@ -3385,5 +3385,16 @@
   "email_change_notice_body": "L’adresse e-mail de votre compte tomola a été modifiée le {date}. Si vous n’avez pas effectué ce changement, contactez immédiatement l’opérateur à l’adresse {contact}.",
   "reauth_for_change_email": "Vérifiez votre identité pour modifier votre adresse e-mail.",
   "email_change_reassign_previous": "Le {date}, un opérateur a vérifié l’identité du titulaire du compte et a réattribué l’adresse e-mail du compte tomola. L’ensemble des clés d’accès, connexions Google et accès précédents ont été révoqués. Si vous ne vous attendiez pas à cette modification, contactez immédiatement l’opérateur à l’adresse {contact}.",
-  "email_change_reassign_new": "Le {date}, un opérateur a vérifié l’identité du titulaire du compte et a attribué cette adresse au compte tomola. L’ensemble des clés d’accès, connexions Google et accès précédents ont été révoqués. Connectez-vous à l’aide du code envoyé à cette adresse et configurez à nouveau vos méthodes de connexion. Si vous ne vous attendiez pas à cette modification, contactez immédiatement l’opérateur à l’adresse {contact}."
+  "email_change_reassign_new": "Le {date}, un opérateur a vérifié l’identité du titulaire du compte et a attribué cette adresse au compte tomola. L’ensemble des clés d’accès, connexions Google et accès précédents ont été révoqués. Connectez-vous à l’aide du code envoyé à cette adresse et configurez à nouveau vos méthodes de connexion. Si vous ne vous attendiez pas à cette modification, contactez immédiatement l’opérateur à l’adresse {contact}.",
+  "topic_move": "Changer de village",
+  "topic_move_current": "Village actuel",
+  "topic_move_destination": "Village de destination",
+  "topic_move_help": "Les réponses seront déplacées avec la publication. Son URL et sa date de publication resteront les mêmes. L’historique public indiquera le village de départ, le village de destination et la date et l’heure du déplacement.",
+  "topic_move_nushi": "Certaines réponses de Nushi pourraient ne plus s’afficher après le déplacement.",
+  "topic_move_empty": "Aucun autre village n’est disponible. Rejoignez un autre village pour pouvoir le choisir ici.",
+  "topic_move_unavailable": "Vous ne pouvez pas déplacer cette publication vers ce village. Choisissez-en un autre.",
+  "topic_move_conflict": "La publication a changé. Vérifiez le village actuel et choisissez à nouveau la destination.",
+  "topic_move_confirm": "Déplacer vers ce village",
+  "topic_move_history": "Historique des changements de village",
+  "topic_move_personal": "Village personnel"
 }

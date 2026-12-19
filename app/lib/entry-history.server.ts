@@ -1,6 +1,9 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { isSharedVillageKind } from "./villages";
+import { villagesEnabled } from "./villages-enabled.server";
 import type { Db } from "./db/client.server";
-import { entries, entryMentionSnapshots, entryRevisions, memberSignatures, translationRevisions, translations, user } from "./db/schema";
+import { entries, entryMentionSnapshots, entryRevisions, memberSignatures, translationRevisions, translations, user, topicMoves, villages } from "./db/schema";
 import { sourceHash } from "./source-hash.server";
 import { canSeeHidden, getViewer } from "./roles.server";
 import { publicTopicPlace, rootTopic, rootTopicOn } from "./visibility.server";
@@ -36,10 +39,32 @@ const protectedRevision = sql<boolean>`exists (select 1 from moderation_actions 
         where action.target_entry_id = evidence.id and appeal.status = 'open')
     ))`;
 
+// Resolve current public slugs so corrections to a village are respected.
+// A personal endpoint carries neither a handle nor an internal identifier.
+type MovePlace = { kind: string; slug: string | null };
+function movePlace(place: MovePlace) {
+  if (place.kind === "personal") return null;
+  return isSharedVillageKind(place.kind) && place.slug ? place.slug : undefined;
+}
+
+async function readMoves(db: Db, id: number) {
+  const from = alias(villages, "move_from"), to = alias(villages, "move_to");
+  const moves = await db.select({
+    at: topicMoves.movedAt, from: { kind: from.kind, slug: from.slug }, to: { kind: to.kind, slug: to.slug },
+  }).from(topicMoves).innerJoin(from, eq(from.id, topicMoves.fromVillageId)).innerJoin(to, eq(to.id, topicMoves.toVillageId))
+    .where(eq(topicMoves.topicId, id)).orderBy(asc(topicMoves.id));
+  return moves.flatMap(row => {
+    const source = movePlace(row.from), destination = movePlace(row.to);
+    if (source === undefined || destination === undefined) return [];
+    return [{ at: row.at.toISOString(), from: source, to: destination }];
+  });
+}
+
 export type HistoryVersion = { id: string; at: string; current: boolean; deleted: boolean; protected: boolean };
 export type EntryHistory = {
   id: number; kind: string; threadId: number; owner: boolean; path: string;
   versions: HistoryVersion[];
+  moves: Awaited<ReturnType<typeof readMoves>>;
   selected: (HistoryVersion & { title: string | null; body: string; previous: { title: string | null; body: string } | null }) | null;
 };
 
@@ -86,7 +111,8 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
       selected = { ...versions[i], ...text, previous: previousText };
     }
   }
-  return { id, kind: entry.kind, threadId: entry.threadId ?? id, owner: entry.authorId === viewerId, path: historyPath(entry.kind, id), versions, selected };
+  const moves = entry.kind === "topic" && villagesEnabled() ? await readMoves(db, id) : [];
+  return { id, moves, kind: entry.kind, threadId: entry.threadId ?? id, owner: entry.authorId === viewerId, path: historyPath(entry.kind, id), versions, selected };
 }
 
 async function readVersionText(db: Db, entryId: number, revisionId: number | undefined) {

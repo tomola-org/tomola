@@ -46,7 +46,8 @@ export async function nushiCaller(db: Db, request: typeof nushiRequests.$inferSe
   let previous: typeof nushiAnswers.$inferSelect | undefined;
   if (entry.nushiParentId !== null) {
     [previous] = await db.select({ answer: nushiAnswers }).from(nushiAnswers).innerJoin(nushiRequests, eq(nushiRequests.id, nushiAnswers.requestId))
-      .where(and(eq(nushiAnswers.id, entry.nushiParentId), eq(nushiRequests.threadId, request.threadId), isNull(nushiAnswers.hiddenAt))).then(rows => rows.map(row => row.answer));
+      .where(and(eq(nushiAnswers.id, entry.nushiParentId), eq(nushiRequests.threadId, request.threadId),
+        eq(nushiRequests.villageId, request.villageId), isNull(nushiAnswers.hiddenAt))).then(rows => rows.map(row => row.answer));
     if (!previous) return null;
   }
   return { ...place, entry, parent, previous };

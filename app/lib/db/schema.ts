@@ -789,6 +789,19 @@ export const postAiMaterialVersions = pgTable("post_ai_material_versions", {
 }, t => [unique("post_ai_material_versions_unique").on(t.topicId, t.version),
   check("post_ai_material_versions_event_check", oneOf(t.event, ["edit", "hide", "unhide"]))]);
 
+// A move changes the placement of the entire discussion, independently of text revisions.
+// Keep stable village references, never a copy of a personal handle or a moderated name.
+export const topicMoves = pgTable("topic_moves", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  topicId: bigint("topic_id", { mode: "number" }).notNull().references(() => entries.id, { onDelete: "cascade" }),
+  fromVillageId: text("from_village_id").notNull().references(() => villages.id),
+  toVillageId: text("to_village_id").notNull().references(() => villages.id),
+  movedAt: timestamp("moved_at", { withTimezone: true }).notNull().default(sql`statement_timestamp()`),
+}, t => [
+  index("topic_moves_topic_idx").on(t.topicId, t.id),
+  check("topic_moves_distinct", sql`${t.fromVillageId} <> ${t.toVillageId}`),
+]);
+
 // Pre-edit revisions. Outside the initial grace window, preserve the previous title and body before replacing them.
 // editedAt and editorId identify the time and actor of the edit that replaced this revision.
 export const entryRevisions = pgTable(

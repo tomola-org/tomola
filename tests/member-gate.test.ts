@@ -104,6 +104,7 @@ describe("every write path goes through the writer gate", () => {
       ["topic (report a post)", () => import("~/routes/topic") as never, `/t/${id}`, { id }, { intent: "flag", entryId: id, reason: "spam" }],
       ["topic (delete own post)", () => import("~/routes/topic") as never, `/t/${id}`, { id }, { intent: "delete", entryId: id, confirm: "1" }],
       ["topic-edit", () => import("~/routes/topic-edit") as never, `/t/${id}/edit`, { id }, { title: "x", body: "y" }],
+      ["topic-move", () => import("~/routes/topic-move") as never, `/t/${id}/move`, { id }, { confirm: "1", version: "1", village: "ja" }],
       ["reply-edit", () => import("~/routes/reply-edit") as never, `/c/${id}/edit`, { id }, { body: "y" }],
       ["draft (save, publish, delete)", () => import("~/routes/draft") as never, "/drafts/1", { id: "1" }, { intent: "save", body: "y" }],
       ["MCP entry edit confirmation", () => import("~/routes/mcp-entry-edit") as never, "/mcp/entry-edits/1", { id: "1" }, { intent: "apply" }],
@@ -121,7 +122,7 @@ describe("every write path goes through the writer gate", () => {
     for (const [name, load, p, params, form] of cases) {
       const mod = await load();
       if (p === "/villages/suggest-slug") { vi.stubEnv("VILLAGES", "1"); vi.stubEnv("VILLAGE_SLUG_SUGGEST", "1"); }
-      if (p === "/v/garden/nushi" || p.startsWith("/village-proposals/")) vi.stubEnv("VILLAGES", "1");
+      if (name === "topic-move" || p === "/v/garden/nushi" || p.startsWith("/village-proposals/")) vi.stubEnv("VILLAGES", "1");
       try {
         const outcome = await h.outcome(() => mod.action(h.args(h.request(p, { as: "halfway", form }), params)));
         expect(outcome, name).toMatchObject({ status: 302, location: "/onboarding" });

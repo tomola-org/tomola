@@ -3273,5 +3273,16 @@
   "email_change_notice_body": "Địa chỉ email tài khoản tomola của bạn đã được thay đổi vào {date}. Nếu bạn không thực hiện thay đổi này, hãy liên hệ ngay với bên vận hành tại {contact}.",
   "reauth_for_change_email": "Xác minh danh tính của bạn để thay đổi địa chỉ email.",
   "email_change_reassign_previous": "Vào {date}, bên vận hành đã xác minh danh tính chủ tài khoản và gán lại địa chỉ email cho tài khoản tomola. Tất cả các khóa truy cập (passkey), liên kết Google và quyền truy cập trước đây đều đã bị thu hồi. Nếu bạn không mong đợi thay đổi này, hãy liên hệ ngay với bên vận hành tại {contact}.",
-  "email_change_reassign_new": "Vào {date}, bên vận hành đã xác minh danh tính chủ tài khoản và gán địa chỉ này cho tài khoản tomola. Tất cả các khóa truy cập (passkey), liên kết Google và quyền truy cập trước đây đều đã bị thu hồi. Hãy đăng nhập bằng mã được gửi tới địa chỉ này và thiết lập lại các phương thức đăng nhập của bạn. Nếu bạn không mong đợi thay đổi này, hãy liên hệ ngay với bên vận hành tại {contact}."
+  "email_change_reassign_new": "Vào {date}, bên vận hành đã xác minh danh tính chủ tài khoản và gán địa chỉ này cho tài khoản tomola. Tất cả các khóa truy cập (passkey), liên kết Google và quyền truy cập trước đây đều đã bị thu hồi. Hãy đăng nhập bằng mã được gửi tới địa chỉ này và thiết lập lại các phương thức đăng nhập của bạn. Nếu bạn không mong đợi thay đổi này, hãy liên hệ ngay với bên vận hành tại {contact}.",
+  "topic_move": "Đổi làng",
+  "topic_move_current": "Làng hiện tại",
+  "topic_move_destination": "Chuyển đến",
+  "topic_move_help": "Các phản hồi sẽ được chuyển cùng bài đăng. URL và ngày xuất bản vẫn giữ nguyên. Lịch sử công khai của bài đăng sẽ hiển thị làng cũ, làng mới và thời điểm chuyển.",
+  "topic_move_nushi": "Một số câu trả lời của Nushi có thể không còn hiển thị sau khi chuyển.",
+  "topic_move_empty": "Không có làng nào khác để chuyển bài đăng đến. Khi tham gia làng khác, bạn có thể chọn làng đó tại đây.",
+  "topic_move_unavailable": "Không thể chuyển bài đăng đến làng này. Hãy chọn làng khác.",
+  "topic_move_conflict": "Bài đăng đã thay đổi. Hãy kiểm tra làng hiện tại và chọn lại nơi chuyển đến.",
+  "topic_move_confirm": "Chuyển đến làng này",
+  "topic_move_history": "Lịch sử chuyển làng",
+  "topic_move_personal": "Làng cá nhân"
 }

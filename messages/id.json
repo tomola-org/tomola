@@ -3273,5 +3273,16 @@
   "email_change_notice_body": "Alamat email akun tomola Anda telah diubah pada {date}. Jika Anda tidak melakukan perubahan ini, segera hubungi pengelola di {contact}.",
   "reauth_for_change_email": "Verifikasi identitas Anda untuk mengubah alamat email Anda.",
   "email_change_reassign_previous": "Pada {date}, pengelola telah memverifikasi identitas pemilik akun dan menetapkan ulang alamat email untuk akun tomola tersebut. Semua kunci akses sebelumnya, koneksi Google, dan akses telah dicabut. Jika Anda tidak mengantisipasi perubahan ini, segera hubungi pengelola di {contact}.",
-  "email_change_reassign_new": "Pada {date}, pengelola telah memverifikasi identitas pemilik akun dan menetapkan alamat ini ke akun tomola tersebut. Semua kunci akses sebelumnya, koneksi Google, dan akses telah dicabut. Masuk menggunakan kode yang dikirim ke alamat ini dan atur kembali metode masuk Anda. Jika Anda tidak mengantisipasi perubahan ini, segera hubungi pengelola di {contact}."
+  "email_change_reassign_new": "Pada {date}, pengelola telah memverifikasi identitas pemilik akun dan menetapkan alamat ini ke akun tomola tersebut. Semua kunci akses sebelumnya, koneksi Google, dan akses telah dicabut. Masuk menggunakan kode yang dikirim ke alamat ini dan atur kembali metode masuk Anda. Jika Anda tidak mengantisipasi perubahan ini, segera hubungi pengelola di {contact}.",
+  "topic_move": "Ganti desa",
+  "topic_move_current": "Desa saat ini",
+  "topic_move_destination": "Pindahkan ke",
+  "topic_move_help": "Balasan akan ikut dipindahkan. URL dan tanggal publikasi unggahan tetap sama. Riwayat publik unggahan akan menampilkan desa asal, desa tujuan, serta tanggal dan waktu pemindahan.",
+  "topic_move_nushi": "Beberapa jawaban Nushi mungkin tidak lagi ditampilkan setelah pemindahan.",
+  "topic_move_empty": "Belum ada desa lain yang dapat dipilih. Bergabunglah dengan desa lain agar dapat memilihnya di sini.",
+  "topic_move_unavailable": "Unggahan ini tidak dapat dipindahkan ke desa tersebut. Pilih desa lain.",
+  "topic_move_conflict": "Unggahan telah berubah. Periksa desa saat ini dan pilih kembali desa tujuan.",
+  "topic_move_confirm": "Pindahkan ke desa ini",
+  "topic_move_history": "Riwayat perpindahan desa",
+  "topic_move_personal": "Desa pribadi"
 }

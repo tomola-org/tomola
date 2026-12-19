@@ -429,3 +429,44 @@ test("wraps a long destination without horizontal overflow and keeps ordinary de
     expect(ended.status()).toBe(302);
   }
 });
+
+test("authors can move a published post to a joined village and back, keeping its URL and history", async ({ page }) => {
+  const personal = "@zmove_author";
+  await useMember(page, "zmove_author@example.com", "/t/new");
+  await joinJapaneseVillage(page);
+  await expect(page.locator('input[name="village"]')).toHaveValue(personal);
+  await page.locator('textarea[name="body"]').fill("An article published before choosing a shared village.");
+  await page.getByRole("button", { name: m.submit_post, exact: true }).click();
+  await expect(page).toHaveURL(/\/t\/\d+/);
+  const article = new URL(page.url()).pathname;
+
+  const openMove = () => page.locator("[data-article-details]").getByRole("link", { name: m.topic_move, exact: true }).click();
+  const destination = page.getByRole("combobox", { name: m.topic_move_destination, exact: true });
+  const confirm = () => page.getByRole("button", { name: m.topic_move_confirm, exact: true }).click();
+  const move = async (slug: string) => {
+    await expect(destination).toHaveValue("");
+    await destination.selectOption(slug);
+    await confirm();
+    await expect(page).toHaveURL(url => url.pathname === article);
+    const markdown = await page.request.get(`${article}.md`);
+    expect(await markdown.text()).toMatch(new RegExp(`^village: ["']?${slug}["']?$`, "m"));
+  };
+
+  await openMove();
+  await destination.selectOption("ja");
+  // Simulate leaving the selected village from a second tab.
+  const left = await page.request.post("/v/ja", { form: { intent: "leave" }, headers: { Origin: state().baseURL } });
+  expect(left.ok()).toBe(true);
+  await confirm();
+  await expect(page.getByText(m.topic_move_unavailable, { exact: true })).toBeVisible();
+  await expect(destination.locator('option[value="ja"]')).toHaveCount(0);
+  await move("en");
+  await page.locator("[data-article-details]").getByRole("link", { name: m.topic_move_history, exact: true }).click();
+  const record = page.locator("[data-topic-moves] li");
+  await expect(record).toHaveCount(1);
+  await expect(record).toContainText(m.topic_move_personal);
+  await expect(record).toContainText("/v/en");
+  await page.getByRole("link", { name: m.history_back, exact: true }).click();
+  await openMove();
+  await move(personal);
+});

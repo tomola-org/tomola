@@ -152,6 +152,7 @@ export default [
       ]),
       route("/", "routes/home.tsx"),
       route("introductions", "routes/introductions.tsx"),
+      route("t/:id/move", "routes/topic-move.tsx"),
       route("t/:id/ai-materials/:view?", "routes/post-ai-materials.tsx"),
       route("t/:id/ask", "routes/post-ask-ai.tsx"),
       route("following", "routes/following.tsx"),

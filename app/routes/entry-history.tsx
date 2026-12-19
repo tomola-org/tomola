@@ -53,6 +53,10 @@ function Diff({ changes }: { changes: HistoryChange[] }) {
     : <ins key={i} className="border-b-2"><span className="sr-only">{m.history_added()}: </span>{change.text}</ins>)}</div>;
 }
 
+function movePlace(slug: string | null) {
+  return slug ? <Link to={`/v/${slug}`} className="underline">/v/{slug}</Link> : m.topic_move_personal();
+}
+
 export default function EntryHistory({ loaderData, actionData }: Route.ComponentProps) {
   const { history, back, confirm, diff } = loaderData;
   const selectedId = loaderData.selectedVersion;
@@ -66,6 +70,12 @@ export default function EntryHistory({ loaderData, actionData }: Route.Component
         {i === 0 ? m.history_posted() : m.history_updated()} <LocalTime iso={v.at} style="stamp" />
       </Link>{v.deleted && <> · {m.history_deleted()}</>}{v.current && <> · {m.history_current()}</>}
     </li>)}</ol>
+    {!!history.moves.length && <section id="moves" className="space-y-2">
+      <h2 className="font-semibold">{m.topic_move_history()}</h2>
+      <ol data-topic-moves="" className="space-y-1">{history.moves.map((move, index) => <li key={index}>
+        <LocalTime iso={move.at} style="stamp" /> · {movePlace(move.from)} → {movePlace(move.to)}
+      </li>)}</ol>
+    </section>}
     {history.selected && <article className="space-y-4" data-history-original="">
       <p className="ui-meta" data-history-version="">{selectedId === history.versions[0].id ? m.history_posted() : m.history_updated()} <LocalTime iso={history.selected.at} style="stamp" />{history.selected.current && <> · {m.history_current()}</>}</p>
       {history.selected.title && <h2 className="text-xl font-bold whitespace-pre-wrap">{history.selected.title}</h2>}

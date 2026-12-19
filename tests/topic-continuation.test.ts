@@ -55,7 +55,7 @@ it("reads the article village once for both its byline and continuation", async 
 });
 
 it("keeps reading exits without an empty recent-post heading or list", async () => {
-  const html = await renderInRouter(() => createElement(TopicContinuation, { value: { village: { slug: "continuation-village", name: "Continuation village", description: "", language: null, kind: "open" }, topics: [] }, lang: null }));
+  const html = await renderInRouter(() => createElement(TopicContinuation, { value: { moved: false, village: { slug: "continuation-village", name: "Continuation village", description: "", language: null, kind: "open" }, topics: [] }, lang: null }));
   expect(html).not.toContain("<h2");
   expect(html).not.toContain("<ul");
   expect(html).toContain('href="/v/continuation-village"');

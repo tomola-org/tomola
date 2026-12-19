@@ -3200,5 +3200,16 @@
   "email_change_notice_body": "{date}에 tomola 계정의 이메일 주소가 변경되었습니다. 본인이 변경한 것이 아니라면 즉시 운영자({contact})에게 문의해 주세요.",
   "reauth_for_change_email": "이메일 주소를 변경하려면 본인 확인을 진행해 주세요.",
   "email_change_reassign_previous": "{date}에 운영자가 계정 소유자의 본인 확인을 완료하고 tomola 계정의 이메일 주소를 재지정했습니다. 이전의 모든 패스키, Google 연결 및 접근 권한이 취소되었습니다. 본인이 요청한 변경이 아니라면 즉시 운영자({contact})에게 문의해 주세요.",
-  "email_change_reassign_new": "{date}에 운영자가 계정 소유자의 본인 확인을 완료하고 이 주소를 tomola 계정에 지정했습니다. 이전의 모든 패스키, Google 연결 및 접근 권한이 취소되었습니다. 이 주소로 전송된 코드를 사용하여 로그인한 후 로그인 방식을 다시 설정해 주세요. 본인이 요청한 변경이 아니라면 즉시 운영자({contact})에게 문의해 주세요."
+  "email_change_reassign_new": "{date}에 운영자가 계정 소유자의 본인 확인을 완료하고 이 주소를 tomola 계정에 지정했습니다. 이전의 모든 패스키, Google 연결 및 접근 권한이 취소되었습니다. 이 주소로 전송된 코드를 사용하여 로그인한 후 로그인 방식을 다시 설정해 주세요. 본인이 요청한 변경이 아니라면 즉시 운영자({contact})에게 문의해 주세요.",
+  "topic_move": "빌리지 변경",
+  "topic_move_current": "현재 빌리지",
+  "topic_move_destination": "이동할 빌리지",
+  "topic_move_help": "답글도 함께 이동합니다. 게시물의 URL과 게시일은 그대로 유지됩니다. 이전 빌리지와 새 빌리지, 이동한 날짜와 시간이 게시물의 공개 기록에 표시됩니다.",
+  "topic_move_nushi": "이동 후 일부 Nushi 답변이 표시되지 않을 수 있습니다.",
+  "topic_move_empty": "이동할 다른 빌리지가 없습니다. 다른 빌리지에 참여하면 여기에서 선택할 수 있습니다.",
+  "topic_move_unavailable": "해당 빌리지로 이동할 수 없습니다. 다른 빌리지를 선택하세요.",
+  "topic_move_conflict": "게시물이 변경되었습니다. 현재 빌리지를 확인하고 이동할 빌리지를 다시 선택하세요.",
+  "topic_move_confirm": "이 빌리지로 이동",
+  "topic_move_history": "빌리지 이동 기록",
+  "topic_move_personal": "개인 빌리지"
 }

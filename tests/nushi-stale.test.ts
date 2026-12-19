@@ -6,7 +6,7 @@ import { PG_MODE } from "./helpers/pg-test";
 import { nushiFixture } from "./helpers/nushi";
 import { createReply, createTopic, editEntry } from "~/lib/entries.server";
 import { entries, entryRevisions, jobs, nushiAnswers, nushiRequests, nushiSources, nushiTranslations, translations, villages } from "~/lib/db/schema";
-import { canRefreshNushi, processNushiRequest, readNushiAnswer, requestNushiAgain, resolveNushiCompleter, threadNushi } from "~/lib/nushi.server";
+import { canRefreshNushi, nushiCounts, processNushiRequest, readNushiAnswer, requestNushiAgain, resolveNushiCompleter, threadNushi } from "~/lib/nushi.server";
 import { nushiBody, nushiMarkdownBlocks } from "~/lib/nushi-markdown.server";
 import { NushiAnswer } from "~/components/nushi";
 import { createNushiTranslationHandlers } from "~/lib/nushi-translations.server";
@@ -181,6 +181,35 @@ it("limits refresh to the caller and atomically replaces the answer without chan
   expect(renderToStaticMarkup(createElement(NushiAnswer, { answer: marker }))).toContain(`/nushi/${answer.id}`);
   expect(nushiBody(marker)).toContain(`/nushi/${answer.id}`);
   expect((await nushiMarkdownBlocks(f.db, f.topic, [f.topic], "en")).join("\n")).toContain(`superseded_by: "/nushi/${answer.id}"`);
+});
+it("keeps calls and answers in their original village when a thread moves", async () => {
+  const f = await fixture();
+  const followup = await createReply(f.db, "nushi-caller", f.topic, { body: "@nushi more details?", lang: "en", nushiParentId: f.answer.id });
+  if (!followup.ok) throw new Error(followup.error);
+  const [other] = await f.db.insert(villages).values({ kind: "open", slug: "orchard", name: "Orchard" }).returning();
+  await f.db.update(entries).set({ villageId: other.id }).where(eq(entries.id, f.topic));
+
+  expect(await f.db.select().from(nushiRequests).where(eq(nushiRequests.entryId, followup.id))).toMatchObject([{ state: "cancelled" }]);
+  expect(await threadNushi(f.db, f.topic, [f.topic, followup.id], "en")).toEqual({ available: true, answers: [], requests: [] });
+  expect(await nushiMarkdownBlocks(f.db, f.topic, [f.topic, followup.id], "en")).toEqual([]);
+  expect(await readNushiAnswer(f.db, f.answer.id)).toMatchObject({ hidden: true });
+  expect(await requestNushiAgain(f.db, "nushi-caller", f.answer.id)).toBe(false);
+  expect(await createReply(f.db, "nushi-caller", f.topic, { body: "Wrong context", lang: "en", nushiParentId: f.answer.id }))
+    .toMatchObject({ ok: false, error: "parent_not_in_thread" });
+  expect(await f.db.select().from(entries).where(eq(entries.id, followup.id))).toMatchObject([{ nushiParentId: f.answer.id, deletedAt: null }]);
+
+  // Even an answer without source snapshots must be scoped to the village of its call.
+  await f.db.delete(nushiSources).where(eq(nushiSources.answerId, f.answer.id));
+  await f.db.update(nushiAnswers).set({ hiddenAt: null, hiddenReason: null }).where(eq(nushiAnswers.id, f.answer.id));
+  expect(await readNushiAnswer(f.db, f.answer.id)).toMatchObject({ hidden: true });
+  expect(await nushiCounts(f.db, [f.topic])).toEqual(new Map());
+  const call = await createReply(f.db, "nushi-caller", f.topic, { body: "@nushi ask in the new village", lang: "en" });
+  if (!call.ok) throw new Error(call.error);
+  const [request] = await f.db.select().from(nushiRequests).where(eq(nushiRequests.entryId, call.id));
+  await processNushiRequest(f.db, request.id);
+  const view = await threadNushi(f.db, f.topic, [f.topic, followup.id, call.id], "en");
+  expect(view.answers).toMatchObject([{ hidden: false, villageId: other.id }]);
+  expect(await nushiCounts(f.db, [f.topic])).toEqual(new Map([[f.topic, 1]]));
 });
 it("allows a source-withdrawn answer to be refreshed while its public call survives", async () => {
   const f = await fixture();

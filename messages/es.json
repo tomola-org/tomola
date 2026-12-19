@@ -3385,5 +3385,16 @@
   "email_change_notice_body": "La dirección de correo electrónico de su cuenta de tomola cambió el {date}. Si no realizó este cambio, póngase en contacto de inmediato con el operador en {contact}.",
   "reauth_for_change_email": "Verifique su identidad para cambiar su dirección de correo electrónico.",
   "email_change_reassign_previous": "El {date}, un operador verificó la identidad del titular de la cuenta y reasignó la dirección de correo electrónico de la cuenta de tomola. Se revocaron todas las claves de acceso, conexiones de Google y accesos anteriores. Si no esperaba este cambio, póngase en contacto de inmediato con el operador en {contact}.",
-  "email_change_reassign_new": "El {date}, un operador verificó la identidad del titular de la cuenta y asignó esta dirección a la cuenta de tomola. Se revocaron todas las claves de acceso, conexiones de Google y accesos anteriores. Inicie sesión con un código enviado a esta dirección y configure de nuevo sus métodos de inicio de sesión. Si no esperaba este cambio, póngase en contacto de inmediato con el operador en {contact}."
+  "email_change_reassign_new": "El {date}, un operador verificó la identidad del titular de la cuenta y asignó esta dirección a la cuenta de tomola. Se revocaron todas las claves de acceso, conexiones de Google y accesos anteriores. Inicie sesión con un código enviado a esta dirección y configure de nuevo sus métodos de inicio de sesión. Si no esperaba este cambio, póngase en contacto de inmediato con el operador en {contact}.",
+  "topic_move": "Cambiar de aldea",
+  "topic_move_current": "Aldea actual",
+  "topic_move_destination": "Aldea de destino",
+  "topic_move_help": "Las respuestas se trasladarán con la publicación. La URL y la fecha de publicación se conservarán. El historial público mostrará las aldeas de origen y destino, así como la fecha y la hora del traslado.",
+  "topic_move_nushi": "Es posible que algunas respuestas de Nushi dejen de mostrarse tras el traslado.",
+  "topic_move_empty": "No hay otra aldea disponible. Únete a otra aldea para poder elegirla aquí.",
+  "topic_move_unavailable": "No puedes trasladar la publicación a esa aldea. Elige otra.",
+  "topic_move_conflict": "La publicación ha cambiado. Comprueba la aldea actual y vuelve a elegir el destino.",
+  "topic_move_confirm": "Trasladar a esta aldea",
+  "topic_move_history": "Historial de cambios de aldea",
+  "topic_move_personal": "Aldea personal"
 }

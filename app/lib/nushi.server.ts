@@ -173,7 +173,7 @@ function answerRows(db: Db, condition: SQL, language?: Lang) {
 // All public representations use the same place and source checks.
 async function presentNushiAnswers(db: Db, rows: Awaited<ReturnType<typeof answerRows>>, place: Awaited<ReturnType<typeof nushiPlace>>, env: LlmEnv) {
   if (!place) return [];
-  const active = rows.filter(row => !row.answer.hiddenAt);
+  const active = rows.filter(row => !row.answer.hiddenAt && row.villageId === place.village.id);
   const [sourcesByAnswer, voiceLink] = await Promise.all([
     publishedNushiSources(db, active.map(row => row.answer.id)),
     nushiVoiceLinks(db, active.map(row => ({ villageId: row.villageId, voiceEventId: row.answer.voiceEventId })), env),
@@ -182,6 +182,8 @@ async function presentNushiAnswers(db: Db, rows: Awaited<ReturnType<typeof answe
     const position = { id: answer.id, entryId, threadId };
     const marker = (reason: string) => ({ ...position, hidden: true as const, reason, supersededById: answer.supersededById });
     if (answer.hiddenAt) return marker(answer.hiddenReason ?? "disabled");
+    // Keep direct links from human replies usable without attributing old answers to a new village.
+    if (villageId !== place.village.id) return marker("source_changed");
     const sources = sourcesByAnswer.get(answer.id) ?? [];
     if (sources.some(source => !source.available)) return marker("source_changed");
     const warningIds = new Set([entryId, threadId, parentId, ...answer.scope.materialIndex.map(material =>
@@ -214,7 +216,8 @@ export async function threadNushi(db: Db, threadId: number, entryIds: number[], 
   const [place, requests] = await Promise.all([
     nushiPlace(db, threadId),
     db.select({ id: nushiRequests.id, entryId: nushiRequests.entryId, state: nushiRequests.state, failure: nushiRequests.failure })
-      .from(nushiRequests).where(and(eq(nushiRequests.threadId, threadId), inArray(nushiRequests.entryId, entryIds)))
+      .from(nushiRequests).innerJoin(entries, and(eq(entries.id, nushiRequests.threadId), eq(entries.villageId, nushiRequests.villageId)))
+      .where(and(eq(nushiRequests.threadId, threadId), inArray(nushiRequests.entryId, entryIds)))
       .orderBy(asc(nushiRequests.createdAt), asc(nushiRequests.id)),
   ]);
   const latest = new Map(requests.map(request => [request.entryId, request.id]));
@@ -227,10 +230,10 @@ export async function threadNushi(db: Db, threadId: number, entryIds: number[], 
 export async function nushiCounts(db: Db, threadIds: readonly number[]) {
   const counts = new Map<number, number>();
   if (!nushiEnabled() || !threadIds.length) return counts;
-  const rows = await db.select({ id: nushiAnswers.id, threadId: nushiRequests.threadId }).from(nushiAnswers).innerJoin(nushiRequests, eq(nushiRequests.id, nushiAnswers.requestId))
+  const rows = await db.select({ villageId: nushiRequests.villageId, threadId: nushiRequests.threadId }).from(nushiAnswers).innerJoin(nushiRequests, eq(nushiRequests.id, nushiAnswers.requestId))
     .where(and(inArray(nushiRequests.threadId, [...threadIds]), isNull(nushiAnswers.hiddenAt)));
-  const readable = new Set((await nushiPlaces(db, [...new Set(rows.map(row => row.threadId))])).map(row => row.topic.id));
-  for (const row of rows) if (readable.has(row.threadId)) counts.set(row.threadId, (counts.get(row.threadId) ?? 0) + 1);
+  const readable = new Map((await nushiPlaces(db, [...new Set(rows.map(row => row.threadId))])).map(row => [row.topic.id, row.village.id]));
+  for (const row of rows) if (readable.get(row.threadId) === row.villageId) counts.set(row.threadId, (counts.get(row.threadId) ?? 0) + 1);
   return counts;
 }
 

@@ -2669,5 +2669,16 @@
   "email_change_notice_body": "您的 tomola 帳號電子郵件地址已於 {date} 變更。若非您本人所為，請立即透過 {contact} 與營運者聯絡。",
   "reauth_for_change_email": "請驗證您的身分以變更電子郵件地址。",
   "email_change_reassign_previous": "營運者已於 {date} 驗證帳號持有者的身分，並重新指定了該 tomola 帳號的電子郵件地址。所有先前的通行密鑰、Google 連結與存取權限皆已撤銷。若非您預期的變更，請立即透過 {contact} 與營運者聯絡。",
-  "email_change_reassign_new": "營運者已於 {date} 驗證帳號持有者的身分，並將此電子郵件地址指定給該 tomola 帳號。所有先前的通行密鑰、Google 連結與存取權限皆已撤銷。請使用傳送至此地址的驗證碼登入，並重新設定您的登入方式。若非您預期的變更，請立即透過 {contact} 與營運者聯絡。"
+  "email_change_reassign_new": "營運者已於 {date} 驗證帳號持有者的身分，並將此電子郵件地址指定給該 tomola 帳號。所有先前的通行密鑰、Google 連結與存取權限皆已撤銷。請使用傳送至此地址的驗證碼登入，並重新設定您的登入方式。若非您預期的變更，請立即透過 {contact} 與營運者聯絡。",
+  "topic_move": "變更發文的村",
+  "topic_move_current": "目前所在的村",
+  "topic_move_destination": "移至",
+  "topic_move_help": "回覆會隨貼文一起移動。貼文的 URL 和發布日期不變。公開的貼文歷史紀錄會顯示移出和移入的村以及移動時間。",
+  "topic_move_nushi": "移動後，部分 Nushi 的回答可能不再顯示。",
+  "topic_move_empty": "目前沒有其他可移入的村。加入其他村後，即可在這裡選擇。",
+  "topic_move_unavailable": "無法將貼文移至這個村。請選擇其他村。",
+  "topic_move_conflict": "貼文已變更。請確認目前所在的村，重新選擇要移入的村。",
+  "topic_move_confirm": "移至這個村",
+  "topic_move_history": "貼文移動紀錄",
+  "topic_move_personal": "個人村"
 }

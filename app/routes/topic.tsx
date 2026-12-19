@@ -467,7 +467,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     stanceResume: resumeChanged ? null : resume.position,
     share,
     ...(showVillage ? { village } : {}),
-    ...(showContinuation ? { continuation } : {}),
+    ...(showContinuation ? { continuation, canMove: !!village && canWriteReply && user?.id === topic.authorId } : {}),
     introSelected: !!user && profile?.introEntryId === topic.id,
     postedNotice,
     articleViews,
@@ -878,8 +878,10 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
       </div>
       <div data-article-details="" className="relative flex flex-wrap items-center gap-x-4 gap-y-2 ui-meta text-muted-foreground">
         {full.editedAt && <Link data-article-updated="" to={`/t/${full.id}/history`} className="link-ui underline">{m.history_updated()} <LocalTime iso={full.editedAt.toISOString()} style="stamp" /></Link>}
+        {loaderData.continuation?.moved && <Link to={`/t/${full.id}/history#moves`} className="link-ui underline">{m.topic_move_history()}</Link>}
         {full.canEdit && <Link to={`/t/${full.id}/edit`} className="link-ui underline">{m.edit()}</Link>}
         {full.own && <>
+          {loaderData.canMove && <Link to={`/t/${full.id}/move`} className="link-ui underline">{m.topic_move()}</Link>}
           <DeleteEntryForm inline entryId={full.id} kind="topic" />
           {!full.hidden && !question.asksStance && <Form method="post">
             <Button variant="link" type="submit" name="intent" value={loaderData.introSelected ? "intro-unset" : "intro-set"} className="h-auto px-0 ui-meta">
@@ -977,6 +979,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
                     {languageMenu}
                     {topic.own && <>
                       {topic.canEdit && <Link to={`/t/${topic.id}/edit`} className="reading-control link-ui underline">{m.edit()}</Link>}
+                      {loaderData.canMove && <Link to={`/t/${topic.id}/move`} className="reading-control link-ui underline">{m.topic_move()}</Link>}
                       <DeleteEntryForm inline entryId={topic.id} kind="topic" />
                     </>}
                     <noscript className="reading-mobile-fallback"><a href={aiOpen.mdPath} className="link-ui underline">{m.open_in_ai_noscript()}</a></noscript>

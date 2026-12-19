@@ -54,6 +54,7 @@ export const VILLAGE_MEMBER_FIXTURES: readonly SeedMember[] = [
   ...["quartz_browser_reader", "quartz_browser_author"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "other" as const, readLangs: ["ja" as const], uiLocale: "ja" as const })),
   ...["vfollow_reader", "vfollow_nojs"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "other" as const, readLangs: ["en" as const], uiLocale: "en" as const })),
   ...["vpage_owner", "vtarget_serialized"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "en" as const, uiLocale: "en" as const })),
+  { email: "zmove_author@example.com", handle: "zmove_author", homeArea: "en", uiLocale: "en" },
   { email: "vtarget_join@example.com", handle: "vtarget_join", homeArea: "other", uiLocale: "en" },
   ...["list", "edit", "form"].flatMap(scenario => [
     { email: `vtr_${scenario}_author@example.com`, handle: `vtr_${scenario}_author`, homeArea: "ja" as const, readLangs: ["ja" as const], uiLocale: "en" as const },
