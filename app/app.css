@@ -529,15 +529,17 @@ main:focus {
   isolation: isolate;
   padding-block: 1.5rem 2rem;
 }
-/* Paint to the viewport edges without changing the centered reading frame. */
+/* Paint to the viewport edges without adding scrollable overflow. */
 .reading-discussion::before {
   content: "";
   position: absolute;
   z-index: -1;
   inset: 0;
   background: var(--reading-discussion);
-  box-shadow: 0 0 0 100vmax var(--reading-discussion);
-  clip-path: inset(0 -100vmax);
+  border-image: linear-gradient(var(--reading-discussion), var(--reading-discussion)) fill 0 / 0 / 0 100vw;
+}
+@media (forced-colors: active) {
+  .reading-discussion::before { display: none; }
 }
 .reading-discussion :where(.border-t, .border-s, .border-b) { border-color: var(--rule); }
 .reading-discussion .reply-card {
