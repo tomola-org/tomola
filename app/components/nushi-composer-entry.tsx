@@ -12,5 +12,5 @@ export function NushiComposerEntry({ children, threadId }: { children?: ReactNod
     form.addEventListener("input", inspect); inspect();
     return () => form.removeEventListener("input", inspect);
   }, []);
-  return <div ref={ref} className={active || children ? "basis-full" : undefined}>{active ? <Suspense fallback={children}><Composer threadId={threadId}>{children}</Composer></Suspense> : children}</div>;
+  return <div ref={ref} hidden={!active && !children} className={active || children ? "basis-full" : undefined}>{active ? <Suspense fallback={children}><Composer threadId={threadId}>{children}</Composer></Suspense> : children}</div>;
 }

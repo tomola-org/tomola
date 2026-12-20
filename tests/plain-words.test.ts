@@ -6,6 +6,7 @@ import { setTestMessages } from "./stubs/paraglide-messages";
 import { jsonMessages } from "./helpers/messages-json";
 import { EntryFields } from "~/components/entry-fields";
 import ReplyExtrasContent from "~/components/reply-extras-content";
+import { ReplyFields } from "~/components/reply-fields";
 import { TranslationReportForm } from "~/components/translation-report-form";
 import { languageLabel } from "~/lib/language-label";
 import { LANGS, languageName } from "~/lib/languages";
@@ -44,6 +45,21 @@ it("puts the reply preview button before the language and writing help disclosur
   expect(previews[0].index).toBeLessThan(settings);
   expect(settings).toBeLessThan(more);
   expect(html.slice(more)).toContain(messageMarkup(m.writing_math_help()));
+});
+it("puts available Nushi guidance between the reply textarea and submit button and hides the empty wrapper otherwise", async () => {
+  const props = { owner: "writer", threadId: 1, defaultLang: "en" as const, keeper: null };
+  const available = await render(createElement(ReplyFields, { ...props, nushiAvailable: true }));
+  const textarea = available.indexOf("</textarea>");
+  const help = available.indexOf("data-nushi-mention-help");
+  const submit = available.indexOf(`>${messageMarkup(m.submit_reply())}</button>`);
+  expect(textarea).toBeGreaterThanOrEqual(0);
+  expect(help).toBeGreaterThan(textarea);
+  expect(submit).toBeGreaterThan(help);
+  expect(available.slice(help, submit)).toContain('href="/ai-use#nushi"');
+
+  const unavailable = await render(createElement(ReplyFields, { ...props, nushiAvailable: false }));
+  expect(unavailable).not.toContain("data-nushi-mention-help");
+  expect(unavailable.slice(unavailable.indexOf("</textarea>"), unavailable.indexOf("<button"))).toContain('<div hidden=""></div>');
 });
 it("shows the invitation note on the same login form for every recipient", async () => {
   const html = await render(routeElement(Login, { loaderData: { next: "/", codePending: null, loggedOut: false, reauth: false } }));
