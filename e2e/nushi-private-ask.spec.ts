@@ -1,6 +1,37 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import { test } from "./editor-fixture";
 import { clientHeaders, enMessages as en, useMember, waitForClientRoute, waitForFormReady } from "./helpers";
+import { expectNushiPending } from "./support/nushi-pending";
+
+async function expectPendingAnswer(page: Page, submit: Locator) {
+  const pattern = "**/ask/action*";
+  let release!: () => void;
+  let finished!: () => void;
+  let intercepted = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const done = new Promise<void>(resolve => { finished = resolve; });
+  const handler = async (route: Route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    intercepted = true;
+    try {
+      await gate;
+      await route.continue();
+    } finally {
+      finished();
+    }
+  };
+  await page.route(pattern, handler);
+  const status = page.locator("[data-nushi-status]");
+  try {
+    await submit.click();
+    await expectNushiPending(page, status);
+  } finally {
+    release();
+    if (intercepted) await done;
+    await page.unroute(pattern, handler);
+  }
+  await expect(status).toHaveCount(0);
+}
 
 test("an owner publishes a knowledge shelf, asks privately and explicitly discusses a draft", async ({ page }) => {
   await page.context().setExtraHTTPHeaders(clientHeaders("192.0.2.216"));
@@ -21,7 +52,7 @@ test("an owner publishes a knowledge shelf, asks privately and explicitly discus
   await expect(page).toHaveURL(url => url.pathname === path + "/ask");
   await waitForClientRoute(page);
   await page.getByLabel(en.post_ask_question, { exact: true }).fill("What is the orchard schedule?");
-  await page.getByRole("button", { name: en.post_ask_submit, exact: true }).click();
+  await expectPendingAnswer(page, page.getByRole("button", { name: en.post_ask_submit, exact: true }));
   await expect(page.getByRole("heading", { name: en.village_material_owner_label })).toBeVisible();
   await page.getByRole("button", { name: en.nushi_clear_conversation, exact: true }).click();
   await expect(page.locator("[data-ai-question-answer]")).toHaveCount(0);
@@ -34,7 +65,7 @@ test("an owner publishes a knowledge shelf, asks privately and explicitly discus
   await editor.fill("I think the orchard schedule needs a narrower scope.");
   await page.getByText(en.nushi_workshop, { exact: true }).click();
   expect(requests).toBe(0);
-  await page.getByRole("button", { name: en.nushi_workshop_send, exact: true }).click();
+  await expectPendingAnswer(page, page.getByRole("button", { name: en.nushi_workshop_send, exact: true }));
   await expect(page.locator("[data-ai-question-answer]")).toBeVisible();
   expect(requests).toBe(1);
   await expect(editor).toHaveValue("I think the orchard schedule needs a narrower scope.");

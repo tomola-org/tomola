@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { ChatNushiBody } from "~/components/chat-message";
 import { NushiAnswer, NushiCallStatus, type NushiAnswerView } from "~/components/nushi";
+import { NushiPendingText } from "~/components/nushi-pending-text";
 import { NushiSources } from "~/components/nushi-sources";
+import { aiQuestionLabels } from "~/lib/ai-question-labels.server";
 import { chatParts } from "~/lib/village-chat";
 import { m } from "~/paraglide/messages.js";
 import { setTestLocale } from "./stubs/paraglide-runtime";
@@ -113,6 +115,18 @@ it.each(["pending", "processing"])("keeps animated punctuation out of the %s ann
   expect(status).toBeDefined();
   expect(tags(status.html, "span").some(node => node.attrs["aria-hidden"] === "true")).toBe(true);
   expect(status.html.replace(/<span aria-hidden="true"[\s\S]*<\/span>/, "").replace(/<[^>]*>/g, "")).toBe(m.nushi_pending());
+});
+
+it.each(["en", "ja"] as const)("uses the localized thinking and action labels for private questions in %s", locale => {
+  setTestLocale(locale);
+  const labels = aiQuestionLabels();
+  expect(labels.pending).toBe(m.nushi_pending());
+  expect(labels.busy).toBe(m.post_ask_busy());
+  const html = renderToStaticMarkup(createElement(NushiPendingText, { label: labels.pending }));
+  const [dots] = tags(html, "span");
+  expect(html.slice(0, html.indexOf("<span"))).toBe(labels.pending);
+  expect(dots.attrs).toMatchObject({ "aria-hidden": "true", class: "nushi-pending-dots" });
+  expect(tags(dots.html, "span").map(node => node.text)).toEqual([".", ".", "."]);
 });
 
 it("shortens only same-origin AI source labels while preserving exact destinations", () => {

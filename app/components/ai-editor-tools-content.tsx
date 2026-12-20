@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { m } from "~/paraglide/messages.js";
 import { Button } from "./ui/button";
 import { AiQuestionAnswerView } from "./ai-question-answer";
+import { NushiPendingText } from "./nushi-pending-text";
 import { AI_QUESTION_LIMITS, clipQuestionText, type AiQuestionResponse } from "~/lib/ai-questions";
 import { AiWrite } from "~/components/ai-write";
 import type { AiEditorToolsProps } from "~/components/ai-editor-tools";
@@ -18,7 +19,7 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
   const controller = useRef<AbortController | null>(null);
   const target = useRef("");
   const [history, setHistory] = useState<{ question: string; answer: AiQuestionResponse }[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"ask" | "report" | null>(null);
   const [error, setError] = useState(false);
   const [consent, setConsent] = useState(false);
   const [reported, setReported] = useState(false);
@@ -27,7 +28,7 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
     const village = form?.querySelector<HTMLInputElement>('[name="village"]')?.value || defaultVillage;
     return village ? village.startsWith("@") ? `/v/personal/${encodeURIComponent(village.slice(1))}/ask/action` : `/v/${encodeURIComponent(village)}/ask/action` : "";
   }, [threadId, defaultVillage]);
-  const clear = useCallback(() => { controller.current?.abort(); setHistory([]); setBusy(false); setError(false); setConsent(false); setReported(false); }, []);
+  const clear = useCallback(() => { controller.current?.abort(); setHistory([]); setBusy(null); setError(false); setConsent(false); setReported(false); }, []);
   useEffect(() => {
     const form = root.current?.closest("form");
     const changed = () => {
@@ -54,7 +55,7 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
     controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
-    setBusy(true); setError(false); setConsent(false); setReported(false);
+    setBusy("ask"); setError(false); setConsent(false); setReported(false);
     const question = clipQuestionText(body, AI_QUESTION_LIMITS.workshopChars);
     try {
       const response = await fetch(action, { method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store", headers: { "Content-Type": "application/json" },
@@ -63,32 +64,33 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
       const { destination: _destination, ...answer } = await response.json();
       if (!request.signal.aborted && target.current === action) setHistory([...prior, { question, answer }].slice(-3));
     } catch { if (!request.signal.aborted) setError(true); }
-    finally { if (!request.signal.aborted) setBusy(false); }
+    finally { if (!request.signal.aborted) setBusy(null); }
   }
   async function report() {
     const latest = history.at(-1);
-    if (!latest || !consent || busy || !target.current) return;
+    if (!latest || !consent || busy !== null || !target.current) return;
     const request = new AbortController();
     controller.current = request;
-    setBusy(true);
+    setBusy("report");
     try {
       const response = await fetch(target.current, { method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ intent: "report", question: latest.question, response: latest.answer, consent: true }), signal: request.signal });
       if (!response.ok) throw new Error("Unavailable");
       if (!request.signal.aborted) setReported(true);
     } catch { if (!request.signal.aborted) setError(true); }
-    finally { if (!request.signal.aborted) setBusy(false); }
+    finally { if (!request.signal.aborted) setBusy(null); }
   }
   return <details ref={root} className="space-y-2">
     <summary className="cursor-pointer underline">{m.nushi_workshop()}</summary>
     <p className="ui-help">{m.nushi_workshop_help({ count: AI_QUESTION_LIMITS.workshopChars })}</p>
     <p className="ui-help">{labels.privacy}</p>
-    <Button type="button" disabled={busy} onClick={ask}>{m.nushi_workshop_send()}</Button>
+    <Button type="button" disabled={busy !== null} onClick={ask}>{m.nushi_workshop_send()}</Button>
     <Button type="button" variant="ghost" onClick={clear}>{labels.clear}</Button>
-    {busy && <p role="status">{labels.busy}</p>}
+    {busy === "ask" && <p role="status" data-nushi-status className="ui-help text-muted-foreground"><NushiPendingText label={labels.pending} /></p>}
+    {busy === "report" && <p role="status">{labels.busy}</p>}
     {error && <p role="alert">{labels.errors.unavailable}</p>}
     {history.map((turn, index) => <div key={index}><AiQuestionAnswerView content={turn.answer} labels={labels} idPrefix={`workshop-${index}`} /></div>)}
     {history.length > 0 && <><p className="ui-help">{m.nushi_workshop_return()}</p>
-      {reported ? <p role="status">{labels.reported}</p> : <details><summary>{labels.report}</summary><label className="block"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /> {labels.villageReportConsent}</label><Button type="button" disabled={!consent || busy} onClick={report}>{labels.reportSend}</Button></details>}</>}
+      {reported ? <p role="status">{labels.reported}</p> : <details><summary>{labels.report}</summary><label className="block"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /> {labels.villageReportConsent}</label><Button type="button" disabled={!consent || busy !== null} onClick={report}>{labels.reportSend}</Button></details>}</>}
   </details>;
 }

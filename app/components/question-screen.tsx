@@ -6,6 +6,7 @@ import type { Lang } from "~/lib/languages";
 import { AI_QUESTION_ERRORS, type AiQuestionError, type AiQuestionResponse } from "~/lib/ai-questions";
 import { OpenInAi } from "./open-in-ai";
 import { AiQuestionAnswerView } from "./ai-question-answer";
+import { NushiPendingText } from "./nushi-pending-text";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { Label } from "./ui/label";
@@ -19,7 +20,7 @@ export function QuestionScreen({ view }: { view: QuestionView }) {
   const [result, setResult] = useState<Turn | null>(null);
   const [history, setHistory] = useState<Turn[]>([]);
   const [destination, setDestination] = useState<{ kind: "topic" | "reply"; threadId?: number; village?: string; label: string; prefix: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"ask" | "action" | null>(null);
   const [error, setError] = useState<AiQuestionError | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -30,7 +31,7 @@ export function QuestionScreen({ view }: { view: QuestionView }) {
   const clear = () => {
       controller.current?.abort();
       // Clear before a document can enter the browser's back/forward cache.
-      flushSync(() => { setQuestion(""); setResult(null); setHistory([]); setDestination(null); setError(null); setReportOpen(false); setConsent(false); setReported(false); setBusy(false); });
+      flushSync(() => { setQuestion(""); setResult(null); setHistory([]); setDestination(null); setError(null); setReportOpen(false); setConsent(false); setReported(false); setBusy(null); });
   };
   useEffect(() => {
     const logout = (event: SubmitEvent) => {
@@ -41,11 +42,11 @@ export function QuestionScreen({ view }: { view: QuestionView }) {
     return () => { document.removeEventListener("submit", logout, true); window.removeEventListener("pagehide", clear); controller.current?.abort(); };
   }, []);
 
-  async function send(payload: unknown): Promise<Record<string, unknown> | null> {
+  async function send(payload: unknown, kind: "ask" | "action"): Promise<Record<string, unknown> | null> {
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    setBusy(true); setError(null);
+    setBusy(kind); setError(null);
     try {
       const response = await fetch(action, { method: "POST", redirect: "error", cache: "no-store", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: current.signal });
       const body = await response.json() as Record<string, unknown>;
@@ -56,14 +57,14 @@ export function QuestionScreen({ view }: { view: QuestionView }) {
       }
       return body;
     } catch { if (!current.signal.aborted) setError("unavailable"); return null; }
-    finally { if (!current.signal.aborted) setBusy(false); }
+    finally { if (!current.signal.aborted) setBusy(null); }
   }
   async function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const submitted = question.trim();
     if (!submitted) return;
     setResult(null); setReportOpen(false); setConsent(false); setReported(false);
-    const body = await send({ intent: "ask", question: submitted, history: history.map(turn => ({ question: turn.question, answer: turn.response })) });
+    const body = await send({ intent: "ask", question: submitted, history: history.map(turn => ({ question: turn.question, answer: turn.response })) }, "ask");
     if (body) {
       const { destination: nextDestination, ...response } = body;
       const turn = { question: submitted, response: response as AiQuestionResponse };
@@ -75,12 +76,12 @@ export function QuestionScreen({ view }: { view: QuestionView }) {
   }
   async function makeDraft() {
     if (!result) return;
-    const response = await send({ intent: "draft", question: result.question, response: result.response, ...(destination ? { destination } : {}) });
+    const response = await send({ intent: "draft", question: result.question, response: result.response, ...(destination ? { destination } : {}) }, "action");
     if (typeof response?.draftUrl === "string" && /^\/drafts\/[1-9]\d*$/.test(response.draftUrl)) await navigate(response.draftUrl);
   }
   async function report() {
     if (!result || !consent) return;
-    const response = await send({ intent: "report", question: result.question, response: result.response, consent });
+    const response = await send({ intent: "report", question: result.question, response: result.response, consent }, "action");
     if (response?.reported === true) { setReported(true); setReportOpen(false); }
   }
   return <main className="reading-column space-y-6">
@@ -94,10 +95,11 @@ export function QuestionScreen({ view }: { view: QuestionView }) {
     {/* POST also prevents pre-hydration/native submission from putting a question in a URL. */}
     <form method="post" action={action} autoComplete="off" onSubmit={ask} className="space-y-3">
       <Label htmlFor="ai-question">{labels.question}</Label>
-      <Textarea id="ai-question" name="question" value={question} onChange={event => setQuestion(event.target.value)} maxLength={view.maxQuestionChars} required disabled={busy} />
-      <Button type="submit" pending={busy} disabled={busy}>{labels.submit}</Button>
+      <Textarea id="ai-question" name="question" value={question} onChange={event => setQuestion(event.target.value)} maxLength={view.maxQuestionChars} required disabled={busy !== null} />
+      <Button type="submit" pending={busy !== null} disabled={busy !== null}>{labels.submit}</Button>
     </form>
-    {busy && <p role="status" className="ui-help">{labels.busy}</p>}
+    {busy === "ask" && <p role="status" data-nushi-status className="ui-help text-muted-foreground"><NushiPendingText label={labels.pending} /></p>}
+    {busy === "action" && <p role="status" className="ui-help">{labels.busy}</p>}
     {error && <p role="alert">{labels.errors[error]}</p>}
     {result && <section className="space-y-5" aria-label={labels.answerFor}>
       <p className="whitespace-pre-wrap break-words"><strong>{labels.answerFor}</strong>{" "}{result.question}</p>
@@ -106,13 +108,13 @@ export function QuestionScreen({ view }: { view: QuestionView }) {
         <p className="ui-help text-muted-foreground">{view.village ? labels.villageDraftNotice : labels.draftNotice}</p>
         <p className="ui-meta">{labels.destination} {destination?.kind === "reply" && destination.threadId ? <Link className="underline" to={`/t/${destination.threadId}`}>{destination.label}</Link> : destination?.label || (view.village ? labels.chooseDestination : view.targetLabel)}</p>
         <p className="whitespace-pre-wrap break-words">{destination?.prefix}{result.question}</p>
-        <Button variant="outline" type="button" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5" disabled={busy} onClick={makeDraft}>{view.village ? labels.createDraft : labels.toAuthor}</Button>
+        <Button variant="outline" type="button" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5" disabled={busy !== null} onClick={makeDraft}>{view.village ? labels.createDraft : labels.toAuthor}</Button>
       </div>
       <div className="space-y-3">
-        {reported ? <p role="status">{labels.reported}</p> : <Button type="button" variant="ghost" disabled={busy} onClick={() => { setReportOpen(!reportOpen); setConsent(false); }}>{labels.report}</Button>}
+        {reported ? <p role="status">{labels.reported}</p> : <Button type="button" variant="ghost" disabled={busy !== null} onClick={() => { setReportOpen(!reportOpen); setConsent(false); }}>{labels.report}</Button>}
         {reportOpen && !reported && <div className="space-y-3 rounded-lg border p-3">
-          <label className="flex items-start gap-2"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} disabled={busy} />{view.village ? labels.villageReportConsent : labels.reportConsent}</label>
-          <Button type="button" onClick={report} disabled={!consent || busy}>{labels.reportSend}</Button>
+          <label className="flex items-start gap-2"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} disabled={busy !== null} />{view.village ? labels.villageReportConsent : labels.reportConsent}</label>
+          <Button type="button" onClick={report} disabled={!consent || busy !== null}>{labels.reportSend}</Button>
         </div>}
       </div>
     </section>}

@@ -1,5 +1,6 @@
 import { m } from "~/paraglide/messages.js";
+import { NushiPendingText } from "./nushi-pending-text";
 
 export function NushiPending() {
-  return <>{m.nushi_pending()}<span aria-hidden="true" className="nushi-pending-dots"><span>.</span><span>.</span><span>.</span></span></>;
+  return <NushiPendingText label={m.nushi_pending()} />;
 }
