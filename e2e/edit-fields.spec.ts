@@ -161,7 +161,9 @@ for (const scenario of ["lock", "native"] as const) {
       await useMember(voter, `edit_fields_${scenario}_voter@example.com`, topicPath);
       await waitForHydration(voter);
       const agree = voter.locator("#stance").getByRole("button", { name: en.stance_agree, exact: true });
+      const stanceSaved = voter.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === "/stance.data");
       await agree.click();
+      expect((await stanceSaved).ok()).toBe(true);
       await expect(agree).toHaveAttribute("aria-pressed", "true");
 
       const res = await save(page, path);
