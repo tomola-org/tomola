@@ -2997,6 +2997,8 @@
   "nushi_intro": "Tulis @nushi dalam unggahan atau balasan untuk menanyakan tentang unggahan publik di desa ini. Jawabannya berupa balasan publik beserta sumbernya.",
   "nushi_description": "Nushi adalah AI yang bertindak seperti sesepuh desa. Nushi mencari di antara unggahan publik desa dan menunjukkan kepada Anda siapa yang menulis apa, kapan, dan di mana. Nushi tidak memberikan pendapatnya sendiri. Nushi tidak berbicara mewakili warga atau pemilik, dan menyarankan untuk bertanya langsung kepada orang-orang tentang pandangan mereka saat ini. Pengelola menyediakan layanan bersama ini dan bertanggung jawab atas jawabannya. Setiap jawaban menampilkan rentang rujukan yang terbatas. Tidak ditemukannya sesuatu bukan berarti tidak ada yang pernah menulisnya. Nama ini berasal dari kata dalam bahasa Jepang untuk penghuni lama suatu tempat, seperti makhluk penunggu kolam atau hutan dalam cerita rakyat, atau pelanggan lama di toko atau forum.",
   "nushi_call_notice": "Unggahan ini memanggil Nushi. Jawabannya akan berupa balasan publik.",
+  "nushi_unavailable_village": "Tidak ada Nushi di desa ini.",
+  "nushi_unavailable_topic": "Nushi dinonaktifkan untuk topik ini.",
   "nushi_suggestion": "Nushi — AI yang menjawab dari unggahan desa ini",
   "nushi_personal_notice": "Ini adalah panduan AI, bukan jawaban pemilik. Pemilik belum memeriksanya.",
   "nushi_enable": "Tempatkan Nushi di desa ini",

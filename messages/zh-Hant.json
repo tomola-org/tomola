@@ -2406,6 +2406,8 @@
   "nushi_intro": "在話題或回覆中輸入 @nushi，即可詢問有關此村公開貼文的內容。回答將以公開回覆形式提供並附上來源。",
   "nushi_description": "Nushi 是一個像村裡老前輩一樣的 AI。它會搜尋村裡的公開貼文，為您指出誰在何時、何處寫了什麼。它不會提出自己的意見，也不代表居民或擁有者發言，並會建議直接向當事人詢問其目前的看法。營運者提供這項共用服務，並對其回答負責。每個回答都會顯示其有限的參考範圍。沒有找到，並不代表從未有人寫過。這個名稱源自日語中指稱在某地住了很久的存在，例如民間故事中池塘或森林的老生靈，或是店家、論壇裡的老前輩。",
   "nushi_call_notice": "此貼文會呼叫 Nushi。其回答將會是一則公開回覆。",
+  "nushi_unavailable_village": "此村裡沒有 Nushi。",
+  "nushi_unavailable_topic": "此話題已關閉 Nushi 功能。",
   "nushi_suggestion": "Nushi — 根據此村貼文回答的 AI",
   "nushi_personal_notice": "這是 AI 指引，不是擁有者的回答。擁有者並未確認過其內容。",
   "nushi_enable": "在此村設置 Nushi",

@@ -3107,6 +3107,8 @@
   "nushi_intro": "Escriba @nushi en una publicación o respuesta para preguntar sobre las publicaciones públicas de esta aldea. Las respuestas son respuestas públicas con fuentes.",
   "nushi_description": "Nushi es una IA que actúa como un veterano de la aldea. Busca en las publicaciones públicas de la aldea y le indica quién escribió qué, cuándo y dónde. No expresa opiniones propias. No habla en nombre de los residentes ni de los propietarios, y sugiere preguntar directamente a las personas sobre sus opiniones actuales. El operador proporciona este servicio compartido y es responsable de sus respuestas. Cada respuesta muestra su rango de consulta limitado. No encontrar algo no significa que nadie lo haya escrito. El nombre proviene de una palabra japonesa que designa a un habitante antiguo de un lugar, como la criatura ancestral de un estanque o bosque en los cuentos populares, o un veterano de una tienda o foro.",
   "nushi_call_notice": "Esta publicación llama a Nushi. Su respuesta será una respuesta pública.",
+  "nushi_unavailable_village": "No hay ningún Nushi en esta aldea.",
+  "nushi_unavailable_topic": "Nushi está desactivado para este tema.",
   "nushi_suggestion": "Nushi — IA que responde a partir de las publicaciones de esta aldea",
   "nushi_personal_notice": "Esta es una guía de IA, no la respuesta del propietario. El propietario no la ha verificado.",
   "nushi_enable": "Poner a Nushi en esta aldea",
