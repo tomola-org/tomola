@@ -75,7 +75,10 @@ export async function completeNushiAnswer(db: Db, completer: JsonCompleter, prom
   }
   raw = await complete({ ...prompt, system: prompt.system + "\n" + retryNote });
   verified = verifyNushiAnswerResult(raw, materials, destination, verification);
-  if (verified.ok || !["citations_count", "readings_count"].includes(verified.reason)) return { ...verified, truncated: false };
+  if (verified.ok || !limitReasons.has(verified.reason)) return { ...verified, truncated: false };
+  const content = verifyNushiAnswerResult(raw, materials, destination, { ...verification, ignoreCounts: true, ignoreLengths: true });
+  if (!content.ok) return { ...content, truncated: false };
+  if (!["citations_count", "readings_count"].includes(verified.reason)) return { ...verified, truncated: false };
   const countOnly = verifyNushiAnswerResult(raw, materials, destination, { ...verification, ignoreCounts: true });
   if (!countOnly.ok) return { ...countOnly, truncated: false };
   const bounded = verifyNushiAnswerResult(boundedAnswer(countOnly.answer), materials, destination, verification);

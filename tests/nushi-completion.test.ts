@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { completeNushiAnswer } from "~/lib/nushi-completion.server";
 import { AI_QUESTION_LIMITS as limits } from "~/lib/ai-questions";
+import { verificationRetryNote } from "~/lib/ai-question-answer.server";
 import type { AiQuestionMaterials } from "~/lib/ai-question-materials.server";
 import type { CompleteRequest } from "~/lib/llm/completion.server";
 import { llmUsage } from "~/lib/db/schema";
@@ -72,7 +73,7 @@ it.each([
   expect(r.complete).toHaveBeenCalledTimes(2);
 });
 
-it.each([
+const verificationFailures = [
   ["quote_not_found", raw([{ ...reading(), citations: [{ ...cite(1), quote: "INVENTED" }] }])],
   ["unknown_source", raw([{ ...reading(), citations: [{ ...cite(1), sourceId: "unknown" }] }])],
   ["unknown_author", raw([reading([1], "@outsider asks for review.")])],
@@ -83,10 +84,25 @@ it.each([
   ["quote_not_found", raw([reading([1, 2, 3, 4, 5]), { ...reading([6, 7, 8, 9]), citations: [cite(6), cite(7), cite(8), { ...cite(9), quote: "INVENTED" }] }])],
   ["readings_count", raw([])],
   ["citations_count", raw([{ ...reading(), citations: [] }])],
-])("does not regenerate content or missing-evidence failures (%s) %#", async (reason, invalid) => {
+] as const;
+
+it.each(verificationFailures)("regenerates once after content or missing-evidence failures (%s) %#", async (reason, invalid) => {
   const r = await run([invalid, raw()]);
+  expect(r.result).toMatchObject({ ok: true, truncated: false });
+  expect(r.complete).toHaveBeenCalledTimes(2);
+  expect(r.info.mock.calls[0]).toEqual(["Nushi answer regeneration", { reason }]);
+  const retry = r.complete.mock.calls[1][0];
+  expect(retry.user).toBe(prompt.user);
+  expect(retry.system).toContain(prompt.system);
+  expect(retry.system).toContain(verificationRetryNote(reason));
+  expect(retry.system).not.toContain("INVENTED");
+  expect(retry.system).not.toContain("@outsider");
+});
+
+it.each(verificationFailures)("does not trim or regenerate again after persistent content or missing-evidence failures (%s) %#", async (reason, invalid) => {
+  const r = await run([invalid, invalid]);
   expect(r.result).toMatchObject({ ok: false, reason, truncated: false });
-  expect(r.complete).toHaveBeenCalledTimes(1);
+  expect(r.complete).toHaveBeenCalledTimes(2);
 });
 
 it("checks quotations retained after the second response and refuses content errors", async () => {
