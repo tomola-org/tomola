@@ -2402,7 +2402,7 @@
   "nushi_answer_label": "AI · 由 @{handle} 呼叫",
   "nushi_answer_scope": "来自本村的 {count} 篇帖子（{from}–{to}）",
   "nushi_answer_about": "关于此回答",
-  "nushi_mention_help": "提及 {nushi}（@nushi）即可获得关于本村帖子的解答。",
+  "nushi_mention_help": "输入 @nushi 即可与 {nushi} 对话。",
   "nushi_intro": "在话题或回复中写入 @nushi，即可针对本村的公开帖子提问。回答将以附带出处的公开回复形式发布。",
   "nushi_description": "Nushi 是一个像村里老住户一样的 AI。它会检索村里的公开帖子，为你指出谁在何时、何处写了什么。它不发表自己的意见。它不代表居民或所有者，并建议直接向当事人询问他们现在的看法。运营者提供这项共享服务并对其回答负责。每个回答都会显示其有限的参考范围。没有找到某些内容，并不意味着没有人写过。这个名字源自一个日语词，指在某地住了很久的存在，例如民间故事中池塘或森林里的古老生灵，或是店铺、论坛的老前辈。",
   "nushi_call_notice": "此帖子会呼叫 Nushi。其回答将作为公开回复发布。",

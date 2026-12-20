@@ -2993,7 +2993,7 @@
   "nushi_answer_label": "AI · dipanggil oleh @{handle}",
   "nushi_answer_scope": "Dari {count} unggahan di desa ini ({from}–{to})",
   "nushi_answer_about": "Tentang jawaban ini",
-  "nushi_mention_help": "Sebut {nushi} (@nushi) untuk mendapatkan jawaban tentang unggahan di desa ini.",
+  "nushi_mention_help": "Tulis @nushi untuk berbicara dengan {nushi}.",
   "nushi_intro": "Tulis @nushi dalam unggahan atau balasan untuk menanyakan tentang unggahan publik di desa ini. Jawabannya berupa balasan publik beserta sumbernya.",
   "nushi_description": "Nushi adalah AI yang bertindak seperti sesepuh desa. Nushi mencari di antara unggahan publik desa dan menunjukkan kepada Anda siapa yang menulis apa, kapan, dan di mana. Nushi tidak memberikan pendapatnya sendiri. Nushi tidak berbicara mewakili warga atau pemilik, dan menyarankan untuk bertanya langsung kepada orang-orang tentang pandangan mereka saat ini. Pengelola menyediakan layanan bersama ini dan bertanggung jawab atas jawabannya. Setiap jawaban menampilkan rentang rujukan yang terbatas. Tidak ditemukannya sesuatu bukan berarti tidak ada yang pernah menulisnya. Nama ini berasal dari kata dalam bahasa Jepang untuk penghuni lama suatu tempat, seperti makhluk penunggu kolam atau hutan dalam cerita rakyat, atau pelanggan lama di toko atau forum.",
   "nushi_call_notice": "Unggahan ini memanggil Nushi. Jawabannya akan berupa balasan publik.",

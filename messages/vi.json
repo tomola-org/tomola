@@ -2993,7 +2993,7 @@
   "nushi_answer_label": "AI · được gọi bởi @{handle}",
   "nushi_answer_scope": "Từ {count} bài đăng trong làng này ({from}–{to})",
   "nushi_answer_about": "Về câu trả lời này",
-  "nushi_mention_help": "Nhắc đến {nushi} (@nushi) để nhận câu trả lời về các bài đăng trong làng này.",
+  "nushi_mention_help": "Nhập @nushi để trò chuyện với {nushi}.",
   "nushi_intro": "Viết @nushi trong một bài đăng hoặc trả lời để hỏi về các bài đăng công khai của làng này. Câu trả lời là các bài trả lời công khai kèm theo nguồn dẫn.",
   "nushi_description": "Nushi là một AI hoạt động như một người gắn bó lâu năm với làng. AI này tìm kiếm các bài đăng công khai của làng và chỉ ra cho bạn biết ai đã viết gì, khi nào và ở đâu. Nushi không đưa ra quan điểm riêng của mình. Nushi không đại diện cho cư dân hay người sở hữu, và luôn gợi ý bạn nên hỏi trực tiếp mọi người về quan điểm hiện tại của họ. Bên vận hành cung cấp dịch vụ dùng chung này và chịu trách nhiệm về các câu trả lời của AI. Mỗi câu trả lời đều thể hiện phạm vi tham khảo có hạn của nó. Việc không tìm thấy nội dung nào đó không có nghĩa là không có ai từng viết về điều đó. Tên gọi này bắt nguồn từ một từ tiếng Nhật chỉ người cư ngụ lâu năm tại một nơi, chẳng hạn như sinh vật lâu đời của một cái ao hoặc khu rừng trong truyện dân gian, hoặc một người gắn bó lâu năm với một cửa hàng hoặc diễn đàn.",
   "nushi_call_notice": "Bài đăng này gọi Nushi. Câu trả lời sẽ là một câu trả lời công khai.",
