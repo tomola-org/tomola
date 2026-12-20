@@ -76,9 +76,9 @@ describe("private question protocol", () => {
     expect(verifyQuestionAnswer(output({ readings: [{ text: "A reading.", citations: [citation] }] }), materials)).toBeNull();
   });
 
-  it.each(["The author said \"a fabricated quotation\".", "本文は「架空の引用」と述べています。", "`unverified text`", "> An invented block quote"]) ("rejects unstructured quotations in the reading: %s", text => {
+  it.each(['「三つの守り」', '『A review』', '"Safeguard Triad"', '`term`', "> A block marker"])("preserves punctuation in plain-text readings and workshop questions: %s", text => {
     const reading = JSON.parse(output()).readings[0];
-    expect(verifyQuestionAnswer(output({ readings: [{ ...reading, text }] }), materials)).toBeNull();
+    expect(verifyQuestionAnswer(output({ readings: [{ ...reading, text }], questions: [text] }), materials, { workshop: true })).toMatchObject({ readings: [{ text }], questions: [text] });
   });
 
   it("uses a fixed limitation instead of invented material, and rejects output actions", () => {
@@ -170,6 +170,42 @@ it("keeps material instructions in data and rejects invented output without chan
   expect(await questionEventCounts(f.db)).toMatchObject({ asked: 1, verification_failed: 1 });
   expect(await f.db.select().from(drafts)).toEqual([]);
   expect(await f.db.select().from(entries).where(eq(entries.kind, "reply"))).toEqual([]);
+});
+
+it.each(["corrected", "rejected", "bounded", "changed"] as const)("handles private verification with %s output and at most one retry", async mode => {
+  const f = await fixture();
+  const question = "PRIVATE_QUESTION_SENTINEL";
+  const answerText = "PRIVATE_ANSWER_SENTINEL";
+  const engine = completer(answerText);
+  const original = engine.complete;
+  const complete = vi.fn(async (req: Parameters<JsonCompleter["complete"]>[0]) => {
+    const result = await original(req);
+    const answer = JSON.parse(result.text);
+    if (mode === "bounded") answer.readings = Array.from({ length: AI_QUESTION_LIMITS.readings + 1 }, () => answer.readings[0]);
+    else if (complete.mock.calls.length === 1 || mode === "rejected") answer.readings[0].citations[0].quote = "PRIVATE_INVALID_QUOTE";
+    if (mode === "changed") await f.db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, f.id));
+    return { ...result, text: JSON.stringify(answer) };
+  });
+  engine.complete = complete;
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const result = await askPostQuestion(f.db, { ...f, topicId: f.id, question, language: "en", request: request(), env, completer: engine });
+  const success = mode === "corrected" || mode === "bounded";
+  expect(result.ok).toBe(success);
+  if (!result.ok) {
+    expect(result.response.status).toBe(502);
+    expect(await result.response.json()).toEqual({ error: "unverified" });
+  } else if (mode === "bounded") expect(result.response.answer.readings).toHaveLength(AI_QUESTION_LIMITS.readings);
+  const attempts = mode === "bounded" || mode === "changed" ? 1 : 2;
+  expect(complete).toHaveBeenCalledTimes(attempts);
+  if (attempts === 2) {
+    expect(complete.mock.calls[1][0].user).toBe(complete.mock.calls[0][0].user);
+    expect(complete.mock.calls[1][0].system).toContain("exact verbatim contiguous substring");
+    expect(complete.mock.calls[1][0].system).toContain("This is the only retry.");
+  }
+  expect(await questionEventCounts(f.db)).toMatchObject({ asked: 1, verification_failed: success ? 0 : 1 });
+  const failures = mode === "bounded" ? 0 : mode === "rejected" ? 2 : 1;
+  expect(log.mock.calls).toEqual(Array.from({ length: failures }, (_, i) => ["Private question verification failed", { reason: "quote_not_found", counts: { readings: 1, citations: 1 }, attempt: i + 1 }]));
+  expect(JSON.stringify(log.mock.calls)).not.toContain("PRIVATE_");
 });
 
 it("defers accounting with numerical usage only when a successful answer cannot settle immediately", async () => {

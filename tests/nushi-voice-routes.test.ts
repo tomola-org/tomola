@@ -174,7 +174,28 @@ it("exposes public style information on a personal village page when styles are 
   expect(auth.getReader).toHaveBeenCalled();
 });
 
-it("links to the personal Nushi after posts and Load more, for the owner or readers with style history", async () => {
+it("requires a signed-in reader and a visible personal topic for a default-enabled personal Nushi page without history", async () => {
+  const f = await nushiFixture();
+  const village = (await personalVoiceVillage(f.db, "znushi_owner"))!;
+  const args = { request: request("/v/personal/znushi_owner"), params: { handle: "znushi_owner" } } as never;
+  const topic = await createTopic(f.db, "nushi-owner", { body: "Personal evidence.", lang: "en", village: "@znushi_owner" });
+  if (!topic.ok) throw new Error(topic.error);
+  auth.getReader.mockResolvedValue({ db: f.db });
+  await expect(personalLoader(args)).rejects.toMatchObject({ init: { status: 404 } });
+  auth.getReader.mockResolvedValue({ db: f.db, user: { id: "nushi-caller", email: "caller@example.com" } });
+  expect(await personalLoader(args)).toMatchObject({ owner: false });
+  await f.db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, topic.id));
+  await expect(personalLoader(args)).rejects.toMatchObject({ init: { status: 404 } });
+  await f.db.update(entries).set({ hiddenAt: null }).where(eq(entries.id, topic.id));
+  await f.db.update(villages).set({ nushiEnabled: false }).where(eq(villages.id, village.id));
+  await expect(personalLoader(args)).rejects.toMatchObject({ init: { status: 404 } });
+  auth.getReader.mockResolvedValue({ db: f.db, user: { id: "nushi-owner", email: "owner@example.com" } });
+  expect(await personalLoader(args)).toMatchObject({ owner: true, setting: { enabled: false } });
+  await f.db.update(villages).set({ nushiEnabled: null }).where(eq(villages.id, village.id));
+  expect(await personalLoader(args)).toMatchObject({ owner: true, setting: { enabled: true } });
+});
+
+it("links to the personal Nushi after posts and Load more, for the owner or readers with enabled Nushi or style history", async () => {
   const f = await nushiFixture(); vi.stubEnv("VILLAGE_NUSHI_VOICE", "1");
   const topic = await createTopic(f.db, "nushi-owner", { title: "Personal post", body: "A personal village post.", lang: "en", village: "@znushi_owner" });
   expect(topic.ok).toBe(true);
@@ -206,6 +227,8 @@ it("links to the personal Nushi after posts and Load more, for the owner or read
     }
   };
   await render("nushi-owner", true);
+  await render("nushi-caller", true);
+  await f.db.update(villages).set({ nushiEnabled: false }).where(eq(villages.id, village.id));
   await render("nushi-caller", false);
   await setNushiVoice(f.db, "nushi-owner", village.id, "Brief.");
   await render("nushi-caller", true);

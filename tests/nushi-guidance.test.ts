@@ -4,6 +4,7 @@ import { createTopic } from "~/lib/entries.server";
 import { entries, profiles, villages } from "~/lib/db/schema";
 import { createVillage } from "~/lib/village-management.server";
 import { acceptChatConsent } from "~/lib/village-chat.server";
+import { personalVillage } from "~/lib/personal-villages.server";
 import { villageBySlug } from "~/lib/villages.server";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 
@@ -23,7 +24,7 @@ beforeAll(async () => {
 afterEach(async () => {
   vi.stubEnv("VILLAGE_NUSHI", "1"); vi.stubEnv("VILLAGE_CHAT_NUSHI", "1");
   await h.db.update(villages).set({ nushiEnabled: true, endedAt: null, kind: "open" }).where(eq(villages.id, villageId));
-  await h.db.update(entries).set({ nushiDisabled: false }).where(eq(entries.id, topicId));
+  await h.db.update(entries).set({ nushiDisabled: false, hiddenAt: null, deletedAt: null }).where(eq(entries.id, topicId));
   await h.db.update(profiles).set({ suspendedUntil: null }).where(eq(profiles.userId, h.ids[owner]));
 });
 afterAll(() => { h.restore(); vi.unstubAllEnvs(); });
@@ -54,4 +55,46 @@ it.each(["allowed", "off", "village-off", "ended", "suspended"])("offers chat gu
   const { loader } = await import("~/routes/village-chat");
   const page = await loader(h.args(h.request(`/v/${slug}/chat?lang=en`, { as: owner }), { slug }));
   expect("chatNushiAvailable" in page ? page.chatNushiAvailable : false).toBe(mode === "allowed");
+});
+
+it("returns availability reasons only for visible destinations", async () => {
+  const { loader } = await import("~/routes/nushi-availability");
+  const read = async (query: string, as = owner) => (await loader(h.args(h.request(`/nushi/availability?${query}`, { as })))).json();
+  const thread = `thread=${topicId}`;
+  expect(await read(thread)).toEqual({ available: true });
+  await h.db.update(entries).set({ nushiDisabled: true }).where(eq(entries.id, topicId));
+  expect(await read(thread)).toEqual({ available: false, reason: "topic" });
+  await h.db.update(villages).set({ nushiEnabled: false }).where(eq(villages.id, villageId));
+  expect(await read(thread)).toEqual({ available: false, reason: "village" });
+  expect(await read(`village=${slug}`)).toEqual({ available: false, reason: "village" });
+  await h.db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, topicId));
+  expect(await read(thread)).toEqual({ available: false });
+  await h.db.update(entries).set({ hiddenAt: null, deletedAt: new Date() }).where(eq(entries.id, topicId));
+  expect(await read(thread)).toEqual({ available: false });
+  await h.db.update(entries).set({ deletedAt: null }).where(eq(entries.id, topicId));
+  await h.db.update(villages).set({ kind: "closed" }).where(eq(villages.id, villageId));
+  expect(await read(thread)).toEqual({ available: false });
+  expect(await read(`village=${slug}`)).toEqual({ available: false, reason: "village" });
+  await h.signIn("guidance_reader", { homeArea: "en", readLangs: ["en"] });
+  expect(await read(thread, "guidance_reader")).toEqual({ available: false });
+  expect(await read(`village=${slug}`, "guidance_reader")).toEqual({ available: false });
+  await h.db.insert(villages).values({ kind: "open", slug: "en", language: "en", system: true }).onConflictDoNothing();
+  expect(await read("village=en")).toEqual({ available: false, reason: "village" });
+  expect(await read("thread=2147483647")).toEqual({ available: false });
+  expect(await read("village=missing-village")).toEqual({ available: false });
+  vi.stubEnv("VILLAGE_NUSHI", "0");
+  expect(await read(thread)).toEqual({ available: false, reason: "disabled" });
+});
+
+it("uses the personal default and respects explicit opt-out", async () => {
+  const { loader } = await import("~/routes/nushi-availability");
+  const personal = (await personalVillage(h.db, h.ids[owner]))!;
+  await h.db.update(profiles).set({ defaultVillageId: personal.id }).where(eq(profiles.userId, h.ids[owner]));
+  const read = async (query: string) => (await loader(h.args(h.request(`/nushi/availability?${query}`, { as: owner })))).json();
+  expect(await read("")).toEqual({ available: true });
+  expect(await read(`village=@${owner}`)).toEqual({ available: true });
+  await h.db.update(villages).set({ nushiEnabled: false }).where(eq(villages.id, personal.id));
+  expect(await read("")).toEqual({ available: false, reason: "village" });
+  expect(await read(`village=@${owner}`)).toEqual({ available: false, reason: "village" });
+  await h.db.update(villages).set({ nushiEnabled: null }).where(eq(villages.id, personal.id));
 });

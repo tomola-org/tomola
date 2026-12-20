@@ -129,7 +129,7 @@ it.each(["valid", "foreign", "quote", "url"])("keeps hostile style out of retrie
     return { text: JSON.stringify({ status: "answered", readings: [{ text: output === "url" ? "See https://example.org." : `${source.author} describes the orchard conditions and disagreement.`, citations: [{ sourceId: output === "foreign" ? `e-${foreign.id}-body` : source.id, quote: output === "quote" ? "A fabricated quotation." : source.original }] }] }), inputTokens: 20, outputTokens: 20 };
   });
   await processNushiRequest(f.db, f.request.id, { completer: { ...fake, complete } });
-  expect(complete).toHaveBeenCalledOnce();
+  expect(complete).toHaveBeenCalledTimes(output === "valid" ? 1 : 2);
   const [request] = await f.db.select().from(nushiRequests).where(eq(nushiRequests.id, f.request.id));
   expect(request.state).toBe(output === "valid" ? "answered" : "failed");
   if (output === "valid") {

@@ -43,7 +43,7 @@ export function ReplyFields({ owner, threadId, error, errorId, errorText, defaul
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       {actions ?? <SendButton>{m.submit_reply()}</SendButton>}
       {ready
-        ? <QuietBoundary fallback={language}><Suspense fallback={language}><Extras nushiAvailable={nushiAvailable} error={error} errorId={errorId} defaultLang={defaultLang} selectedLang={selectedLang} autoLang={autoLang} invalidatePreviewOnEdit={invalidatePreviewOnEdit} aiTools={aiTools} /></Suspense></QuietBoundary>
+        ? <QuietBoundary fallback={language}><Suspense fallback={language}><Extras threadId={threadId} nushiAvailable={nushiAvailable} error={error} errorId={errorId} defaultLang={defaultLang} selectedLang={selectedLang} autoLang={autoLang} invalidatePreviewOnEdit={invalidatePreviewOnEdit} aiTools={aiTools} /></Suspense></QuietBoundary>
         : language}
     </div>
   </>;

@@ -147,8 +147,17 @@ test("a personal village's holder edits a style without exposing the member page
     const reader = await guest.newPage();
     await useMember(reader, "znushi_flow_caller@example.com", memberPath);
     const readerLink = reader.locator("#village").getByRole("link", { name: en.village_nushi_title, exact: true });
-    await expect(readerLink).toHaveCount(0);
+    await expect(readerLink).toHaveAttribute("href", voiceHref);
+    expect((await reader.request.get(voiceHref)).status()).toBe(200);
     await link.click();
+    const enabledForm = page.locator('#village-management form[action="/nushi/action"]');
+    const enabled = enabledForm.getByLabel(en.nushi_enable, { exact: true });
+    await expect(enabled).toBeChecked();
+    await enabled.uncheck();
+    await enabledForm.getByRole("button").click();
+    await waitForClientRoute(page);
+    await reader.reload();
+    await expect(readerLink).toHaveCount(0);
     await expect(page.locator("#nushi-voice [data-nushi-voice-text]")).toHaveText(en.nushi_voice_default);
     const setting = page.locator("#village-management [data-nushi-voice-setting]");
     await setting.locator('textarea[name="voice"]').fill("A polite personal village style.");

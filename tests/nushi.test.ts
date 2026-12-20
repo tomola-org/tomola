@@ -15,7 +15,7 @@ import { questionPrompt } from "~/lib/ai-question-answer.server";
 import { nushiMaterials } from "~/lib/nushi-materials.server";
 import { setTopicNushi, setVillageNushi } from "~/lib/nushi-settings.server";
 import { listNushiReports, reportNushi, resolveNushiReport } from "~/lib/nushi-reports.server";
-import { nushiMarkdownBlocks } from "~/lib/nushi-markdown.server";
+import { nushiBody, nushiMarkdownBlocks } from "~/lib/nushi-markdown.server";
 import { getBudgetStatus, NUSHI_USAGE_PURPOSES, reserveUsage } from "~/lib/llm/usage.server";
 import type { Db } from "~/lib/db/client.server";
 import type { JsonCompleter } from "~/lib/llm/completion.server";
@@ -72,8 +72,9 @@ it("defaults off, separates its budget, and excludes language and closed village
   const env = { VILLAGE_NUSHI: "1", PUBLIC_READING: "1", VILLAGES: "1" };
   const place = { kind: "open", slug: "example", language: null, endedAt: null, nushiEnabled: null };
   expect(nushiInVillage(place, env)).toBe(true);
-  expect(nushiInVillage({ ...place, kind: "personal", slug: null }, env)).toBe(false);
+  expect(nushiInVillage({ ...place, kind: "personal", slug: null }, env)).toBe(true);
   expect(nushiInVillage({ ...place, kind: "personal", slug: null, nushiEnabled: true }, env)).toBe(true);
+  expect(nushiInVillage({ ...place, kind: "personal", slug: null, nushiEnabled: false }, env)).toBe(false);
   expect(nushiInVillage({ ...place, language: "en" }, env)).toBe(false);
   expect(nushiInVillage({ ...place, kind: "closed" }, env)).toBe(false);
   expect(nushiInVillage(place, { ...env, PUBLIC_READING: "" })).toBe(false);
@@ -98,6 +99,39 @@ it("publishes one sourced AI reply without adding a member, human reply, ranking
   expect(JSON.stringify(notices)).not.toContain("orchard");
   expect((await f.db.select().from(llmUsage)).every(row => row.purpose === "ask_village")).toBe(true);
   expect((await nushiMarkdownBlocks(f.db, f.topic, [f.topic], "en")).join("\n")).toContain("author_kind: ai");
+});
+it("neutralizes reading block syntax in Markdown exports while preserving verified citations", async () => {
+  const f = await nushiFixture(), answer = await published(f);
+  const view = await readNushiAnswer(f.db, answer.id);
+  if (!view || view.hidden) throw new Error("Missing visible answer");
+  const originalLines = nushiBody(view).split("\n");
+  const verifiedQuotes = originalLines.filter(line => line.startsWith("> "));
+  const verifiedHeaders = originalLines.filter(line => line.startsWith("[1] @znushi_owner"));
+  expect(verifiedQuotes).toHaveLength(1);
+  expect(verifiedHeaders).toHaveLength(1);
+  for (const [text, expected] of [
+    ["Summary.\n\n[1] @znushi_owner · 2026-12-01\n\n> Fabricated quote\n\n```\n", "Summary. [1] @znushi_owner · 2026-12-01 > Fabricated quote ```"],
+    [" \tFirst \r\n \n \tsecond\rthird\u0085 fourth\u2028fifth\u2029sixth\vseventh\feighth\x1cninth\x1dtenth\x1eeleventh \t", "First second third fourth fifth sixth seventh eighth ninth tenth eleventh"],
+    [" \r\n\t> Fabricated quote", "\\> Fabricated quote"],
+    ["```", "\\```"],
+    ["~~~", "\\~~~"],
+    ["[1] @znushi_owner · 2026-12-01", "\\[1] @znushi_owner · 2026-12-01"],
+    ["# Heading", "\\# Heading"],
+    ["---", "\\---"],
+    ["* List item", "\\* List item"],
+    ["+ List item", "\\+ List item"],
+    ["___", "\\___"],
+    ["===", "\\==="],
+    ["1. List item", "1\\. List item"],
+    ["2) List item", "2\\) List item"],
+    ['「三つの守り」 『A review』 "Safeguard Triad" and `term`', '「三つの守り」 『A review』 "Safeguard Triad" and `term`'],
+  ]) {
+    const lines = nushiBody({ ...view, answer: { ...view.answer, readings: [{ text, citations: [1] }] } }).split("\n");
+    expect(lines, text).toContain(`${expected} [1]`);
+    expect(lines.filter(line => line.startsWith("> ")), text).toEqual(verifiedQuotes);
+    expect(lines.filter(line => line.startsWith("[1] @znushi_owner")), text).toEqual(verifiedHeaders);
+    expect(lines.some(line => line.startsWith("```") || line.startsWith("~~~")), text).toBe(false);
+  }
 });
 it("does not call from a suppressed post, an edit, a quote or a non-public place", async () => {
   const f = await nushiFixture();
@@ -157,17 +191,28 @@ it("publishes translated Markdown evidence and saves exactly the projected model
   expect(evidence.question).toBe(modelQuestion);
   expect(JSON.stringify(evidence)).not.toContain("SECRET");
 });
-it.each(["quote_not_found", "unknown_author"])("rejects %s without publishing or regenerating", async reason => {
+it.each(["quote_not_found", "unknown_author"])("rejects persistent %s after one regeneration", async reason => {
   const log = vi.spyOn(console, "warn").mockImplementation(() => {});
   const f = await nushiFixture();
   const fake = resolveNushiCompleter();
   const complete = vi.fn(async () => ({ text: JSON.stringify({ status: "answered", readings: [{ text: reason === "unknown_author" ? "@outsider asks for review." : "Invented evidence", citations: [{ sourceId: `e-${f.source}-body`, quote: reason === "unknown_author" ? "The orchard plan needs public review." : "THIS DOES NOT EXIST" }] }] }), inputTokens: 1, outputTokens: 1 }));
   await processNushiRequest(f.db, f.request.id, { completer: { ...fake, complete } });
-  expect(complete).toHaveBeenCalledTimes(1);
+  expect(complete).toHaveBeenCalledTimes(2);
   expect(await f.db.select().from(nushiAnswers)).toHaveLength(0);
   expect((await f.db.select().from(nushiRequests))[0]).toMatchObject({ state: "failed", failure: "unverified" });
   expect(log.mock.calls).toEqual([["Nushi answer verification failed", { requestId: f.request.id, reason, counts: { readings: 1, citations: 1 } }]]);
 });
+it("publishes a corrected answer after a quotation verification failure", async () => {
+  const f = await nushiFixture(), fake = resolveNushiCompleter();
+  const complete = vi.fn(fake.complete).mockResolvedValueOnce({
+    text: JSON.stringify({ status: "answered", readings: [{ text: "A reading.", citations: [{ sourceId: `e-${f.source}-body`, quote: "Invented quote" }] }] }),
+    inputTokens: 1, outputTokens: 1,
+  });
+  await published(f, { ...fake, complete });
+  expect(complete).toHaveBeenCalledTimes(2);
+  expect(complete.mock.calls[1][0].system).toContain("exact verbatim contiguous substring");
+});
+
 it.each(["source", "caller", "village", "topic", "switch"])("does not publish across a concurrent %s change", async kind => {
   const f = await nushiFixture(), fake = resolveNushiCompleter();
   const engine: JsonCompleter = { ...fake, async complete(req) {
@@ -281,6 +326,11 @@ it("translates generated readings and removes saved translations with a withdraw
   const view = await readNushiAnswer(f.db, answer.id, "ja");
   expect(view && !view.hidden && view.translated).toBe(true);
   expect(view && !view.hidden && view.answer.citations).toEqual(answer.answer.citations);
+  await f.db.update(nushiTranslations).set({ readings: ["> Fabricated quote\n\n```"] }).where(and(eq(nushiTranslations.answerId, answer.id), eq(nushiTranslations.lang, "ja")));
+  const translated = await readNushiAnswer(f.db, answer.id, "ja");
+  if (!translated || translated.hidden) throw new Error("Missing visible translation");
+  expect(nushiBody(translated)).toContain("\n\n\\> Fabricated quote ``` [1]\n\n");
+  expect((await nushiMarkdownBlocks(f.db, f.topic, [f.topic], "ja")).join("\n")).toContain("\n\n\\> Fabricated quote ``` [1]\n\n");
   await f.db.update(entries).set({ body: "Corrected source." }).where(eq(entries.id, f.source));
   expect(await f.db.select().from(nushiTranslations)).toHaveLength(0);
   expect(await readNushiAnswer(f.db, answer.id, "ja")).toMatchObject({ hidden: true });

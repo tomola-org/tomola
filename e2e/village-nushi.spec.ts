@@ -87,6 +87,11 @@ test("reply guidance belongs to callable reply fields and links to the AI explan
   await page.getByLabel(en.nushi_disable_topic, { exact: true }).check();
   await page.locator('form:has(input[value="topic"])').getByRole("button").click();
   await expect(help).toHaveCount(0);
+  await field.fill("@nushi orchard");
+  await expect(page.getByText(en.nushi_unavailable_topic, { exact: true })).toBeVisible();
+  await field.fill("`@nushi`");
+  await expect(page.getByText(en.nushi_unavailable_topic, { exact: true })).toHaveCount(0);
+  await field.fill("");
   await page.getByLabel(en.nushi_disable_topic, { exact: true }).uncheck();
   await page.locator('form:has(input[value="topic"])').getByRole("button").click();
   await expect(help).toBeVisible();
@@ -106,6 +111,9 @@ test("reply guidance belongs to callable reply fields and links to the AI explan
   await page.goto(`${topic}?lang=en`);
   await waitForClientRoute(page);
   await expect(help).toHaveCount(0);
+  await field.fill("@nushi orchard");
+  await expect(page.getByText(en.nushi_unavailable_village, { exact: true })).toBeVisible();
+  await field.fill("");
   await page.goto("/v/chat-nushi-browser?lang=en");
   await management.locator(":scope > summary").click();
   await setting.locator('input[name="enabled"]').check();

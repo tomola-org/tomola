@@ -3,7 +3,7 @@ import { villagesEnabled } from "./villages-enabled.server";
 import type { LlmEnv } from "./llm/types";
 import { modelMatchesProvider, primaryEngineId, primaryModelOf } from "./llm/config.server";
 
-export const NUSHI_PROMPT_VERSION = "nushi-v11";
+export const NUSHI_PROMPT_VERSION = "nushi-v12";
 export const nushiVoiceEnabled = (env: LlmEnv = process.env) => env.VILLAGE_NUSHI_VOICE === "1";
 export const nushiEnabled = (env: LlmEnv = process.env) => env.VILLAGE_NUSHI === "1";
 const integer = (env: LlmEnv, key: string, fallback: number) => {
@@ -41,9 +41,8 @@ export function nushiPlaceEnabled(env: LlmEnv = process.env) {
   return publicReading(env) && villagesEnabled(env);
 }
 export function nushiAllowedInVillage(village: { kind: string; language: string | null; slug: string | null; endedAt: Date | null; nushiEnabled: boolean | null }) {
-  return !village.language && !village.endedAt
-    && (village.kind === "personal" ? village.nushiEnabled === true
-      : !!village.slug && ["open", "invite_public"].includes(village.kind) && village.nushiEnabled !== false);
+  return !village.language && !village.endedAt && village.nushiEnabled !== false
+    && (village.kind === "personal" || !!village.slug && ["open", "invite_public"].includes(village.kind));
 }
 export function nushiInVillage(village: Parameters<typeof nushiAllowedInVillage>[0], env: LlmEnv = process.env) {
   return nushiEnabled(env) && nushiPlaceEnabled(env) && nushiAllowedInVillage(village);

@@ -1,6 +1,6 @@
 import type { Db } from "./db/client.server";
 import type { AiQuestionMaterials } from "./ai-question-materials.server";
-import { parseQuestionJson, normalizeQuestionQuote, type AnswerVerificationReason } from "./ai-question-answer.server";
+import { parseQuestionJson, normalizeQuestionQuote, verificationRetryNote, type AnswerVerificationReason } from "./ai-question-answer.server";
 import { AI_QUESTION_LIMITS as limits, type AiQuestionAnswer } from "./ai-questions";
 import { verifyNushiAnswerResult } from "./nushi-answer.server";
 import type { CompleteRequest, JsonCompleter } from "./llm/completion.server";
@@ -54,14 +54,26 @@ export async function completeNushiAnswer(db: Db, completer: JsonCompleter, prom
   };
   let raw = await complete(prompt);
   let verified = verifyNushiAnswerResult(raw, materials, destination, verification);
-  if (verified.ok || !limitReasons.has(verified.reason)) return { ...verified, truncated: false };
-  // A size failure must never conceal an invalid quote, source or extra field.
-  const content = verifyNushiAnswerResult(raw, materials, destination, { ...verification, ignoreCounts: true, ignoreLengths: true });
-  if (!content.ok) return { ...content, truncated: false };
-  const exceeded = excesses(raw);
-  if (!exceeded.length) return { ...verified, truncated: false };
-  console.info("Nushi answer regeneration", { limits: exceeded });
-  raw = await complete({ ...prompt, system: prompt.system + `\nThe previous answer exceeded these limits: ${exceeded.map(item => `${item.reason}: ${item.actual}, limit ${item.limit}`).join("; ")}. Return a shorter answer in the same JSON shape using the same supplied materials. Preserve attribution, conditions and reservations. This is the only regeneration.` });
+  if (verified.ok) return { ...verified, truncated: false };
+  let retryNote: string | undefined;
+  if (limitReasons.has(verified.reason)) {
+    // A size failure must never conceal an invalid quote, source or extra field.
+    const content = verifyNushiAnswerResult(raw, materials, destination, { ...verification, ignoreCounts: true, ignoreLengths: true });
+    if (content.ok) {
+      const exceeded = excesses(raw);
+      if (exceeded.length) {
+        console.info("Nushi answer regeneration", { limits: exceeded });
+        retryNote = `The previous answer exceeded these limits: ${exceeded.map(item => `${item.reason}: ${item.actual}, limit ${item.limit}`).join("; ")}. Return a shorter answer in the same JSON shape using the same supplied materials. Preserve attribution, conditions and reservations. This is the only regeneration.`;
+      }
+    } else {
+      verified = content;
+    }
+  }
+  if (!retryNote) {
+    console.info("Nushi answer regeneration", { reason: verified.reason });
+    retryNote = verificationRetryNote(verified.reason) + " Return a corrected answer in the same JSON shape using the same supplied materials. This is the only regeneration.";
+  }
+  raw = await complete({ ...prompt, system: prompt.system + "\n" + retryNote });
   verified = verifyNushiAnswerResult(raw, materials, destination, verification);
   if (verified.ok || !["citations_count", "readings_count"].includes(verified.reason)) return { ...verified, truncated: false };
   const countOnly = verifyNushiAnswerResult(raw, materials, destination, { ...verification, ignoreCounts: true });

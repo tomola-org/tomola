@@ -1,5 +1,5 @@
 import { postAskAiEnabled } from "~/lib/ai-question-config.server";
-import { nushiEnabled } from "~/lib/nushi-config.server";
+import { nushiAllowedInVillage, nushiEnabled } from "~/lib/nushi-config.server";
 import { hasVillageAiMaterial } from "~/lib/village-ai-materials.server";
 import { nushiVoiceEnabled } from "~/lib/nushi-config.server";
 import { nushiVoiceHistory } from "~/lib/nushi-voice-history.server";
@@ -57,13 +57,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   if ((content.page > 1 && content.topics.length === 0) || (content.personal && content.personal.page > 1 && content.personal.topics.length === 0)) throw data("Not found", { status: 404, headers: privateHeaders });
   // Other readers get the speaking-style link only when its page exists for them.
   const voiceVillage = content.personal ? await personalVillage(db, member.userId) : null;
-  const activeNushi = voiceVillage?.nushiEnabled === true && !voiceVillage.endedAt && (nushiEnabled() || postAskAiEnabled());
-  const showVoice = !!voiceVillage && (user.id === member.userId || activeNushi || await hasVillageAiMaterial(db, voiceVillage.id) || nushiVoiceEnabled() && (await nushiVoiceHistory(db, [voiceVillage.id])).length > 0);
+  const activeNushi = !!voiceVillage && nushiAllowedInVillage(voiceVillage) && (nushiEnabled() || postAskAiEnabled());
+  const showVoice = !!voiceVillage && (user.id === member.userId || activeNushi && !!content.personal?.topics.length || await hasVillageAiMaterial(db, voiceVillage.id) || nushiVoiceEnabled() && (await nushiVoiceHistory(db, [voiceVillage.id])).length > 0);
   return {
     ...content,
     ...(canFollow ? { following: await isFollowingMember(db, user.id, member.userId) } : {}),
     ...(showVoice ? { nushiVoiceHref: `/v/personal/${member.handle}` } : {}),
-    ...(activeNushi ? { activeNushi, ...(postAskAiEnabled() ? { nushiAsk: `/v/personal/${member.handle}/ask` } : {}) } : {}),
+    ...(activeNushi && showVoice ? { activeNushi, ...(postAskAiEnabled() ? { nushiAsk: `/v/personal/${member.handle}/ask` } : {}) } : {}),
     reported: query.get("reported") === "1",
   };
 }

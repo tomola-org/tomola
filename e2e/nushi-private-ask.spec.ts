@@ -8,7 +8,7 @@ test("an owner publishes a knowledge shelf, asks privately and explicitly discus
   await useMember(page, "zask_shelf_owner@example.com", path);
   await waitForClientRoute(page);
   const setting = page.locator('form[action="/nushi/action"]');
-  await setting.getByRole("checkbox").check();
+  await expect(setting.getByRole("checkbox")).toBeChecked();
   await setting.getByRole("button", { name: en.save_changes, exact: true }).click();
   const shelf = page.locator("section").filter({ has: page.getByRole("heading", { name: en.village_material_title }) });
   await shelf.getByText(en.edit, { exact: true }).click();

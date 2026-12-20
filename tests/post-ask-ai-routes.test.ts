@@ -214,8 +214,14 @@ it("gates private village endpoints and checks same-origin before consuming ques
   expect((await villageAction(h.args(make("zask_route_reader"), params))).status).toBe(404);
   const { personalVillage } = await import("~/lib/personal-villages.server");
   const personal = (await personalVillage(h.db, h.ids.zask_route_author))!;
-  await h.db.update(villages).set({ nushiEnabled: true }).where(eq(villages.id, personal.id));
+  expect(personal.nushiEnabled).toBeNull();
   expect(await villageLoader(h.args(h.request("/v/personal/zask_route_author/ask", { as: "zask_route_reader" }), { handle: "zask_route_author" }))).toMatchObject({ path: "/v/personal/zask_route_author" });
+  const personalPath = "/v/personal/zask_route_author/ask", personalParams = { handle: "zask_route_author" };
+  const personalAsk = () => villageAction(h.args(new Request(h.request(personalPath + "/action", { as: "zask_route_reader", headers: { "content-type": "application/json" } }), { method: "POST", body: JSON.stringify({ intent: "ask", question: "A personal village question" }) }), personalParams));
+  expect((await personalAsk()).status).toBe(200);
+  await h.db.update(villages).set({ nushiEnabled: false }).where(eq(villages.id, personal.id));
+  expect((await h.outcome(() => villageLoader(h.args(h.request(personalPath, { as: "zask_route_reader" }), personalParams)))).status).toBe(404);
+  expect((await personalAsk()).status).toBe(404);
   await h.db.insert(villages).values({ kind: "closed", slug: "closed-question-village" });
   for (const slug of ["@zask_route_author", "closed-question-village"]) {
     const path = `/v/${slug}/ask`;

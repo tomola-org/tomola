@@ -108,7 +108,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   return {
     ...(villageChatEnabled() ? { chatOwn: true } : {}),
     ...(nushiVoiceEnabled() && villagesEnabled() ? { nushiVoiceHref: `/v/personal/${profile.handle}#nushi-voice` } : {}),
-    nushi: nushiEnabled() || chatNushiEnabled() ? { ...await nushiPreferences(db, user.id, request), personal: await personalVillage(db, user.id).then(village => village ? { id: village.id, enabled: village.nushiEnabled === true } : null) } : null,
+    nushi: nushiEnabled() || chatNushiEnabled() ? { ...await nushiPreferences(db, user.id, request), personal: await personalVillage(db, user.id).then(village => village ? { id: village.id, enabled: village.nushiEnabled !== false } : null) } : null,
     avatarUrl: memberAvatarUrl(memberDetails)!,
     avatarUploaded: !!memberDetails?.avatarMediaId,
     introEntryId: memberDetails?.introEntryId ?? null,

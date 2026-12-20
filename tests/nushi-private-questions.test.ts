@@ -21,7 +21,7 @@ const options = { env, now: new Date(), clock: () => new Date() };
 it("uses only current owner-authored public topics and supplements across villages with explicit opt-in", async () => {
   const f = await nushiFixture();
   const personal = (await personalVillage(f.db, "nushi-owner"))!;
-  await f.db.update(villages).set({ nushiEnabled: true }).where(eq(villages.id, personal.id));
+  expect(personal.nushiEnabled).toBeNull();
   const target = { kind: "village" as const, id: personal.id };
   await createReply(f.db, userId, f.source, { body: "OTHER_MEMBER_REPLY_MARKER", lang: "en" });
   await writePostAiMaterial(f.db, "nushi-owner", f.source, { body: "Orchard supplement with public details.", version: 0 });

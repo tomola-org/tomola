@@ -3052,6 +3052,8 @@
   "nushi_intro": "Write @nushi in a post or reply to ask about this village’s public posts. Answers are public replies with sources.",
   "nushi_description": "Nushi is an AI that acts like a village old-timer. It searches the village’s public posts and points you to who wrote what, when and where. It does not give its own opinions. It does not speak for residents or owners, and it suggests asking people directly about their current views. The operator provides this shared service and is responsible for its answers. Each answer shows its limited consulted range. Not finding something does not mean nobody wrote it. The name comes from a Japanese word for a long-time dweller of a place, such as the old creature of a pond or forest in folktales, or an old-timer of a shop or forum.",
   "nushi_call_notice": "This post calls Nushi. Its answer will be a public reply.",
+  "nushi_unavailable_village": "There is no Nushi in this village.",
+  "nushi_unavailable_topic": "Nushi is turned off for this topic.",
   "nushi_suggestion": "Nushi — AI answering from this village’s posts",
   "nushi_personal_notice": "This is an AI guide, not the owner’s answer. The owner has not checked it.",
   "nushi_enable": "Place Nushi in this village",

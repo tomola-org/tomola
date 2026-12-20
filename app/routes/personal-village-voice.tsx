@@ -1,3 +1,6 @@
+import { and, eq, isNull } from "drizzle-orm";
+import { entries } from "~/lib/db/schema";
+import { publicTopicPlace } from "~/lib/visibility.server";
 import { VillageAiMaterials } from "~/components/village-ai-materials";
 import { villageMaterialPage, hasVillageAiMaterial } from "~/lib/village-ai-materials.server";
 import { villageMaterialAction } from "~/lib/village-ai-material-action.server";
@@ -10,7 +13,7 @@ import { Button } from "~/components/ui/button";
 import { getReader, requireWriter } from "~/lib/auth/session.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
-import { nushiEnabled, nushiVoiceEnabled } from "~/lib/nushi-config.server";
+import { nushiAllowedInVillage, nushiEnabled, nushiVoiceEnabled } from "~/lib/nushi-config.server";
 import { chatNushiEnabled } from "~/lib/chat-nushi-config.server";
 import { personalVoiceVillage, publicNushiVoice, setNushiVoice } from "~/lib/nushi-voice.server";
 import { createVillageReport, openVillageReportTargets } from "~/lib/village-moderation.server";
@@ -31,9 +34,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const owner = user?.id === village.ownerId;
   const voice = await publicNushiVoice(db, village.id);
   const material = await villageMaterialPage(db, village, user ? await getViewer(db, user) : null, Number(new URL(request.url).searchParams.get("before")) || undefined);
-  if (!owner && !voice?.history.length && !material?.material && !await hasVillageAiMaterial(db, village.id) && !(village.nushiEnabled === true && (nushiEnabled() || postAskAiEnabled()))) throw data("Not found", { status: 404 });
+  if (!owner && !voice?.history.length && !material?.material && !await hasVillageAiMaterial(db, village.id)) {
+    if (!user || !nushiAllowedInVillage(village) || !(nushiEnabled() || postAskAiEnabled())) throw data("Not found", { status: 404 });
+    const [topic] = await db.select({ id: entries.id }).from(entries).where(and(eq(entries.villageId, village.id), eq(entries.authorId, village.ownerId!), eq(entries.kind, "topic"), isNull(entries.hiddenAt), isNull(entries.deletedAt), publicTopicPlace())).limit(1);
+    if (!topic) throw data("Not found", { status: 404 });
+  }
   return { material, crossVillage: village.nushiCrossVillage, voice, handle: village.slug.slice(1), owner, ended: !!village.endedAt,
-    setting: owner && (nushiEnabled() || chatNushiEnabled() || postAskAiEnabled()) ? { id: village.id, enabled: village.nushiEnabled === true } : null,
+    setting: owner && (nushiEnabled() || chatNushiEnabled() || postAskAiEnabled()) ? { id: village.id, enabled: village.nushiEnabled !== false } : null,
     operator: user ? (await getViewer(db, user)).scope.operator : false,
     reported: user ? await openVillageReportTargets(db, village.id, user.id) : null };
 }

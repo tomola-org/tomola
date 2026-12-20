@@ -4,6 +4,12 @@ import { readNushiAnswer, threadNushi } from "./nushi.server";
 import type { Lang } from "./languages";
 import { mdBlock } from "./md/frontmatter.server";
 
+function readingMarkdown(text: string): string {
+  // Include the extra line separators recognized by Markdown export consumers.
+  const line = text.split(/[\r\n\v\f\x1c-\x1e\u0085\u2028\u2029]+/u).map(part => part.trim()).filter(Boolean).join(" ");
+  return line.replace(/^[>#`~\[\-*+=_]/u, "\\$&").replace(/^(\d{1,9})([.)])(?=\s|$)/u, "$1\\$2");
+}
+
 export function nushiBody(value: NonNullable<Awaited<ReturnType<typeof readNushiAnswer>>>) {
   if (value.hidden) return value.reason === "source_changed" ? m.nushi_source_unavailable()
     : value.reason === "superseded" ? `${m.nushi_superseded()}${value.supersededById ? `\n\n/nushi/${value.supersededById}` : ""}` : "AI (Nushi) answer — currently not displayed.";
@@ -17,7 +23,7 @@ export function nushiBody(value: NonNullable<Awaited<ReturnType<typeof readNushi
       ? "今回参照した投稿では見つかりませんでした。" + (askPerson ? "人のいまの考えや新しい同意は、その人への返信かメンションで聞いてください。" : "")
       : "Not found in the posts consulted this time." + (askPerson ? " Ask the person by reply or mention about current views or a new agreement." : ""));
   }
-  for (const reading of value.answer.readings) lines.push(`${reading.text} ${reading.citations.map(index => `[${index}]`).join(" ")}`);
+  for (const reading of value.answer.readings) lines.push(`${readingMarkdown(reading.text)} ${reading.citations.map(index => `[${index}]`).join(" ")}`);
   value.answer.citations.forEach((citation, index) => {
     const label = value.labels.find(source => source.id === Number(/^e-(\d+)-/.exec(citation.sourceId)?.[1]));
     lines.push(`[${index + 1}] ${citation.sourceId.startsWith("vm-") ? m.village_material_owner_label() : citation.author} · ${label?.date.slice(0, 10) ?? ""}${label?.left ? " · author has left this village" : ""}`, `> ${citation.original.quote.replace(/\n/g, "\n> ")}\n${citation.original.href}`);

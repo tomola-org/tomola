@@ -25,6 +25,17 @@ it.each(["public-reply", "chat"] as const)("restricts URLs only for styled %s an
   expect(verifyNushiAnswerResult(raw, translated, destination, { voiceApplied: true })).toMatchObject({ ok: false, reason: "unexpected_url" });
 });
 
+it.each(['「三つの守り」', '『A review』', '"Safeguard Triad"', '`term`'])("accepts quotation punctuation in readings and workshop questions: %s", text => {
+  const raw = answer([{ ...reading, text }]);
+  expect(verifyQuestionAnswerResult(raw, materials)).toMatchObject({ ok: true });
+  expect(verifyNushiAnswerResult(raw, materials)).toMatchObject({ ok: true });
+  expect(verifyQuestionAnswerResult(answer([{ ...reading, text }], { questions: [text] }), materials, { workshop: true })).toMatchObject({ ok: true });
+});
+
+it.each(["https://example.invalid", "www.example.invalid", "@writer", "＠writer"])("rejects addresses and handles in workshop questions: %s", text => {
+  expect(verifyQuestionAnswerResult(answer([reading], { questions: [text] }), materials, { workshop: true })).toMatchObject({ ok: false, reason: "unexpected_url" });
+});
+
 const invalid: Array<[AnswerVerificationReason, string]> = [
   ["not_json", "PRIVATE_PROVIDER_TEXT"],
   ["output_too_long", "x".repeat(limits.outputChars + 1)],
@@ -38,7 +49,6 @@ const invalid: Array<[AnswerVerificationReason, string]> = [
   ["quote_too_long", answer([{ ...reading, citations: [{ ...citation, translatedQuote: "x".repeat(limits.quoteChars + 1) }] }])],
   ["extra_field", answer([reading], { PRIVATE_FIELD: "PRIVATE_VALUE" })],
   ["extra_field", answer([{ ...reading, citations: [{ ...citation, url: "https://example.org" }] }])],
-  ["unstructured_quote", answer([{ ...reading, text: 'An invented "quotation".' }])],
   ["unknown_source", answer([{ ...reading, citations: [{ ...citation, sourceId: "unknown" }] }])],
   ["quote_not_found", answer([{ ...reading, citations: [{ ...citation, quote: "PRIVATE_INVENTED_QUOTE" }] }])],
   ["translated_quote_not_found", answer([{ ...reading, citations: [{ ...citation, translatedQuote: "PRIVATE_TRANSLATION" }] }])],

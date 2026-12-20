@@ -476,6 +476,18 @@ it.each([false, true].flatMap(legacy => (["en", "ja"] as const).flatMap(sourceLa
   expect(translated).toMatchObject({ state: "ready", lang: language, text: [m.nushi_not_found({}, { locale: language }), ...(askPerson ? [m.nushi_ask_person({}, { locale: language })] : []), ...(clarificationNeeded ? [m.chat_nushi_clarify({}, { locale: language })] : [])].join(" ") });
 });
 
+it.each([true, false])("retries an invalid quote once in chat, corrected=%s", async corrected => {
+  const w = await world(), c = await w.call(), fake = resolveNushiCompleter();
+  const invalid = { text: JSON.stringify({ status: "answered", readings: [{ text: "A reading.", citations: [{ sourceId: `e-${w.source}-body`, quote: "Invented quote" }] }] }), inputTokens: 1, outputTokens: 1 };
+  const complete = vi.fn(fake.complete).mockResolvedValueOnce(invalid);
+  if (!corrected) complete.mockResolvedValueOnce(invalid);
+  await processChatNushiRequest(w.db, c.request.id, { completer: { ...fake, complete } });
+  expect(complete).toHaveBeenCalledTimes(2);
+  expect(complete.mock.calls[1][0].system).toContain("exact verbatim contiguous substring");
+  expect((await w.db.select().from(chatNushiRequests))[0]).toMatchObject({ state: corrected ? "answered" : "failed", failure: corrected ? null : "unverified" });
+  expect(await w.db.select().from(chatMessages).where(eq(chatMessages.authorKind, "nushi"))).toHaveLength(corrected ? 1 : 0);
+});
+
 it.each(["missing-answered-readings", "nonempty-not-confirmed-readings", "null-not-confirmed-readings"])("rejects %s without publishing an answer", async mode => {
   const w = await world(), c = await w.call();
   await processChatNushiRequest(w.db, c.request.id, { completer: { engine: "fake", model: "fake", async complete() {
