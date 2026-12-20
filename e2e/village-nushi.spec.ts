@@ -83,17 +83,21 @@ test("reply guidance belongs to callable reply fields and links to the AI explan
   await expect(page.getByText(en.nushi_call_notice, { exact: true })).toBeVisible();
   await expect(help).toHaveCount(0);
   await field.fill("");
+  await field.blur();
   await expect(help).toBeVisible();
   await page.getByLabel(en.nushi_disable_topic, { exact: true }).check();
   await page.locator('form:has(input[value="topic"])').getByRole("button").click();
+  await waitForClientRoute(page);
   await expect(help).toHaveCount(0);
   await field.fill("@nushi orchard");
   await expect(page.getByText(en.nushi_unavailable_topic, { exact: true })).toBeVisible();
   await field.fill("`@nushi`");
   await expect(page.getByText(en.nushi_unavailable_topic, { exact: true })).toHaveCount(0);
   await field.fill("");
+  await field.blur();
   await page.getByLabel(en.nushi_disable_topic, { exact: true }).uncheck();
   await page.locator('form:has(input[value="topic"])').getByRole("button").click();
+  await waitForClientRoute(page);
   await expect(help).toBeVisible();
   const guest = await browser.newContext({ baseURL: state().baseURL, ignoreHTTPSErrors: true, extraHTTPHeaders: clientHeaders("192.0.2.235") });
   try {
@@ -114,6 +118,7 @@ test("reply guidance belongs to callable reply fields and links to the AI explan
   await field.fill("@nushi orchard");
   await expect(page.getByText(en.nushi_unavailable_village, { exact: true })).toBeVisible();
   await field.fill("");
+  await field.blur();
   await page.goto("/v/chat-nushi-browser?lang=en");
   await management.locator(":scope > summary").click();
   await setting.locator('input[name="enabled"]').check();
