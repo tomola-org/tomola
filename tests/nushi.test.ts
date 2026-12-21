@@ -52,9 +52,9 @@ it("keeps the public prompt as the default while selecting a private chat destin
   expect(publicPrompt.system).toContain("When the question refers to the calling topic itself");
   expect(chatPrompt.system).not.toContain("When the question refers to the calling topic itself");
   expect(chatPrompt.system).toContain("clarificationNeeded");
-  expect(chatPrompt.system).toContain("150 Japanese characters or 50 English words");
-  expect(publicPrompt.system).toContain("220 Japanese characters or 75 English words");
-  expect(postPrompt.system).toContain("260 Japanese characters or 85 English words");
+  expect(chatPrompt.system).toContain("140 Japanese characters or 45 English words");
+  expect(publicPrompt.system).toContain("200 Japanese characters or 70 English words");
+  expect(postPrompt.system).toContain("220 Japanese characters or 75 English words");
   for (const prompt of [publicPrompt, chatPrompt, postPrompt]) {
     expect(prompt.system).toContain('"askPerson":true');
     expect(prompt.system).toContain('Use only kind "source"');
