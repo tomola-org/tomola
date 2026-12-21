@@ -9,6 +9,7 @@ export function aiQuestionLabels() {
     villageIntro: m.nushi_private_identity() + " " + m.village_ask_intro(), clear: m.nushi_clear_conversation(), villageDraftNotice: m.village_ask_draft_notice(), destination: m.nushi_draft_destination(), chooseDestination: m.nushi_choose_destination(), createDraft: m.nushi_create_draft(), villageMaterials: m.village_material_owner_label(),
     title: m.post_ask_entry(), intro: m.nushi_private_identity() + " " + m.post_ask_intro({ replies: AI_QUESTION_LIMITS.replies }),
     privacy: m.post_ask_privacy(), question: m.post_ask_question(), submit: m.post_ask_submit(), pending: m.nushi_pending(), busy: m.post_ask_busy(),
+    view: m.nushi_view_label(), quotes: m.nushi_quotes(), askPerson: m.nushi_ask_person(),
     answerFor: m.post_ask_answer_for(), reading: m.post_ask_reading(), materials: m.ai_material_title(), posts: m.post_ask_post_passages(), replies: m.post_ask_reply_passages(),
     generatedTranslation: m.ai_material_quote_translation(), original: m.post_ask_original(), translation: m.post_ask_translation(), stale: m.post_ask_translation_stale(),
     scope: m.post_ask_scope({ replies: "{replies}" }), truncated: m.post_ask_truncated(), notConfirmed: m.post_ask_not_confirmed(),

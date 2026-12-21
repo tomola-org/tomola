@@ -186,6 +186,8 @@ test("Nushi calls produce sourced public AI replies with independent reader and 
     await expect(answer).toContainText("znushi_flow_caller");
     await expect(answer).toContainText(en.nushi_personal_notice);
     await expectAnswerLayout(answer, true);
+    await expect(answer.locator('[data-nushi-reading-kind="source"]').first()).toBeVisible();
+    await expect(answer.locator('[data-nushi-reading-kind="view"]')).toHaveCount(0);
     const sources = answer.locator("[data-nushi-sources]");
     await expect(sources).toBeVisible();
     await expect(sources).toContainText("znushi_flow_owner");
@@ -211,7 +213,10 @@ test("Nushi calls produce sourced public AI replies with independent reader and 
     const errorForm = caller.locator('[data-nushi-answer] form:has(input[value="error"])');
     await caller.locator("[data-nushi-about] > summary").click();
     await errorForm.locator("..").locator("summary").click();
-    await errorForm.locator('select[name="reason"]').selectOption("lost_context");
+    for (const reason of ["view_misattributed", "unsupported_fact", "translation_changed_meaning"] as const) {
+      await expect(errorForm.locator(`option[value="${reason}"]`)).toHaveText(en[`nushi_error_${reason}`]);
+    }
+    await errorForm.locator('select[name="reason"]').selectOption("unsupported_fact");
     await errorForm.locator('textarea[name="note"]').fill("Please check the seasonal context of the orchard quotation.");
     await errorForm.locator('input[name="consent"]').check();
     await errorForm.getByRole("button", { name: en.nushi_report_error, exact: true }).click();

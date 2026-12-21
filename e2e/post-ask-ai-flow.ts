@@ -50,6 +50,12 @@ export async function postAskFlow(page: Page, options: {
   const response = await sendQuestion(page, question);
   const labels = await uiMessages(page);
   await expect(page.getByRole("heading", { name: labels.post_ask_reading, exact: true })).toBeVisible();
+  const answer = page.locator("[data-ai-question-answer]").last();
+  const quotes = answer.locator("[data-ai-question-quotes]");
+  await expect(quotes).toHaveJSProperty("open", false);
+  await expect(answer.locator('[data-nushi-reading-kind="source"] a').first()).toHaveAttribute("href", response.answer.citations[0].original.href);
+  await expect(answer.locator("[data-ai-question-sources]")).toContainText(response.answer.citations[0].author);
+  await quotes.locator("summary").click();
   await expect(page.getByRole("link", { name: labels.post_ask_original, exact: true })).toHaveAttribute("href", /\?orig=\d+.*#p-\d+:~:text=/);
   if (locale === "ja") await expect(page.getByRole("link", { name: labels.post_ask_translation, exact: true })).toBeVisible();
   expect(page.url()).not.toContain("PRIVATE_ASK_");

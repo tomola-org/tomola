@@ -1,3 +1,4 @@
+import { createTopic } from "~/lib/entries.server";
 import { afterEach, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { nushiFixture } from "./helpers/nushi";
@@ -101,4 +102,25 @@ it("publishes the current shelf link and pages history in reverse version order"
   expect(await markdown()).toMatch(/ai_materials:.*\/v\/nushi-test\/nushi/);
   await change(f, operator, "hide", 21);
   expect(await markdown()).not.toContain("ai_materials:");
+});
+
+it("withholds a shelf-based view on edit and the entire answer on withdrawal", async () => {
+  const f = await nushiFixture();
+  vi.stubEnv("VILLAGE_NUSHI_MATERIALS_PUBLIC", "1");
+  await createTopic(f.db, "nushi-follower", { title: "Orchard", body: "The orchard schedule could change.", lang: "en", village: f.village.slug });
+  await change(f, owner, "save", 0);
+  await processNushiRequest(f.db, f.request.id, { completer: { engine: "fake", model: "fake", async complete(req) {
+    const source = JSON.parse(req.user).materials.find((s: { id: string }) => s.id.startsWith("vm-"));
+    const citations = [{ sourceId: source.id, quote: source.original, ...(source.quoteLanguage ? { translatedQuote: "A translated passage." } : {}) }];
+    return { text: JSON.stringify({ status: "answered", readings: [
+      { kind: "source", text: "The schedule is a proposal.", citations },
+      { kind: "view", text: "I think it is still open.", citations },
+    ] }), inputTokens: 1, outputTokens: 1 };
+  } } });
+  const [answer] = await f.db.select().from(nushiAnswers);
+  expect(answer.answer.readings).toHaveLength(2);
+  await change(f, owner, "save", 1, shelfText + " The review is complete.");
+  expect(await readNushiAnswer(f.db, answer.id)).toMatchObject({ hidden: false, sourcesChanged: true, answer: { readings: [{ kind: "source" }] } });
+  await change(f, operator, "hide", 2);
+  expect(await readNushiAnswer(f.db, answer.id)).toMatchObject({ hidden: true, reason: "source_changed" });
 });

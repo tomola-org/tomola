@@ -123,5 +123,13 @@ it("keeps the Markdown prompt and original links for generated readings", async 
     expect(req.text).toBe(text);
     return fake.translate(req);
   } }, { text, from: "en", to: "ja", nushiReading: true });
-  expect(result).toMatchObject({ text: `[ja] ${text}`, flags: [], promptVersion: "translate-v14" });
+  expect(result).toMatchObject({ text: `[ja] ${text}`, flags: [], promptVersion: "translate-v15" });
+});
+
+it("preserves Nushi's voice separately from quoted authors in both translation modes", () => {
+  for (const nushiReading of ["source", "view"] as const) {
+    const { system } = buildTranslationPrompt({ text: "I disagree with @writer.", from: "en", to: "ja", nushiReading });
+    expect(system).toMatch(/first person.*@handle.*negation.*reservations.*disagreement.*speculation/);
+    expect(system.includes("own first-person view")).toBe(nushiReading === "view");
+  }
 });

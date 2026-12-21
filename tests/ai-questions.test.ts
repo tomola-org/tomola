@@ -172,7 +172,7 @@ it("keeps material instructions in data and rejects invented output without chan
   expect(await f.db.select().from(entries).where(eq(entries.kind, "reply"))).toEqual([]);
 });
 
-it.each(["corrected", "rejected", "bounded", "changed"] as const)("handles private verification with %s output and at most one retry", async mode => {
+it.each(["corrected", "rejected", "oversized", "changed"] as const)("handles private verification with %s output and at most one retry", async mode => {
   const f = await fixture();
   const question = "PRIVATE_QUESTION_SENTINEL";
   const answerText = "PRIVATE_ANSWER_SENTINEL";
@@ -181,7 +181,7 @@ it.each(["corrected", "rejected", "bounded", "changed"] as const)("handles priva
   const complete = vi.fn(async (req: Parameters<JsonCompleter["complete"]>[0]) => {
     const result = await original(req);
     const answer = JSON.parse(result.text);
-    if (mode === "bounded") answer.readings = Array.from({ length: AI_QUESTION_LIMITS.readings + 1 }, () => answer.readings[0]);
+    if (mode === "oversized") answer.readings = Array.from({ length: AI_QUESTION_LIMITS.readings + 1 }, () => answer.readings[0]);
     else if (complete.mock.calls.length === 1 || mode === "rejected") answer.readings[0].citations[0].quote = "PRIVATE_INVALID_QUOTE";
     if (mode === "changed") await f.db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, f.id));
     return { ...result, text: JSON.stringify(answer) };
@@ -189,22 +189,22 @@ it.each(["corrected", "rejected", "bounded", "changed"] as const)("handles priva
   engine.complete = complete;
   const log = vi.spyOn(console, "warn").mockImplementation(() => {});
   const result = await askPostQuestion(f.db, { ...f, topicId: f.id, question, language: "en", request: request(), env, completer: engine });
-  const success = mode === "corrected" || mode === "bounded";
+  const success = mode === "corrected";
   expect(result.ok).toBe(success);
   if (!result.ok) {
     expect(result.response.status).toBe(502);
     expect(await result.response.json()).toEqual({ error: "unverified" });
-  } else if (mode === "bounded") expect(result.response.answer.readings).toHaveLength(AI_QUESTION_LIMITS.readings);
-  const attempts = mode === "bounded" || mode === "changed" ? 1 : 2;
+  }
+  const attempts = mode === "changed" ? 1 : 2;
   expect(complete).toHaveBeenCalledTimes(attempts);
   if (attempts === 2) {
     expect(complete.mock.calls[1][0].user).toBe(complete.mock.calls[0][0].user);
-    expect(complete.mock.calls[1][0].system).toContain("exact verbatim contiguous substring");
+    expect(complete.mock.calls[1][0].system).toContain(mode === "oversized" ? "readings_count: 5, limit 4" : "exact verbatim contiguous substring");
     expect(complete.mock.calls[1][0].system).toContain("This is the only retry.");
   }
   expect(await questionEventCounts(f.db)).toMatchObject({ asked: 1, verification_failed: success ? 0 : 1 });
-  const failures = mode === "bounded" ? 0 : mode === "rejected" ? 2 : 1;
-  expect(log.mock.calls).toEqual(Array.from({ length: failures }, (_, i) => ["Private question verification failed", { reason: "quote_not_found", counts: { readings: 1, citations: 1 }, attempt: i + 1 }]));
+  const failures = mode === "oversized" || mode === "rejected" ? 2 : 1;
+  expect(log.mock.calls).toEqual(Array.from({ length: failures }, (_, i) => ["Private question verification failed", { ...(mode === "oversized" ? { reason: "readings_count", counts: { readings: 5, citations: 5 } } : { reason: "quote_not_found", counts: { readings: 1, citations: 1 } }), attempt: i + 1 }]));
   expect(JSON.stringify(log.mock.calls)).not.toContain("PRIVATE_");
 });
 
@@ -416,4 +416,29 @@ it("keeps literal titles and visible formula sources in post, reply and translat
   } };
   const result = await askPostQuestion(f.db, { topicId: f.id, userId: f.userId, question: "Which equation?", language: "ja", request: request(), env, completer: engine });
   expect(result.ok).toBe(true);
+});
+
+it("binds source and view kinds and a single follow-up to a receipt without changing legacy receipts", async () => {
+  const f = await fixture(), target = { kind: "post" as const, id: f.id };
+  const question = "What does this mean?";
+  const ask = (engine: JsonCompleter) => askPostQuestion(f.db, { ...f, topicId: f.id, question, language: "en", request: request(), env, completer: engine });
+  const legacy = await ask(completer());
+  if (!legacy.ok) throw new Error("Missing legacy answer");
+  expect(legacy.response.answer.readings[0]).not.toHaveProperty("kind");
+  expect(verifyQuestionReceipt(f.userId, target, question, legacy.response)).toBe(true);
+  await createReply(f.db, f.userId, f.id, { body: "Please clarify the second sentence.", lang: "en" });
+  const fake = completer();
+  const result = await ask({ ...fake, async complete(req) {
+    expect(JSON.parse(req.user).allowView).toBe(true);
+    const response = await fake.complete(req);
+    const source = JSON.parse(response.text).readings[0];
+    return { ...response, text: output({ readings: [{ ...source, kind: "source" }, { ...source, text: "I would start here.", kind: "view" }], questions: ["Which sentence?"] }) };
+  } });
+  if (!result.ok) throw new Error("Missing view");
+  expect(result.response.answer.readings[1].kind).toBe("view");
+  expect(verifyQuestionReceipt(f.userId, target, question, result.response)).toBe(true);
+  expect(await saveQuestionReport(f.db, f.userId, target, question, result.response, true)).toBe(true);
+  expect((await f.db.select().from(aiQuestionReports))[0].answer).toMatchObject({ answer: { readings: [{ kind: "source" }, { kind: "view" }] } });
+  result.response.answer.readings[1].kind = "source";
+  expect(verifyQuestionReceipt(f.userId, target, question, result.response)).toBe(false);
 });

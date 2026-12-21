@@ -23,7 +23,7 @@ export function nushiBody(value: NonNullable<Awaited<ReturnType<typeof readNushi
       ? "今回参照した投稿では見つかりませんでした。" + (askPerson ? "人のいまの考えや新しい同意は、その人への返信かメンションで聞いてください。" : "")
       : "Not found in the posts consulted this time." + (askPerson ? " Ask the person by reply or mention about current views or a new agreement." : ""));
   }
-  for (const reading of value.answer.readings) lines.push(`${readingMarkdown(reading.text)} ${reading.citations.map(index => `[${index}]`).join(" ")}`);
+  for (const reading of value.answer.readings) lines.push(`${reading.kind === "view" ? "[Nushi's view] " : ""}${readingMarkdown(reading.text)} ${reading.citations.map(index => `[${index}]`).join(" ")}`);
   value.answer.citations.forEach((citation, index) => {
     const label = value.labels.find(source => source.id === Number(/^e-(\d+)-/.exec(citation.sourceId)?.[1]));
     lines.push(`[${index + 1}] ${citation.sourceId.startsWith("vm-") ? m.village_material_owner_label() : citation.author} · ${label?.date.slice(0, 10) ?? ""}${label?.left ? " · author has left this village" : ""}`, `> ${citation.original.quote.replace(/\n/g, "\n> ")}\n${citation.original.href}`);

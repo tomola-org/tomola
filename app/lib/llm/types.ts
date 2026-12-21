@@ -56,8 +56,8 @@ export type TranslationRequest = {
   maskedSourceHash?: string;
   // Additional retry warning after the previous output failed structure checks; used by translateChecked.
   retryNote?: string;
-  // Generated readings use the original Markdown prompt in posts and chat.
-  nushiReading?: true;
+  // Legacy callers use true for a source reading.
+  nushiReading?: boolean | "source" | "view";
   // Only village chat translations may use preceding messages as context.
   chat?: { context: string[] };
   // The name or the description of a village: short plain text (not Markdown) that stands alone, translated without any context from other members' texts.

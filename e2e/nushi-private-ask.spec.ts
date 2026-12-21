@@ -53,7 +53,8 @@ test("an owner publishes a knowledge shelf, asks privately and explicitly discus
   await waitForClientRoute(page);
   await page.getByLabel(en.post_ask_question, { exact: true }).fill("What is the orchard schedule?");
   await expectPendingAnswer(page, page.getByRole("button", { name: en.post_ask_submit, exact: true }));
-  await expect(page.getByRole("heading", { name: en.village_material_owner_label })).toBeVisible();
+  await expect(page.locator("[data-ai-question-sources]")).toContainText(en.village_material_owner_label);
+  await expect(page.locator("[data-ai-question-quotes]")).toHaveJSProperty("open", false);
   await page.getByRole("button", { name: en.nushi_clear_conversation, exact: true }).click();
   await expect(page.locator("[data-ai-question-answer]")).toHaveCount(0);
   await page.goto("/t/new");
@@ -67,6 +68,7 @@ test("an owner publishes a knowledge shelf, asks privately and explicitly discus
   expect(requests).toBe(0);
   await expectPendingAnswer(page, page.getByRole("button", { name: en.nushi_workshop_send, exact: true }));
   await expect(page.locator("[data-ai-question-answer]")).toBeVisible();
+  await expect(page.locator("[data-ai-question-answer] ul.list-disc li").first()).toBeVisible();
   expect(requests).toBe(1);
   await expect(editor).toHaveValue("I think the orchard schedule needs a narrower scope.");
 });

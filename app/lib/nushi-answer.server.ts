@@ -19,7 +19,8 @@ export function verifyNushiAnswerResult(raw: string, materials: AiQuestionMateri
   try { value = parseQuestionJson(raw); }
   catch { return answerVerificationFailure("not_json"); }
   if (!value || typeof value !== "object" || Array.isArray(value)) return answerVerificationFailure("schema");
-  const { askPerson, ...answerData } = value as Record<string, unknown>;
+  const answerData = value as Record<string, unknown>;
+  const { askPerson } = answerData;
   if (askPerson !== undefined && typeof askPerson !== "boolean") return answerVerificationFailure("schema", value);
   let clarificationNeeded = false;
   if (destination === "chat") {
@@ -28,7 +29,7 @@ export function verifyNushiAnswerResult(raw: string, materials: AiQuestionMateri
     delete answerData.clarificationNeeded;
   }
   if (answerData.status === "not_confirmed" && answerData.readings === undefined) answerData.readings = [];
-  const result = verifyQuestionAnswerResult(JSON.stringify(answerData), materials, { ...options, allowReadingUrls: true });
+  const result = verifyQuestionAnswerResult(JSON.stringify(answerData), materials, { ...options, surface: destination, allowReadingUrls: options.allowReadingUrls ?? true });
   if (!result.ok) return result;
   const authors = new Set(materials.sources.map(source => source.author.normalize("NFKC").toLowerCase()).filter(author => author.startsWith("@")));
   // Match whole URLs so a supplied address never authorizes a longer, different address.

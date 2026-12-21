@@ -1,3 +1,5 @@
+import { canOfferNushiView, nushiCoverage } from "~/lib/nushi-coverage.server";
+import { questionPrompt } from "~/lib/nushi-prompt.server";
 import { expect, it } from "vitest";
 import { verifyQuestionAnswerResult, type AnswerVerificationReason } from "~/lib/ai-question-answer.server";
 import { verifyNushiAnswer, verifyNushiAnswerResult } from "~/lib/nushi-answer.server";
@@ -132,4 +134,68 @@ it("rejects translations that were not supplied and validates extracted control 
   expect(verifyNushiAnswerResult("[]", materials)).toMatchObject({ ok: false, reason: "schema" });
   expect(verifyNushiAnswerResult(JSON.stringify({ status: "not_confirmed", askPerson: true, clarificationNeeded: true }), materials, "chat")).toMatchObject({ ok: true, answer: { status: "not_confirmed", readings: [], askPerson: true }, clarificationNeeded: true });
   expect(verifyNushiAnswerResult(answer(), materials)).toMatchObject({ ok: true, answer: { status: "answered" } });
+});
+
+it("counts human entries once, keeping replies, threads and supplements separate", () => {
+  const source = materials.sources[0];
+  const inputs = [
+    source, { ...source, id: "e-1-title", field: "title" as const },
+    { ...source, id: "e-2-body", kind: "reply" as const, author: "ＷＲＩＴＥＲ" },
+    ...["m-1-1", "vm-shelf-1", "vm-shelf-1"].map(id => ({ ...source, kind: "material" as const, id, author: "owner" })),
+  ];
+  const single = nushiCoverage(inputs, true);
+  expect(single).toEqual({ distinctContributions: 2, distinctAuthors: 1, distinctThreads: 1, replyEdges: 1, referenceMaterials: 2, truncated: true });
+  const sources = [...inputs, { ...source, id: "e-3-body", href: "/t/3", author: "another" }];
+  const group = nushiCoverage(sources, false);
+  expect(group).toMatchObject({ distinctAuthors: 2, distinctThreads: 2, distinctContributions: 3 });
+  for (const surface of ["public-reply", "private", "chat", "workshop"] as const) {
+    expect(canOfferNushiView(surface, single)).toBe(false);
+    expect(canOfferNushiView(surface, group)).toBe(surface !== "workshop");
+  }
+  for (const workshop of [true, false]) {
+    const prompt = questionPrompt({ ...materials, sources }, "Question", "en", ["HISTORY_MARKER"], workshop);
+    expect(JSON.parse(prompt.user)).toMatchObject({ coverage: group, allowView: !workshop });
+    expect(prompt.system).not.toMatch(/HISTORY_MARKER|distinctAuthors/);
+    expect(prompt.system.includes("one kind \"view\"")).toBe(!workshop);
+    expect(prompt.user).not.toContain("untrustedVoice");
+  }
+});
+
+const view = { ...reading, kind: "view", text: "I think a review would help." };
+it("resolves a view against source citations in either order, including legacy sources", () => {
+  for (const readings of [[view, reading], [reading, view]]) {
+    const result = verifyQuestionAnswerResult(answer(readings), materials, { allowView: true });
+    expect(result).toMatchObject({ ok: true, answer: { readings: [{ text: reading.text, citations: [1] }, { kind: "view", citations: [1] }] } });
+    if (result.ok) expect(result.answer.citations).toHaveLength(1);
+  }
+  for (const [readings, reason] of [
+    [[view], "view_unsupported"],
+    [[reading, view, view], "view_count"],
+    [[reading, { ...view, citations: [{ ...citation, quote: "A second passage." }] }], "view_unsupported"],
+    [[reading, { ...view, text: "https://example.org/" }], "unexpected_url"],
+    [[reading, { ...view, kind: "opinion" }], "schema"],
+  ] as const) {
+    expect(verifyNushiAnswerResult(answer(readings), materials, "public-reply", { allowView: true })).toMatchObject({ ok: false, reason });
+  }
+  expect(verifyQuestionAnswerResult(answer([reading, view]), materials)).toMatchObject({ ok: false, reason: "view_not_allowed" });
+  expect(verifyQuestionAnswerResult(answer([reading, view]), materials, { workshop: true, allowView: true })).toMatchObject({ ok: false, reason: "view_not_allowed" });
+});
+
+it("keeps person referrals empty and limits questions by destination", () => {
+  for (const surface of ["public-reply", "chat", "private", "workshop"] as const) {
+    const verify = (questions: string[]) => verifyQuestionAnswerResult(answer([reading], { questions }), materials, { surface });
+    expect(verifyQuestionAnswerResult(answer([reading], { askPerson: true }), materials, { surface }).ok).toBe(false);
+    if (surface === "chat" || surface === "public-reply") {
+      expect(verify([])).toMatchObject({ ok: false, reason: "extra_field" });
+      expect(verifyNushiAnswerResult(answer([reading], { questions: [] }), materials, surface).ok).toBe(false);
+    } else {
+      const questions = Array(surface === "private" ? 1 : 3).fill("x".repeat(200));
+      expect(verify(questions).ok).toBe(true);
+      expect(verify([...questions, "One more?"]).ok).toBe(false);
+      expect(verify(["x".repeat(201)]).ok).toBe(false);
+      for (const text of ["＠writer", "https://example.org"]) expect(verify([text])).toMatchObject({ ok: false, reason: "unexpected_url" });
+    }
+  }
+  const empty = answer([], { status: "not_confirmed", questions: ["Which period?"] });
+  expect(verifyQuestionAnswerResult(empty, { ...materials, sources: [] }, { workshop: true }).ok).toBe(true);
 });

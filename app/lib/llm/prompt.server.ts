@@ -28,7 +28,7 @@ export const PROMPT_VERSION = "translate-v16";
 export const KEEP_LINK_MARKERS = "Keep each link marker (such as TMLINK1X2Z) exactly once in its original position while translating visible link labels and any quoted link titles.";
 export const CHAT_PROMPT_VERSION = "chat-v4";
 // Bump when the shared translation rules used for Nushi readings change.
-export const NUSHI_READING_TRANSLATION_PROMPT_VERSION = "translate-v14";
+export const NUSHI_READING_TRANSLATION_PROMPT_VERSION = "translate-v15";
 // village-v1: the name or description of a village, short plain text translated on its own. village-v2: see v12 above.
 export const VILLAGE_PROMPT_VERSION = "village-v2";
 export const INVITATION_NOTE_PROMPT_VERSION = "invitation-note-v1";
@@ -39,12 +39,13 @@ type TranslationPromptMode = Pick<TranslationRequest, "chat" | "village" | "invi
 export const usesPostTranslationPrompt = (req: TranslationPromptMode) => !req.chat && !req.village && !req.invitationNote && !req.figure && !req.nushiReading;
 export const isPostTitleTranslation = (req: TranslationPromptMode & Pick<TranslationRequest, "field">) => req.field === "title" && usesPostTranslationPrompt(req);
 export function promptVersionOf(req: TranslationPromptMode & { from?: SourceLang }): string {
+  if (req.nushiReading) return NUSHI_READING_TRANSLATION_PROMPT_VERSION;
   if (req.from === "other") return usesPostTranslationPrompt(req) ? "translate-other-v4" : "translate-other-v2";
   if (req.figure) return "figure-translation-v4";
   if (req.invitationNote) return INVITATION_NOTE_PROMPT_VERSION;
   if (req.chat) return CHAT_PROMPT_VERSION;
   if (req.village) return VILLAGE_PROMPT_VERSION;
-  return req.nushiReading ? NUSHI_READING_TRANSLATION_PROMPT_VERSION : PROMPT_VERSION;
+  return PROMPT_VERSION;
 }
 
 // Per-request nonce on delimiter tags such as `<source-3f9a…>`, preventing user-input closing tags from ending a section.
@@ -177,7 +178,11 @@ export function translationUserPrompt(req: TranslationRequest, nonce = newNonce(
 }
 
 export function buildTranslationPrompt(req: TranslationRequest, nonce = newNonce()): { system: string; user: string; nonce: string } {
-  const system = translationSystemPrompt(req.from, req.to, nonce, !!req.chat, req.village, !!req.invitationNote, !!req.terminology && !req.chat && !req.village && !req.invitationNote, !!req.figure, usesPostTranslationPrompt(req), isPostTitleTranslation(req));
+  let system = translationSystemPrompt(req.from, req.to, nonce, !!req.chat, req.village, !!req.invitationNote, !!req.terminology && !req.chat && !req.village && !req.invitationNote, !!req.figure, usesPostTranslationPrompt(req), isPostTitleTranslation(req));
+  if (req.nushiReading) {
+    const speaker = req.nushiReading === "view" ? "This is Nushi's own first-person view." : "This is Nushi's account of the cited posts.";
+    system += `\n${speaker} Preserve who says what. Distinguish Nushi's first person from each author's @handle. Preserve negation, conditions, reservations, agreement or disagreement and the exact degree of speculation. Never turn Nushi's view into a fact or a post author's claim.`;
+  }
   return { system, user: translationUserPrompt(req, nonce), nonce };
 }
 

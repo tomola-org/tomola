@@ -33,11 +33,12 @@ export type AiQuestionCitation = {
   original: { quote: string; lang: string; href: string };
   translation?: { quote: string; lang: Lang; href: string; stale: boolean; generated?: boolean };
 };
+export type AiQuestionReadingKind = "source" | "view";
 export type AiQuestionAnswer = {
   status: "answered" | "not_confirmed";
   askPerson?: boolean;
   questions?: string[];
-  readings: Array<{ text: string; citations: number[] }>;
+  readings: Array<{ kind?: AiQuestionReadingKind; text: string; citations: number[] }>;
   citations: AiQuestionCitation[];
 };
 export type AiQuestionContent = {

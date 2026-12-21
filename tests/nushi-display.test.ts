@@ -1,3 +1,4 @@
+import { AiQuestionAnswerView } from "~/components/ai-question-answer";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
@@ -281,4 +282,36 @@ it.each([2200, 2201])("counts paragraph breaks and translated length at the %s-c
   const shown = body.replace(reading, reading + "c".repeat(length - reading.length));
   const html = renderToStaticMarkup(createElement(ChatNushiBody, { parts: chatParts(shown), sources }));
   expect(html.includes("data-nushi-readings")).toBe(length > 2200);
+});
+
+it("labels the view after translation without moving source links in chat", () => {
+  const { body, sources } = chatAnswer("First [1]\n\n[Nushi’s take] My view");
+  const translated = body.replace("First", "A longer translated reading");
+  const html = renderToStaticMarkup(createElement(ChatNushiBody, { parts: chatParts(translated), sources: { ...sources, viewIndex: 1 } }));
+  const paragraphs = tags(html, "p");
+  expect(paragraphs[0].attrs["data-nushi-reading-kind"]).toBe("source");
+  expect(paragraphs[1].attrs["data-nushi-reading-kind"]).toBe("view");
+  expect(paragraphs[1].text).toContain(m.nushi_view_label());
+  expect(paragraphs[1].text).not.toContain("[Nushi");
+  expect(tags(paragraphs[1].html, "a")[0].text).toBe("[1]");
+});
+
+it("presents private prose and a follow-up before collapsed quotes with visible stale warnings", () => {
+  const labels = aiQuestionLabels();
+  const html = renderToStaticMarkup(createElement(AiQuestionAnswerView, { labels, content: {
+    scope: { replies: 1, sources: 1, truncated: true }, language: "en", engine: "fake", model: "fake", expiresAt: 1,
+    answer: {
+      status: "answered", readings: [{ text: "First.", citations: [1] }, { kind: "view", text: "My view.", citations: [1] }],
+      questions: ["Which year?"], citations: [{ sourceId: "e-1-body", author: "@writer", field: "body", kind: "post",
+        original: { lang: "ja", href: "/t/1", quote: "例" }, translation: { lang: "en", href: "/t/1?tr=1", quote: "Example", stale: true } }],
+    },
+  } }));
+  const [before, rest] = html.split("<details");
+  expect(before).toMatch(/First\..*data-nushi-reading-kind="view".*My view\..*Which year\?.*data-ai-question-sources.*@writer/);
+  expect(before).toContain(labels.view);
+  expect(before).toContain(labels.stale);
+  expect(before).not.toContain("blockquote");
+  expect(rest).toContain(labels.truncated);
+  expect(tags(html, "details")[0].attrs).not.toHaveProperty("open");
+  expect(tags(html, "blockquote").map(tag => tag.text)).toEqual(["例", "Example"]);
 });

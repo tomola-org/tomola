@@ -13,7 +13,7 @@ export const questionContentSchema = z.object({
     status: z.enum(["answered", "not_confirmed"]),
     askPerson: z.boolean().optional(),
     questions: z.array(questionText(200)).max(3).optional(),
-    readings: z.array(z.object({ text: questionText(AI_QUESTION_LIMITS.readingChars), citations: z.array(z.number().int().min(1).max(AI_QUESTION_LIMITS.citations)).max(AI_QUESTION_LIMITS.citations) }).strict()).max(AI_QUESTION_LIMITS.readings),
+    readings: z.array(z.object({ kind: z.enum(["source", "view"]).optional(), text: questionText(AI_QUESTION_LIMITS.readingChars), citations: z.array(z.number().int().min(1).max(AI_QUESTION_LIMITS.citations)).max(AI_QUESTION_LIMITS.citations) }).strict()).max(AI_QUESTION_LIMITS.readings),
     citations: z.array(z.object({
       sourceId: questionText(64), kind: z.enum(["post", "reply", "material"]), field: z.enum(["title", "body"]), author: questionText(128),
       original: passage,

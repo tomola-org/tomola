@@ -9,7 +9,7 @@ import { nushiEnabled } from "./nushi-config.server";
 import { isReason } from "./moderation";
 import type { Lang } from "./languages";
 
-export const NUSHI_ERROR_REASONS = ["missing_disagreement", "wrong_post", "lost_context", "other"] as const;
+export const NUSHI_ERROR_REASONS = ["missing_disagreement", "wrong_post", "lost_context", "view_misattributed", "unsupported_fact", "translation_changed_meaning", "other"] as const;
 export async function reportNushi(db: Db, reporterId: string, input: { answerId: number; kind: string; reason: string; note: string; consent: boolean }) {
   if (!input.note.includes("\0") && input.note.length <= 1000 && (input.kind === "moderation" ? isReason(input.reason) : input.kind === "error" && input.consent && (NUSHI_ERROR_REASONS as readonly string[]).includes(input.reason))) {
     const answer = await readNushiAnswer(db, input.answerId);

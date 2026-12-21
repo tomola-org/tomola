@@ -30,7 +30,9 @@ export function NushiAnswer({ answer: value, hide = false, member = false, back,
   });
   const content = <>
     {value.answer.status === "not_confirmed" && <p>{m.nushi_not_found()}{value.answer.askPerson !== false && <> {m.nushi_ask_person()}</>}</p>}
-    {value.answer.readings.map((reading, index) => <p key={index} lang={value.lang === "other" ? value.langCode ?? undefined : value.lang}>{reading.text} {reading.citations.map(number => <a key={number} data-nushi-reference aria-label={`[${number}] ${nushiSourceLabel(sources[number - 1])}`} className="ui-meta underline" href={sources[number - 1].href}>[{number}]</a>)}</p>)}
+    {value.answer.readings.map((reading, index) => <p key={index} data-nushi-reading-kind={reading.kind ?? "source"} lang={value.lang === "other" ? value.langCode ?? undefined : value.lang}>
+      {reading.kind === "view" && <span className="ui-meta text-muted-foreground me-1.5">{m.nushi_view_label()}</span>}
+      {reading.text} {reading.citations.map(number => <a key={number} data-nushi-reference aria-label={`[${number}] ${nushiSourceLabel(sources[number - 1])}`} className="ui-meta underline" href={sources[number - 1].href}>[{number}]</a>)}</p>)}
   </>;
   const long = value.answer.readings.reduce((n, reading) => n + reading.text.length, 0) > NUSHI_READINGS_FOLD_CHARS;
   return <article id={`nushi-${value.id}`} data-nushi-answer className="min-w-0 space-y-3 rounded border bg-muted/30 p-3 [overflow-wrap:anywhere]">
@@ -74,7 +76,15 @@ function NushiReport({ answerId, back }: { answerId: number; back: string }) {
 function NushiErrorReport({ answerId, back }: { answerId: number; back: string }) {
   return <details className="min-w-0 max-w-full open:basis-full"><summary className="cursor-pointer underline">{m.nushi_report_error()}</summary><form method="post" action="/nushi/action" className="space-y-2">
     <input type="hidden" name="intent" value="report" /><input type="hidden" name="answerId" value={answerId} /><input type="hidden" name="kind" value="error" /><input type="hidden" name="returnTo" value={back} />
-    <select name="reason" aria-label={m.nushi_report_error()} className="w-full max-w-full rounded border p-1"><option value="missing_disagreement">{m.nushi_error_missing_disagreement()}</option><option value="wrong_post">{m.nushi_error_wrong_post()}</option><option value="lost_context">{m.nushi_error_lost_context()}</option><option value="other">{reasonLabel("other")}</option></select>
+    <select name="reason" aria-label={m.nushi_report_error()} className="w-full max-w-full rounded border p-1">
+      <option value="missing_disagreement">{m.nushi_error_missing_disagreement()}</option>
+      <option value="wrong_post">{m.nushi_error_wrong_post()}</option>
+      <option value="lost_context">{m.nushi_error_lost_context()}</option>
+      <option value="view_misattributed">{m.nushi_error_view_misattributed()}</option>
+      <option value="unsupported_fact">{m.nushi_error_unsupported_fact()}</option>
+      <option value="translation_changed_meaning">{m.nushi_error_translation_changed_meaning()}</option>
+      <option value="other">{reasonLabel("other")}</option>
+    </select>
     <textarea name="note" maxLength={1000} aria-label={m.field_body()} className="w-full rounded border p-2" />
     <label className="block"><input type="checkbox" name="consent" value="1" required /> {m.nushi_report_consent()}</label><Button type="submit" variant="outline">{m.nushi_report_error()}</Button>
   </form></details>;

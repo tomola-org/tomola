@@ -6,10 +6,10 @@ import { z } from "zod";
 import type { Db } from "./db/client.server";
 import { AI_QUESTION_LIMITS, type AiQuestionError, type AiQuestionResponse, type AiQuestionTarget } from "./ai-questions";
 import { privateQuestionMaterials, privateSourcesCurrent, readableQuestionPost, questionVillage } from "./ai-question-materials.server";
-import { questionPrompt, questionText, resolveQuestionCompleter, verificationRetryNote, verifyQuestionAnswer, verifyQuestionAnswerResult } from "./ai-question-answer.server";
+import { questionPrompt, questionText, resolveQuestionCompleter } from "./ai-question-answer.server";
 import { questionResponseSchema, saveQuestionReport, signQuestionResponse, verifyQuestionReceipt } from "./ai-question-reports.server";
 import { countQuestionEvent, hitQuestionIpLimit, hitQuestionMemberLimit, markQuestionDraft } from "./ai-question-usage.server";
-import { meteredEngine } from "./llm/metering.server";
+import { completeNushiAnswer } from "./nushi-completion.server";
 import { BudgetPausedError } from "./llm/errors.server";
 import { budgetResumeAt } from "./llm/usage.server";
 import type { LlmEnv } from "./llm/types";
@@ -78,30 +78,12 @@ export async function askPostQuestion(db: Db, input: {
     const history = (input.history ?? []).slice(-3).filter(turn => verifyQuestionReceipt(input.userId, target, turn.question, turn.answer, now)).map(turn => ({ question: turn.question, answer: turn.answer.answer }));
     const completer = input.completer ?? resolveQuestionCompleter(env);
     const prompt = { ...questionPrompt(materials, input.question, input.language, history, input.workshop), signal: input.request.signal };
-    const metered = meteredEngine(db, { purpose: "ask", now, clock, env });
-    const { result } = await metered.complete(completer, prompt, async () => {
-      await countQuestionEvent(db, "ask", "asked", clock());
+    const verified = await completeNushiAnswer(db, completer, prompt, materials, {
+      destination: input.workshop ? "workshop" : "private", clock, env,
+      beforeFirst: async () => { await countQuestionEvent(db, "ask", "asked", clock()); },
+      canRetry: async () => await questionTargetAllowed(db, input.userId, target, !!input.workshop)
+        && await privateSourcesCurrent(db, target, materials, input.language, undefined, input.workshop),
     });
-    const verification = { workshop: input.workshop };
-    const verify = (raw: string) => {
-      const verified = verifyQuestionAnswerResult(raw, materials, verification);
-      if (verified.ok) return verified;
-      if (verified.reason === "readings_count" || verified.reason === "citations_count") {
-        const bounded = verifyQuestionAnswer(raw, materials, verification);
-        if (bounded) return { ok: true as const, answer: bounded };
-      }
-      return verified;
-    };
-    let verified = verify(result.text);
-    if (!verified.ok) {
-      console.warn("Private question verification failed", { reason: verified.reason, counts: verified.counts, attempt: 1 });
-      if (await questionTargetAllowed(db, input.userId, target, !!input.workshop) && await privateSourcesCurrent(db, target, materials, input.language, undefined, input.workshop)) {
-        const retryPrompt = { ...prompt, system: prompt.system + "\n" + verificationRetryNote(verified.reason) + "\nReturn a corrected answer in the exact required JSON shape using only the supplied materials. This is the only retry." };
-        const retry = await metered.complete(completer, retryPrompt);
-        verified = verify(retry.result.text);
-        if (!verified.ok) console.warn("Private question verification failed", { reason: verified.reason, counts: verified.counts, attempt: 2 });
-      }
-    }
     const answer = verified.ok ? verified.answer : null;
     const destination = answer && target.kind === "village" && !input.workshop ? await questionDraftDestination(db, input.userId, target, { answer }) : undefined;
     const citationsUnchanged = answer && await questionTargetAllowed(db, input.userId, target, !!input.workshop) && await privateSourcesCurrent(db, target, materials, input.language, answer, input.workshop);

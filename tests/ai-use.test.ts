@@ -108,6 +108,8 @@ describe("public AI use", () => {
     expect(aiUsePage("en", fake).nushi).toBeNull();
     expect(aiUseMarkdown(aiUsePage("en", fake))).not.toContain(m.nushi_description());
     expect(aiUsePage("en", { ...fake, VILLAGE_NUSHI: "1" }).nushi?.title).toBe(m.nushi_name());
+    const chatOnly = aiUsePage("en", { ...fake, VILLAGE_CHAT_NUSHI: "1" });
+    expect(chatOnly.nushi?.text).toContain(m.nushi_description());
     const both = aiUsePage("en", { ...fake, VILLAGE_NUSHI: "1", VILLAGE_CHAT_NUSHI: "1" });
     expect(both.nushi?.versions).toContain(`${NUSHI_PROMPT_VERSION} / ${CHAT_NUSHI_PROMPT_VERSION}`);
   });

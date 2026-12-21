@@ -22,13 +22,15 @@ export function createNushiTranslationHandlers() {
     const translateReading = nushiReadingTranslator(ctx.db, engine, { clock, signal: ctx.signal }, flag => HIDDEN_PRIMARY_FLAGS.includes(flag));
     try {
       const readings: string[] = [];
-      // Translate only generated summaries. Human quotations and destinations
+      // Translate source readings and the optional trailing view independently. Human quotations and destinations
       // retain their checked original and supplied translation side by side.
       for (const reading of value.answer.readings) {
         const current = await readNushiAnswer(ctx.db, id);
         if (!current || current.hidden) return;
-        const text = await translateReading({ text: reading.text, from: value.originalLang as SourceLang, to: lang });
-        if (text === null) return;
+        if (reading.kind === "view" && !current.answer.readings.some(item => item.kind === "view")) break;
+        const text = await translateReading({ text: reading.text, nushiReading: reading.kind ?? "source", from: value.originalLang as SourceLang, to: lang });
+        if (!text?.trim() && reading.kind === "view") break;
+        if (!text?.trim()) return;
         readings.push(text);
       }
       await ctx.db.transaction(async tx => {

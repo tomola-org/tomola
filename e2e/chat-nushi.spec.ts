@@ -125,6 +125,7 @@ test("chat AI keeps private access, explicit calls, quiet arrivals and ordinary 
   await readerContext.close();
   const answer = page.locator("[data-chat-nushi]");
   await expect(answer).toContainText("zcn_flow_caller");
+  await expect(answer.locator('[data-nushi-reading-kind="source"]').first()).toBeVisible();
   const sources = answer.locator("[data-nushi-sources]");
   await expect(sources).toBeVisible();
   await expect(sources).toContainText("zcn_flow_owner");

@@ -209,11 +209,11 @@ it.each(["true", null, 1, [], {}].map(askPerson => ({ askPerson })))("rejects a 
   expect((await f.db.select().from(nushiRequests))[0]).toMatchObject({ state: "failed", failure: "unverified" });
 });
 
-it("ignores a person flag on a sourced answer", async () => {
+it("rejects a person flag on a sourced answer", async () => {
   const f = await nushiFixture(), fake = resolveNushiCompleter();
   await processNushiRequest(f.db, f.request.id, { completer: { ...fake, async complete(req) {
     const result = await fake.complete(req);
     return { ...result, text: JSON.stringify({ ...JSON.parse(result.text), askPerson: true }) };
   } } });
-  expect((await f.db.select().from(nushiAnswers))[0].answer).not.toHaveProperty("askPerson");
+  expect(await f.db.select().from(nushiAnswers)).toHaveLength(0);
 });

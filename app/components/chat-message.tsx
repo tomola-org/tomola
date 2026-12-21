@@ -134,11 +134,15 @@ export function ChatNushiBody({ parts, sources, truncated, tabIndex }: { parts: 
   const notice = truncated && <span data-nushi-truncated>{m.nushi_truncated()}</span>;
   if (structured) {
     const delta = text.length - sources.bodyLength;
-    const readings = text.slice(0, sources.citationRanges[0][0] + delta).trimEnd().split("\n\n").map(reading => {
+    const readings = text.slice(0, sources.citationRanges[0][0] + delta).trimEnd().split("\n\n").map((reading, index) => {
+      const view = sources.viewIndex === index;
+      if (view) reading = reading.replace(/^\[[^\n\]]+\] /, "");
       const match = /^(.*?)( (?:\[\d+\] ?)+)$/s.exec(reading);
-      return { text: match ? match[1] : reading, references: match?.[2].trim().split(" ") ?? [] };
+      return { view, text: match ? match[1] : reading, references: match?.[2].trim().split(" ") ?? [] };
     });
-    const content = readings.map((reading, index) => <p key={index} dir="auto" className="whitespace-pre-wrap">{renderParts(chatParts(reading.text))} {reading.references.map((reference, i) => {
+    const content = readings.map((reading, index) => <p key={index} data-nushi-reading-kind={reading.view ? "view" : "source"} dir="auto" className="whitespace-pre-wrap">
+      {reading.view && <span className="ui-meta text-muted-foreground me-1.5">{m.nushi_view_label()}</span>}
+      {renderParts(chatParts(reading.text))} {reading.references.map((reference, i) => {
       const source = citations[Number(reference.slice(1, -1)) - 1];
       return source ? <a key={i} data-nushi-reference tabIndex={tabIndex} aria-label={`${reference} ${nushiSourceLabel(source)}`} className="ui-meta underline" href={source.href}>{reference}</a> : reference;
     })}</p>);

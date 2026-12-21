@@ -40,7 +40,7 @@ it("keeps the public prompt as the default while selecting a private chat destin
   const postPrompt = questionPrompt(input.materials, "What is supported?", input.language);
   for (const prompt of [publicPrompt, postPrompt]) {
     expect(prompt.system).toMatch(/one strongest supporting passage.*at most two/);
-    expect(prompt.system).toMatch(/no more than four citations overall/);
+    expect(prompt.system).toContain("1–3 citations");
     expect(prompt.system).toMatch(/conditions and reservations in the reading text itself/);
     expect(prompt.system).toContain("In reading text, use @ only for writers supplied in a material's author field; refer to other people mentioned in posts or earlier AI replies, and to terms such as property or 10am, without @.");
   }
@@ -51,7 +51,15 @@ it("keeps the public prompt as the default while selecting a private chat destin
   expect(chatPrompt.system).toContain("This answer will be a private chat AI reply");
   expect(publicPrompt.system).toContain("When the question refers to the calling topic itself");
   expect(chatPrompt.system).not.toContain("When the question refers to the calling topic itself");
-  expect(chatPrompt.system).toContain("you may add askPerson as a JSON boolean");
+  expect(chatPrompt.system).toContain("clarificationNeeded");
+  expect(chatPrompt.system).toContain("150 Japanese characters or 50 English words");
+  expect(publicPrompt.system).toContain("220 Japanese characters or 75 English words");
+  expect(postPrompt.system).toContain("260 Japanese characters or 85 English words");
+  for (const prompt of [publicPrompt, chatPrompt, postPrompt]) {
+    expect(prompt.system).toContain('"askPerson":true');
+    expect(prompt.system).toContain('Use only kind "source"');
+    expect(JSON.parse(prompt.user).allowView).toBe(false);
+  }
   for (const prompt of [publicPrompt, chatPrompt]) expect(prompt.system).toContain('return "readings":[] even when nothing is found; never omit required fields');
   for (const prompt of [publicPrompt, chatPrompt]) {
     expect(prompt.system).toContain(`at most ${AI_QUESTION_LIMITS.readings} readings, each at most ${AI_QUESTION_LIMITS.readingChars} characters`);
@@ -63,7 +71,7 @@ it("keeps the public prompt as the default while selecting a private chat destin
     expect(prompt.system).toMatch(/Do not return not_confirmed merely because an answer available/);
     expect(prompt.system).toMatch(/Name each cited post's author.*exactly as given in that material's author field/);
     expect(prompt.system).toContain("Never add @ to an author field that does not contain it");
-    expect(prompt.system.split("In reading text, use @ only for writers supplied in a material's author field; refer to other people mentioned in posts or earlier AI replies, and to terms such as property or 10am, without @.")).toHaveLength(3);
+    expect(prompt.system.split("In reading text, use @ only for writers supplied in a material's author field; refer to other people mentioned in posts or earlier AI replies, and to terms such as property or 10am, without @.")).toHaveLength(2);
   }
 });
 it("defaults off, separates its budget, and excludes language and closed villages", () => {
@@ -373,22 +381,29 @@ it("escapes generated text in native server-rendered cards and forms", async () 
   expect(html.controls).toContain('method="post"');
 });
 
-it.each([false, true])("publishes a size retry with bounded=%s scope and one daily reservation per key", async bounded => {
+it.each([false, true])("handles persistent=%s size overflow and one daily reservation per key", async persistent => {
   const f = await nushiFixture(), fake = resolveNushiCompleter();
   vi.spyOn(console, "info").mockImplementation(() => {});
   const complete = vi.fn(async (req: Parameters<typeof fake.complete>[0]) => {
     const source = JSON.parse(req.user).materials.find((s: { id: string }) => s.id === `e-${f.source}-body`);
-    const quotes = [...new Set(Array.from({ length: source.original.length }, (_, i) => source.original.slice(0, i + 1).trim()))].filter(Boolean).slice(0, complete.mock.calls.length === 1 || bounded ? 9 : 8);
+    const quotes = [...new Set(Array.from({ length: source.original.length }, (_, i) => source.original.slice(0, i + 1).trim()))].filter(Boolean).slice(0, complete.mock.calls.length === 1 || persistent ? 9 : 8);
     return { text: JSON.stringify({ status: "answered", readings: [{ text: "The orchard needs public review.", citations: quotes.map(quote => ({ sourceId: source.id, quote })) }] }), inputTokens: 10, outputTokens: 10 };
   });
-  const answer = await published(f, { ...fake, complete });
+  await processNushiRequest(f.db, f.request.id, { completer: { ...fake, complete } });
+  const [answer] = await f.db.select().from(nushiAnswers);
+  if (persistent) {
+    expect(answer).toBeUndefined();
+    expect((await f.db.select().from(nushiRequests))[0].failure).toBe("unverified");
+    expect(complete).toHaveBeenCalledTimes(2);
+    return;
+  }
   expect(complete).toHaveBeenCalledTimes(2);
   expect(answer.answer.citations).toHaveLength(8);
-  expect(answer.scope.truncated).toBe(bounded);
+  expect(answer.scope.truncated).toBe(false);
   const view = await readNushiAnswer(f.db, answer.id);
   expect(view).not.toBeNull();
   const html = renderNushiAnswerPage(view!, { hide: false, citations: true }, false);
-  expect(html.includes("data-nushi-truncated")).toBe(bounded);
+  expect(html.includes("data-nushi-truncated")).toBe(false);
   expect((await f.db.select().from(nushiReservations)).filter(row => row.key === "member:nushi-caller")).toHaveLength(1);
   expect((await f.db.select().from(llmUsage)).filter(row => row.model === fake.model)).toHaveLength(2);
 });

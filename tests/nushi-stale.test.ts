@@ -1,3 +1,4 @@
+import { reportNushi } from "~/lib/nushi-reports.server";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { and, eq, isNull } from "drizzle-orm";
@@ -5,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { PG_MODE } from "./helpers/pg-test";
 import { nushiFixture } from "./helpers/nushi";
 import { createReply, createTopic, editEntry } from "~/lib/entries.server";
-import { entries, entryRevisions, jobs, nushiAnswers, nushiRequests, nushiSources, nushiTranslations, translations, villages } from "~/lib/db/schema";
+import { entries, entryRevisions, jobs, nushiAnswers, nushiReports, nushiRequests, nushiSources, nushiTranslations, translations, villages } from "~/lib/db/schema";
 import { canRefreshNushi, nushiCounts, processNushiRequest, readNushiAnswer, requestNushiAgain, resolveNushiCompleter, threadNushi } from "~/lib/nushi.server";
 import { nushiBody, nushiMarkdownBlocks } from "~/lib/nushi-markdown.server";
 import { NushiAnswer } from "~/components/nushi";
@@ -410,4 +411,60 @@ it.each(["translation", "language"])("refuses error evidence when the original %
   expect(await f.db.select().from(nushiReports)).toHaveLength(0);
   expect(await reportNushi(f.db, "nushi-follower", { answerId: answer.id, kind: "moderation", reason: "other", note: "Review this answer.", consent: false })).toBe(true);
   expect((await f.db.select().from(nushiReports))[0].evidence).toBeNull();
+});
+
+it("keeps a cited take distinct through translation, reports, Markdown and source edits", async () => {
+  const f = await nushiFixture();
+  const reply = await createReply(f.db, "nushi-follower", f.source, { body: "Orchard review could wait until harvest.", lang: "en" });
+  if (!reply.ok) throw new Error(reply.error);
+  vi.spyOn(literalSearch, "findLiteral").mockResolvedValue([f.source, reply.id].map(id => ({ id, threadId: f.source })) as Awaited<ReturnType<typeof literalSearch.findLiteral>>);
+  vi.spyOn(semanticSearch, "findSimilar").mockResolvedValue([]);
+  const citations = [{ sourceId: `e-${f.source}-body`, quote: "The orchard plan needs public review." },
+    { sourceId: `e-${reply.id}-body`, quote: "Orchard review could wait until harvest." }];
+  const readings = [
+    { kind: "source", text: "The posts differ on timing.", citations },
+    { kind: "view", text: "I favor an earlier review.", citations },
+  ];
+  await processNushiRequest(f.db, f.request.id, { completer: { ...resolveNushiCompleter(), async complete(req) {
+    expect(JSON.parse(req.user)).toMatchObject({ allowView: true, coverage: { distinctAuthors: 2, replyEdges: 1 } });
+    return { text: JSON.stringify({ status: "answered", readings }), inputTokens: 1, outputTokens: 1 };
+  } } });
+  const [answer] = await f.db.select().from(nushiAnswers);
+  const original = (await readNushiAnswer(f.db, answer.id))!;
+  expect(nushiBody(original)).toContain("[Nushi's view] I favor an earlier review. [1] [2]");
+  expect(renderToStaticMarkup(createElement(NushiAnswer, { answer: original }))).toContain('data-nushi-reading-kind="view"');
+  for (const [reporter, reason] of [["nushi-owner", "view_misattributed"], ["nushi-caller", "unsupported_fact"], ["nushi-follower", "translation_changed_meaning"]]) {
+    const report = { answerId: answer.id, kind: "error", reason, note: "" };
+    expect(await reportNushi(f.db, reporter, { ...report, consent: false })).toBe(false);
+    expect(await reportNushi(f.db, reporter, { ...report, consent: true })).toBe(true);
+  }
+  const reports = await f.db.select().from(nushiReports);
+  expect(reports).toHaveLength(3);
+  for (const report of reports) expect(report.evidence).toMatchObject({ answer: { readings: [{ kind: "source" }, { kind: "view" }] } });
+  const [job] = await f.db.select().from(jobs).where(eq(jobs.dedupeKey, `nushi-translation:${answer.id}:ja`));
+  await createNushiTranslationHandlers().translate_nushi(job, { db: f.db, now: new Date() });
+  const translated = (await readNushiAnswer(f.db, answer.id, "ja"))!;
+  expect(nushiBody(translated)).toContain("[Nushi's view] \\[ja] I favor");
+  const [saved] = await f.db.select().from(nushiTranslations);
+  for (const missing of [[], [""], [" "]]) {
+    await f.db.update(nushiTranslations).set({ readings: [saved.readings[0], ...missing] });
+    const partial = (await readNushiAnswer(f.db, answer.id, "ja"))!;
+    expect(partial).toMatchObject({ hidden: false, answer: { readings: [{ text: saved.readings[0] }] } });
+    expect(nushiBody(partial)).not.toContain("I favor");
+  }
+  await f.db.update(nushiTranslations).set({ readings: saved.readings });
+  await edit({ ...f, answer }, reply.id);
+  for (const flag of [true, false]) {
+    await f.db.update(nushiAnswers).set({ sourcesChanged: flag });
+    for (const lang of ["en", "ja"] as const) {
+      const current = (await readNushiAnswer(f.db, answer.id, lang))!;
+      expect(current).toMatchObject({ hidden: false, sourcesChanged: true, answer: { readings: [{ kind: "source" }] } });
+      const html = renderToStaticMarkup(createElement(NushiAnswer, { answer: current }));
+      expect(html).toContain("data-nushi-stale");
+      expect(html).not.toContain("I favor");
+      expect((await nushiMarkdownBlocks(f.db, f.topic, [f.topic], lang)).join("\n")).not.toContain("I favor");
+    }
+  }
+  await f.db.update(nushiAnswers).set({ answer: { ...answer.answer, readings: answer.answer.readings.slice(1) } });
+  expect(await readNushiAnswer(f.db, answer.id)).toMatchObject({ hidden: true, reason: "source_changed" });
 });

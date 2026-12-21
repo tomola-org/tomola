@@ -78,14 +78,14 @@ it("shares private budgets and receipts, provides owner materials and keeps hist
   expect(await f.db.select().from(drafts)).toMatchObject([{ kind: "topic", body: "PRIVATE_QUESTION_MARKER", villageId: target.id }]);
 });
 
-it("rejects invented sources, arbitrary addresses and handles before bounding excessive citation counts", () => {
+it("rejects invented sources, arbitrary addresses and handles and excessive citation counts", () => {
   const materials: AiQuestionMaterials = { sources: [{ id: "e-1-body", kind: "post", field: "body", author: "@writer", lang: "en", original: "A public passage.", href: "/t/1", sourceHash: "hash" }], scope: { sources: 1, replies: 0, truncated: false } };
   const reading = { text: "The post discusses this.", citations: [{ sourceId: "e-1-body", quote: "A public passage." }] };
   for (const [text, reason] of [["Visit www.example.invalid.", "unexpected_url"], ["@unknown agrees.", "unknown_author"]]) {
     expect(verifyQuestionAnswerResult(JSON.stringify({ status: "answered", readings: [{ ...reading, text }] }), materials)).toMatchObject({ ok: false, reason });
   }
   const readings = Array.from({ length: 6 }, () => reading);
-  expect(verifyQuestionAnswer(JSON.stringify({ status: "answered", readings }), materials)?.readings).toHaveLength(4);
+  expect(verifyQuestionAnswer(JSON.stringify({ status: "answered", readings }), materials)).toBeNull();
   expect(verifyQuestionAnswer(JSON.stringify({ status: "answered", readings: [...readings, { ...reading, citations: [{ sourceId: "history-1", quote: "A public passage." }] }] }), materials)).toBeNull();
 });
 

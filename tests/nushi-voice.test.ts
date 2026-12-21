@@ -1,4 +1,6 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { setTestMessages } from "./stubs/paraglide-messages";
+import { jsonMessages } from "./helpers/messages-json";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { nushiFixture } from "./helpers/nushi";
 import { addMember } from "./helpers/db";
@@ -19,9 +21,9 @@ import { notificationHref } from "~/lib/notification-opening.server";
 import { DELETED_MEMBER_HANDLE } from "~/lib/deleted-member";
 import type { Actor } from "~/lib/moderation.server";
 
-vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
+beforeEach(() => setTestMessages(jsonMessages()));
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+afterEach(() => { setTestMessages(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 const operator: Actor = { id: "voice-operator", scope: { operator: true, langs: [] } };
 async function fixture() {
   const f = await nushiFixture();
@@ -123,7 +125,8 @@ it.each(["valid", "foreign", "quote", "url"])("keeps hostile style out of retrie
     const data = JSON.parse(req.user);
     expect(data.untrustedVoice.text).toBe(text);
     expect(data.materials).toEqual(JSON.parse(nushiPrompt(input).user).materials);
-    expect(data.coverage).toEqual(input.materials.scope);
+    expect(data.coverage).toEqual(JSON.parse(nushiPrompt(input).user).coverage);
+    expect(data.allowView).toBe(false);
     expect(JSON.stringify(data.materials)).not.toContain("FOREIGN_VOICE_MARKER");
     const source = data.materials.find((s: { id: string }) => s.id === `e-${f.source}-body`);
     return { text: JSON.stringify({ status: "answered", readings: [{ text: output === "url" ? "See https://example.org." : `${source.author} describes the orchard conditions and disagreement.`, citations: [{ sourceId: output === "foreign" ? `e-${foreign.id}-body` : source.id, quote: output === "quote" ? "A fabricated quotation." : source.original }] }] }), inputTokens: 20, outputTokens: 20 };

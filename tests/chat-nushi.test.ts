@@ -1,5 +1,7 @@
 import { PG_MODE } from "./helpers/pg-test";
-import { afterEach, expect, it, vi } from "vitest";
+import { setTestMessages } from "./stubs/paraglide-messages";
+import { jsonMessages } from "./helpers/messages-json";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { addMember, createTestDb } from "./helpers/db";
 import { consentChatMembers } from "./helpers/chat-consent";
@@ -22,9 +24,9 @@ import { assertNushiConfig, chatNushiLimits, nushiLimits } from "~/lib/nushi-con
 import { createChatTranslationHandlers } from "~/lib/jobs/chat-translation-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
 
-vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
+beforeEach(() => setTestMessages(jsonMessages()));
 
-afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+afterEach(() => { setTestMessages(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 async function world() {
   vi.stubEnv("VILLAGES", "1"); vi.stubEnv("VILLAGE_CHAT", "1"); vi.stubEnv("VILLAGE_CHAT_NUSHI", "1"); vi.stubEnv("VILLAGE_NUSHI", "0"); vi.stubEnv("PUBLIC_READING", "1"); vi.stubEnv("TRANSLATION_PRIMARY", "fake");
   const db = await createTestDb();
@@ -74,19 +76,24 @@ it("publishes a private source guide without an AI member or human unread/search
   expect((await w.db.select().from(notifications)).filter(n => n.chatMessageId === reply.id)).toEqual([]);
 });
 
-it.each([false, true])("publishes a chat size retry with bounded=%s scope and unchanged message storage", async bounded => {
+it.each([false, true])("handles persistent=%s chat overflow before saving a message", async persistent => {
   const w = await world(), c = await w.call(), fake = resolveNushiCompleter();
   vi.spyOn(console, "info").mockImplementation(() => {});
   const complete = vi.fn(async (req: Parameters<typeof fake.complete>[0]) => {
     expect(req.system).toContain(CHAT_NUSHI_PROMPT_VERSION);
     const source = JSON.parse(req.user).materials.find((s: { id: string }) => s.id === `e-${w.source}-body`);
-    const quotes = [...new Set(Array.from({ length: source.original.length }, (_, i) => source.original.slice(0, i + 1).trim()))].filter(Boolean).slice(0, complete.mock.calls.length === 1 || bounded ? 9 : 8);
+    const quotes = [...new Set(Array.from({ length: source.original.length }, (_, i) => source.original.slice(0, i + 1).trim()))].filter(Boolean).slice(0, complete.mock.calls.length === 1 || persistent ? 9 : 8);
     return { text: JSON.stringify({ status: "answered", readings: [{ text: "The orchard needs public review.", citations: quotes.map(quote => ({ sourceId: source.id, quote })) }] }), inputTokens: 10, outputTokens: 10 };
   });
   await processChatNushiRequest(w.db, c.request.id, { completer: { ...fake, complete } });
   expect(complete).toHaveBeenCalledTimes(2);
   const [answer] = await w.db.select().from(chatMessages).where(eq(chatMessages.authorKind, "nushi"));
-  expect(answer.nushiShape?.scope?.truncated).toBe(bounded);
+  if (persistent) {
+    expect(answer).toBeUndefined();
+    expect((await w.db.select().from(chatNushiRequests))[0].failure).toBe("unverified");
+    return;
+  }
+  expect(answer.nushiShape?.scope?.truncated).toBe(false);
   expect(answer.nushiShape?.citationRanges).toHaveLength(8);
   expect(answer.body).toContain("[1] @@zcn_owner ·");
   expect((await w.db.select().from(chatNushiReservations)).filter(row => row.key === "member:zcn_caller")).toHaveLength(1);
@@ -95,7 +102,7 @@ it.each([false, true])("publishes a chat size retry with bounded=%s scope and un
   if (presented.consentRequired) throw new Error("Consent missing");
   const shown = presented.messages.find(message => message.id === answer.id)!;
   if (shown.deleted) throw new Error("Unexpected deleted answer");
-  expect(shown.nushi?.truncated).toBe(bounded);
+  expect(shown.nushi?.truncated).toBe(false);
   const shape = answer.nushiShape!;
   await w.db.update(chatMessages).set({ nushiShape: { status: shape.status, ranges: shape.ranges } }).where(eq(chatMessages.id, answer.id));
   const page = (await chatPage(w.db, "zcn_reader", w.village.slug!))!;
@@ -106,11 +113,11 @@ it.each([false, true])("publishes a chat size retry with bounded=%s scope and un
   expect(legacy.parts.map(part => part.text).join("")).toBe(answer.body);
 });
 
-it("ignores person and clarification flags on a sourced chat answer", async () => {
+it("ignores a clarification flag on a sourced chat answer", async () => {
   const w = await world(), c = await w.call(), fake = resolveNushiCompleter();
   await processChatNushiRequest(w.db, c.request.id, { completer: { ...fake, async complete(req) {
     const result = await fake.complete(req);
-    return { ...result, text: JSON.stringify({ ...JSON.parse(result.text), askPerson: true, clarificationNeeded: true }) };
+    return { ...result, text: JSON.stringify({ ...JSON.parse(result.text), clarificationNeeded: true }) };
   } } });
   const [answer] = await w.db.select().from(chatMessages).where(eq(chatMessages.authorKind, "nushi"));
   expect(answer.nushiShape).toMatchObject({ status: "answered" });
@@ -546,4 +553,25 @@ it("assigns separate change cursors when one source withdraws more answers than 
   expect(second.messages).toHaveLength(1);
   expect(new Set([...first.messages, ...second.messages].map(message => message.id)).size).toBe(101);
   expect(JSON.stringify([first, second])).not.toContain("OLD_AI_QUOTE");
+});
+
+it("translates the chat take independently and keeps the original quote block", async () => {
+  const w = await world();
+  await createTopic(w.db, "zcn_reader", { title: "Orchard review", body: "The orchard review could wait.", lang: "en", village: w.village.slug });
+  const c = await w.call();
+  const citations = [{ sourceId: `e-${w.source}-body`, quote: "The orchard needs public review." }];
+  await processChatNushiRequest(w.db, c.request.id, { completer: { ...resolveNushiCompleter(), async complete(req) {
+    expect(JSON.parse(req.user).allowView).toBe(true);
+    const readings = [{ text: "A public\n\nreview.", citations }, { kind: "view", text: "I agree.", citations }];
+    return { text: JSON.stringify({ status: "answered", readings }), inputTokens: 1, outputTokens: 1 };
+  } } });
+  const [answer] = await w.db.select().from(chatMessages).where(eq(chatMessages.authorKind, "nushi"));
+  expect(answer.nushiShape?.viewIndex).toBe(1);
+  const { translateChatNushi } = await import("~/lib/chat-nushi-translation.server");
+  const translated = await translateChatNushi(w.db, answer, "ja", { clock: () => new Date() });
+  expect(translated.text).toContain(`[${m.nushi_view_label({}, { locale: "ja" })}] [ja] I agree. [1]`);
+  expect(translated.text.endsWith(answer.body.slice(answer.nushiShape!.ranges[1][1]))).toBe(true);
+  const page = (await chatPage(w.db, "zcn_reader", w.village.slug!))!;
+  if (page.consentRequired) throw new Error("Missing consent");
+  expect(page.messages.find(message => message.id === answer.id)).toMatchObject({ nushi: { sources: { viewIndex: 1 } } });
 });

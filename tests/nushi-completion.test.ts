@@ -16,7 +16,7 @@ const raw = (readings = [reading()], extra = {}) => JSON.stringify({ status: "an
 const nine = raw([reading([1, 2, 3, 4, 5]), reading([6, 7, 8, 9])]);
 const prompt = { system: "Use only supplied evidence.", user: "SAME_MATERIALS", maxOutputTokens: limits.outputTokens };
 
-async function run(outputs: string[], destination: "public-reply" | "chat" = "public-reply") {
+async function run(outputs: string[], destination: "public-reply" | "chat" | "private" = "public-reply") {
   const db = await createTestDb();
   const info = vi.spyOn(console, "info").mockImplementation(() => {});
   const complete = vi.fn(async (_req: CompleteRequest) => ({ text: outputs[Math.min(complete.mock.calls.length - 1, outputs.length - 1)], inputTokens: 1000, outputTokens: 200 }));
@@ -39,16 +39,32 @@ it.each(["public-reply", "chat"] as const)("regenerates once for nine citations 
   expect(JSON.stringify(r.info.mock.calls)).not.toMatch(/Passage|orchard|SAME_MATERIALS/);
 });
 
-it("retains the first readings and citations in order, drops unsupported readings, and marks the scope", async () => {
-  const oversized = raw([reading([1, 2, 3, 4, 5, 6], "First"), reading([7, 8, 9], "Second"), reading([10], "Third"), reading([2, 10], "Fourth"), reading([1], "Fifth")]);
+it("never salvages an oversized answer by discarding later sources", async () => {
+  const oversized = raw([reading([1, 2, 3, 4, 5, 6]), reading([7, 8, 9]), reading([10]), reading([2, 10]), reading([1])]);
   const r = await run([oversized, oversized]);
   expect(r.complete).toHaveBeenCalledTimes(2);
-  expect(r.result).toMatchObject({ ok: true, truncated: true, answer: { readings: [
-    { text: "First", citations: [1, 2, 3, 4, 5, 6] }, { text: "Second", citations: [7, 8] }, { text: "Fourth", citations: [2] },
-  ] } });
-  if (!r.result.ok) throw new Error("Expected verified output");
-  expect(r.result.answer.citations.map(c => c.sourceId)).toEqual(Array.from({ length: 8 }, (_, i) => `e-${i + 1}-body`));
-  expect(r.info.mock.calls.map(call => call[0])).toEqual(["Nushi answer regeneration", "Nushi answer bounded"]);
+  expect(r.result).toMatchObject({ ok: false, truncated: false });
+  expect(r.complete.mock.calls[1][0].system).toMatch(/decoration.*follow-up questions.*view.*conditions.*dissent.*attribution/);
+});
+
+it.each(["chat", "public-reply", "private"] as const)("only drops an invalid view after retrying %s and rechecks all sources", async destination => {
+  const view = { ...reading([2], "I disagree."), kind: "view" };
+  const invalid = raw([view, reading()]);
+  const r = await run([invalid, invalid], destination);
+  expect(r.complete).toHaveBeenCalledTimes(2);
+  expect(r.complete.mock.calls[1][0].system).toContain(verificationRetryNote("view_not_allowed"));
+  expect(r.result).toMatchObject({ ok: true, truncated: false, answer: { readings: [{ text: reading().text, citations: [1] }] } });
+  for (const source of [reading([1], "@outsider"), reading([1], "Visit https://example.org"), reading([1], "x".repeat(1201)), reading([1,2,3,4,5,6,7,8,9]), { ...reading(), citations: [{ ...cite(1), quote: "wrong" }] }]) {
+    const rejected = await run([invalid, raw([source, view])], destination);
+    expect(rejected.result.ok).toBe(false);
+    expect(rejected.complete).toHaveBeenCalledTimes(2);
+  }
+});
+
+it("accepts prose beyond the soft target without a retry", async () => {
+  const r = await run([raw([reading([1], "x".repeat(500))])], "chat");
+  expect(r.complete).toHaveBeenCalledTimes(1);
+  expect(r.result).toMatchObject({ ok: true, truncated: false });
 });
 
 it.each([
