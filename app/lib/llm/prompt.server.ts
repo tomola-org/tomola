@@ -28,7 +28,7 @@ export const PROMPT_VERSION = "translate-v16";
 export const KEEP_LINK_MARKERS = "Keep each link marker (such as TMLINK1X2Z) exactly once in its original position while translating visible link labels and any quoted link titles.";
 export const CHAT_PROMPT_VERSION = "chat-v4";
 // Bump when the shared translation rules used for Nushi readings change.
-export const NUSHI_READING_TRANSLATION_PROMPT_VERSION = "translate-v15";
+export const NUSHI_READING_TRANSLATION_PROMPT_VERSION = "translate-nushi-v2";
 // village-v1: the name or description of a village, short plain text translated on its own. village-v2: see v12 above.
 export const VILLAGE_PROMPT_VERSION = "village-v2";
 export const INVITATION_NOTE_PROMPT_VERSION = "invitation-note-v1";
@@ -181,7 +181,7 @@ export function buildTranslationPrompt(req: TranslationRequest, nonce = newNonce
   let system = translationSystemPrompt(req.from, req.to, nonce, !!req.chat, req.village, !!req.invitationNote, !!req.terminology && !req.chat && !req.village && !req.invitationNote, !!req.figure, usesPostTranslationPrompt(req), isPostTitleTranslation(req));
   if (req.nushiReading) {
     const speaker = req.nushiReading === "view" ? "This is Nushi's own first-person view." : "This is Nushi's account of the cited posts.";
-    system += `\n${speaker} Preserve who says what. Distinguish Nushi's first person from each author's @handle. Preserve negation, conditions, reservations, agreement or disagreement and the exact degree of speculation. Never turn Nushi's view into a fact or a post author's claim.`;
+    system += `\n${speaker} Preserve who says what. Distinguish Nushi's first person from each author's @handle. Preserve negation, conditions, reservations, agreement or disagreement and the exact degree of speculation. Never turn Nushi's view into a fact or a post author's claim. Use a warm, naturally polite conversational register appropriate to the target language (for example polite 해요체 in Korean and natural conversational phrasing in English, French and Spanish—never rude or condescending slang).`;
   }
   return { system, user: translationUserPrompt(req, nonce), nonce };
 }

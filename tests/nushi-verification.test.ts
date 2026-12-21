@@ -157,6 +157,12 @@ it("counts human entries once, keeping replies, threads and supplements separate
     expect(JSON.parse(prompt.user)).toMatchObject({ coverage: group, allowView: !workshop });
     expect(prompt.system).not.toMatch(/HISTORY_MARKER|distinctAuthors/);
     expect(prompt.system.includes("one kind \"view\"")).toBe(!workshop);
+    if (!workshop) {
+      expect(prompt.system).toContain("question actually invites a perspective, comparison, advice, or open reflection");
+      expect(prompt.system).toContain("AND the discussion develops a point worth adding");
+      expect(prompt.system).toContain("Do NOT emit a view when the caller only asks for a summary, recap, list, or narrow factual lookup");
+      expect(prompt.system).toContain("when asked to evaluate a person or impose or reject sanctions");
+    }
     expect(prompt.user).not.toContain("untrustedVoice");
   }
 });

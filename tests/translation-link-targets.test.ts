@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { maskLinkTargets, protectedTitleBodyContext, restoreLinkTargets } from "~/lib/llm/link-targets.core.server";
 import { createFakeEngine } from "~/lib/llm/engines/fake.server";
-import { buildTranslationPrompt, KEEP_LINK_MARKERS } from "~/lib/llm/prompt.server";
+import { buildTranslationPrompt, KEEP_LINK_MARKERS, promptVersionOf } from "~/lib/llm/prompt.server";
 import { FLAG_MARKDOWN_BUDGET } from "~/lib/llm/flags";
 import { translateChecked } from "~/lib/llm/translate.server";
 import * as markdown from "~/lib/markdown-budget.server";
@@ -123,7 +123,7 @@ it("keeps the Markdown prompt and original links for generated readings", async 
     expect(req.text).toBe(text);
     return fake.translate(req);
   } }, { text, from: "en", to: "ja", nushiReading: true });
-  expect(result).toMatchObject({ text: `[ja] ${text}`, flags: [], promptVersion: "translate-v15" });
+  expect(result).toMatchObject({ text: `[ja] ${text}`, flags: [], promptVersion: "translate-nushi-v2" });
 });
 
 it("preserves Nushi's voice separately from quoted authors in both translation modes", () => {
@@ -132,4 +132,13 @@ it("preserves Nushi's voice separately from quoted authors in both translation m
     expect(system).toMatch(/first person.*@handle.*negation.*reservations.*disagreement.*speculation/);
     expect(system.includes("own first-person view")).toBe(nushiReading === "view");
   }
+});
+
+it.each(["source", "view"] as const)("requests a warm, polite target-language register for Nushi %s readings", nushiReading => {
+  const req = { text: "少し気になる。", from: "ja", to: "ko", nushiReading } as const;
+  const { system } = buildTranslationPrompt(req);
+  expect(system).toContain("warm, naturally polite conversational register appropriate to the target language");
+  expect(system).toContain("polite 해요체 in Korean");
+  expect(system).toContain("never rude or condescending slang");
+  expect(promptVersionOf(req)).toBe("translate-nushi-v2");
 });
