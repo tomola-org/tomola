@@ -29,8 +29,9 @@ export async function translateChatNushi(db: Db, message: typeof chatMessages.$i
     const reading = await translateReading({ text: message.body.slice(from, to), from: message.lang as Lang, to: language, nushiReading: view ? "view" : "source" });
     if (!reading?.trim()) throw new Error("Village chat AI translation failed verification");
     // The server-generated label precedes the view range, outside the model input.
-    const prefix = view ? text.slice(0, text.lastIndexOf("\n\n", from) + 2) + `[${m.nushi_view_label({}, { locale: language })}] ` : text.slice(0, from);
-    text = prefix + reading.replace(/\n{2,}/g, "\n") + text.slice(to);
+    const cut = text.lastIndexOf("\n\n", from);
+    const prefix = view ? text.slice(0, cut < 0 ? 0 : cut + 2) + `[${m.nushi_view_label({}, { locale: language })}] ` : text.slice(0, from);
+    text = prefix + reading.trim().replace(/\r?\n(?:\r?\n)+/g, "\n") + text.slice(to);
   }
   return { text, flags: [], model: engine.model, promptVersion: CHAT_NUSHI_PROMPT_VERSION };
 }

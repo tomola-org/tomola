@@ -33,6 +33,7 @@ export function createNushiTranslationHandlers() {
         if (!text?.trim()) return;
         readings.push(text);
       }
+      if (!readings.length) return;
       await ctx.db.transaction(async tx => {
         await tx.select({ id: nushiAnswers.id }).from(nushiAnswers).where(eq(nushiAnswers.id, id)).for("share");
         const current = await readNushiAnswer(tx, id);

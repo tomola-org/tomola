@@ -178,6 +178,7 @@ export function verifyQuestionAnswerResult(raw: string, materials: AiQuestionMat
   const sources = new Map(materials.sources.map(source => [source.id, source]));
   const citations: AiQuestionCitation[] = [];
   const indices = new Map<string, number>();
+  const sourceIndexBySourceId = new Map<string, number>();
   const readings: AiQuestionAnswer["readings"] = [];
   const authors = new Set(materials.sources.map(source => source.author.normalize("NFKC").toLowerCase()));
   // Resolve sources first, even if the provider put its view first.
@@ -198,8 +199,11 @@ export function verifyQuestionAnswerResult(raw: string, materials: AiQuestionMat
       if (!source.translation && !generatedTranslation && translatedQuote !== undefined) return fail("unexpected_translation");
       const key = JSON.stringify([source.id, quote, translatedQuote]);
       let index = indices.get(key);
-      if (index === undefined) {
-        if (reading.kind === "view") return fail("view_unsupported");
+      if (reading.kind === "view") {
+        // A different verified excerpt of the same source reuses its first citation.
+        index ??= sourceIndexBySourceId.get(source.id);
+        if (index === undefined) return fail("view_unsupported");
+      } else if (index === undefined) {
         if (!options.ignoreCounts && citations.length >= AI_QUESTION_LIMITS.citations) return fail("citations_count");
         citations.push({
           sourceId: source.id, kind: source.kind, field: source.field, author: source.author,
@@ -209,6 +213,7 @@ export function verifyQuestionAnswerResult(raw: string, materials: AiQuestionMat
         });
         index = citations.length;
         indices.set(key, index);
+        if (!sourceIndexBySourceId.has(source.id)) sourceIndexBySourceId.set(source.id, index);
       }
       references.push(index);
     }

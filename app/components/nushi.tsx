@@ -4,6 +4,7 @@ import { reasonLabel } from "./reason-label";
 import { Button } from "./ui/button";
 import type { readNushiAnswer } from "~/lib/nushi.server";
 import { m } from "~/paraglide/messages.js";
+import { getLocale } from "~/paraglide/runtime.js";
 import { NushiPending } from "./nushi-pending";
 import { NushiSources, nushiSourceLabel, NUSHI_READINGS_FOLD_CHARS } from "./nushi-sources";
 
@@ -31,10 +32,11 @@ export function NushiAnswer({ answer: value, hide = false, member = false, back,
   const content = <>
     {value.answer.status === "not_confirmed" && <p>{m.nushi_not_found()}{value.answer.askPerson !== false && <> {m.nushi_ask_person()}</>}</p>}
     {value.answer.readings.map((reading, index) => <p key={index} data-nushi-reading-kind={reading.kind ?? "source"} lang={value.lang === "other" ? value.langCode ?? undefined : value.lang}>
-      {reading.kind === "view" && <span className="ui-meta text-muted-foreground me-1.5">{m.nushi_view_label()}</span>}
+      {reading.kind === "view" && <span lang={getLocale()} className="ui-meta text-muted-foreground me-1.5">{m.nushi_view_label()}</span>}
       {reading.text} {reading.citations.map(number => <a key={number} data-nushi-reference aria-label={`[${number}] ${nushiSourceLabel(sources[number - 1])}`} className="ui-meta underline" href={sources[number - 1].href}>[{number}]</a>)}</p>)}
   </>;
   const long = value.answer.readings.reduce((n, reading) => n + reading.text.length, 0) > NUSHI_READINGS_FOLD_CHARS;
+  const excerpt = value.answer.readings.find(reading => reading.kind !== "view") ?? value.answer.readings[0];
   return <article id={`nushi-${value.id}`} data-nushi-answer className="min-w-0 space-y-3 rounded border bg-muted/30 p-3 [overflow-wrap:anywhere]">
     <header className="space-y-1">
       <p><a href="/ai-use#nushi" className="font-semibold underline">{m.nushi_name()}</a> · {m.nushi_answer_label({ handle: value.caller ?? "?" })} · <a className="ui-meta underline" href={`/nushi/${value.id}`}><time dateTime={value.date}>{value.date.slice(0, 10)}</time></a></p>
@@ -44,7 +46,7 @@ export function NushiAnswer({ answer: value, hide = false, member = false, back,
     </header>
     {value.sourcesChanged && <p data-nushi-stale className="ui-help text-muted-foreground">{m.nushi_sources_edited()}</p>}
     {refreshForm}
-    {long ? <><p data-nushi-excerpt>{value.answer.readings[0]?.text.slice(0, 180)}…</p><details data-nushi-readings className="space-y-3"><summary className="cursor-pointer underline">{m.nushi_more()}</summary>{content}</details></> : <div className="space-y-3">{content}</div>}
+    {long ? <><p data-nushi-excerpt>{excerpt?.text.slice(0, 180)}…</p><details data-nushi-readings className="space-y-3"><summary className="cursor-pointer underline">{m.nushi_more()}</summary>{content}</details></> : <div className="space-y-3">{content}</div>}
     <NushiSources sources={sources} />
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2 ui-meta">
       <p data-nushi-scope className="text-muted-foreground">{m.nushi_answer_scope({ count: value.scope.posts, from: value.scope.from?.slice(0, 10) ?? "—", to: value.scope.to?.slice(0, 10) ?? "—" })}{value.scope.truncated && <> · <span data-nushi-truncated>{m.nushi_truncated()}</span></>}</p>

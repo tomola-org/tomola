@@ -82,6 +82,22 @@ it.each(["en", "ja"] as const)("keeps the AI label, caller, date and consulted s
   ]);
 });
 
+it("previews a source even when a view comes first and labels the view in the interface language", () => {
+  setTestLocale("ja");
+  const answer = postAnswer();
+  answer.answer.readings = [
+    { kind: "view", text: "I favor an earlier review.", citations: [] },
+    { text: "The orchard needs review. ".repeat(44), citations: [] },
+    { kind: "source", text: "A grower disagrees. ".repeat(56), citations: [] },
+  ];
+  const html = renderToStaticMarkup(createElement(NushiAnswer, { answer }));
+  const paragraphs = tags(html, "p");
+  expect(paragraphs.find(node => "data-nushi-excerpt" in node.attrs)?.text).toMatch(/^The orchard needs review/);
+  const view = paragraphs.find(node => node.attrs["data-nushi-reading-kind"] === "view")!;
+  expect(view.attrs.lang).toBe("en");
+  expect(tags(view.html, "span")[0]).toMatchObject({ attrs: { lang: "ja" }, text: m.nushi_view_label() });
+});
+
 it.each([false, true])("keeps answer details separate from the ordinary actions for member=%s", member => {
   const answer = postAnswer(), back = "/t/7";
   const html = renderToStaticMarkup(createElement(NushiAnswer, { answer, member, back }));

@@ -170,11 +170,12 @@ async function presentNushiAnswers(db: Db, rows: Awaited<ReturnType<typeof answe
       if (!shelves.length) return null;
       const current = await villageQuestionSource(db, villageId, answer.scope.materialLanguage);
       const changed = shelves.filter(source => source.id !== current?.id || source.hash !== current.sourceHash);
-      // Only an edit of the same still-public shelf can retain the quoted source.
-      const available = changed.every(source => source.id.startsWith(`vm-${villageId}-`) && current?.sourceHash
-        && source.hash?.split(":")[0] === current.sourceHash.split(":")[0]
-        && answer.answer.readings.some(reading => reading.kind === "view"
-          && reading.citations.some(index => answer.answer.citations[index - 1]?.sourceId === source.id)));
+      // A replacement shelf can have the same version number as the original.
+      const available = changed.every(source => {
+        if (!current?.sourceHash || !source.id.startsWith(`vm-${villageId}-`)) return false;
+        const instanceId = source.hash?.split(":")[0];
+        return !!instanceId && instanceId === current.sourceHash.split(":")[0];
+      });
       return { id: answer.id, available, changed: changed.length > 0 };
     })),
   ]);
@@ -206,7 +207,7 @@ async function presentNushiAnswers(db: Db, rows: Awaited<ReturnType<typeof answe
           }
         }
       }
-      return [translated ? { ...reading, text: translated } : reading];
+      return [translated?.trim() ? { ...reading, text: translated } : reading];
     });
     if (answer.answer.status === "answered" && !readings.some(reading => reading.kind !== "view")) return marker("source_changed");
     const voiceHref = voiceLink({ villageId, voiceEventId: answer.voiceEventId });

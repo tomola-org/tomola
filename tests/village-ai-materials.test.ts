@@ -104,23 +104,40 @@ it("publishes the current shelf link and pages history in reverse version order"
   expect(await markdown()).not.toContain("ai_materials:");
 });
 
-it("withholds a shelf-based view on edit and the entire answer on withdrawal", async () => {
+it.each([
+  { citeShelf: true, withView: true },
+  { citeShelf: true, withView: false },
+  { citeShelf: false, withView: true },
+  { citeShelf: false, withView: false },
+])("retains sources on shelf edits and withdraws answers on removal (citeShelf=$citeShelf, withView=$withView)", async ({ citeShelf, withView }) => {
   const f = await nushiFixture();
   vi.stubEnv("VILLAGE_NUSHI_MATERIALS_PUBLIC", "1");
   await createTopic(f.db, "nushi-follower", { title: "Orchard", body: "The orchard schedule could change.", lang: "en", village: f.village.slug });
   await change(f, owner, "save", 0);
   await processNushiRequest(f.db, f.request.id, { completer: { engine: "fake", model: "fake", async complete(req) {
-    const source = JSON.parse(req.user).materials.find((s: { id: string }) => s.id.startsWith("vm-"));
+    const source = JSON.parse(req.user).materials.find((s: { id: string }) => citeShelf ? s.id.startsWith("vm-") : s.id === `e-${f.source}-body`);
     const citations = [{ sourceId: source.id, quote: source.original, ...(source.quoteLanguage ? { translatedQuote: "A translated passage." } : {}) }];
     return { text: JSON.stringify({ status: "answered", readings: [
-      { kind: "source", text: "The schedule is a proposal.", citations },
-      { kind: "view", text: "I think it is still open.", citations },
+      { kind: "source", text: "The plan needs public review.", citations },
+      ...(withView ? [{ kind: "view", text: "I think it is still open.", citations }] : []),
     ] }), inputTokens: 1, outputTokens: 1 };
   } } });
   const [answer] = await f.db.select().from(nushiAnswers);
-  expect(answer.answer.readings).toHaveLength(2);
-  await change(f, owner, "save", 1, shelfText + " The review is complete.");
-  expect(await readNushiAnswer(f.db, answer.id)).toMatchObject({ hidden: false, sourcesChanged: true, answer: { readings: [{ kind: "source" }] } });
-  await change(f, operator, "hide", 2);
-  expect(await readNushiAnswer(f.db, answer.id)).toMatchObject({ hidden: true, reason: "source_changed" });
+  expect(answer.scope.materialIndex.some(item => item.id.startsWith("vm-"))).toBe(true);
+  expect(answer.answer.citations[0].sourceId.startsWith("vm-")).toBe(citeShelf);
+  expect(answer.answer.readings).toHaveLength(withView ? 2 : 1);
+  const read = () => readNushiAnswer(f.db, answer.id);
+  expect(await read()).toMatchObject({ hidden: false, sourcesChanged: false, answer: answer.answer });
+  expect(await change(f, owner, "save", 1, shelfText + " The review is complete.")).toMatchObject({ ok: true });
+  expect(await read()).toMatchObject({ hidden: false, sourcesChanged: true, answer: {
+    readings: citeShelf ? [answer.answer.readings[0]] : answer.answer.readings,
+  } });
+  const withdrawn = { hidden: true, reason: "source_changed" };
+  expect(await change(f, operator, "hide", 2)).toMatchObject({ ok: true });
+  expect(await read()).toMatchObject(withdrawn);
+  expect(await change(f, operator, "unhide", 3)).toMatchObject({ ok: true });
+  expect(await change(f, owner, "delete", 4)).toMatchObject({ ok: true });
+  expect(await read()).toMatchObject(withdrawn);
+  expect(await change(f, owner, "save", 0)).toMatchObject({ ok: true });
+  expect(await read()).toMatchObject(withdrawn);
 });

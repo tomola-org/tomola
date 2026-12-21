@@ -161,6 +161,26 @@ it("counts human entries once, keeping replies, threads and supplements separate
   }
 });
 
+it("counts posts with the same departed member label as one author", () => {
+  const coverage = nushiCoverage([1, 2].map(id => ({
+    ...materials.sources[0], id: `e-${id}-body`, author: "Departed member",
+  })), false);
+  expect(coverage).toMatchObject({ distinctContributions: 2, distinctAuthors: 1 });
+  expect(canOfferNushiView("public-reply", coverage)).toBe(false);
+});
+
+it("does not infer a second author from a personal village shelf or post supplement", () => {
+  const source = materials.sources[0];
+  const coverage = nushiCoverage([
+    source, { ...source, id: "e-2-body", href: "/t/2", author: "　ＷＲＩＴＥＲ " },
+    { ...source, id: "vm-orchard-1", kind: "material", author: "Village owner" },
+    { ...source, id: "m-1-1", kind: "material", author: "Post author" },
+  ], false);
+  expect(coverage).toMatchObject({ distinctContributions: 2, distinctAuthors: 1, referenceMaterials: 2 });
+  expect(canOfferNushiView("private", coverage)).toBe(false);
+  expect(canOfferNushiView("public-reply", coverage)).toBe(false);
+});
+
 const view = { ...reading, kind: "view", text: "I think a review would help." };
 it("resolves a view against source citations in either order, including legacy sources", () => {
   for (const readings of [[view, reading], [reading, view]]) {
@@ -171,7 +191,6 @@ it("resolves a view against source citations in either order, including legacy s
   for (const [readings, reason] of [
     [[view], "view_unsupported"],
     [[reading, view, view], "view_count"],
-    [[reading, { ...view, citations: [{ ...citation, quote: "A second passage." }] }], "view_unsupported"],
     [[reading, { ...view, text: "https://example.org/" }], "unexpected_url"],
     [[reading, { ...view, kind: "opinion" }], "schema"],
   ] as const) {
@@ -179,6 +198,37 @@ it("resolves a view against source citations in either order, including legacy s
   }
   expect(verifyQuestionAnswerResult(answer([reading, view]), materials)).toMatchObject({ ok: false, reason: "view_not_allowed" });
   expect(verifyQuestionAnswerResult(answer([reading, view]), materials, { workshop: true, allowView: true })).toMatchObject({ ok: false, reason: "view_not_allowed" });
+});
+
+it("prefers an exact view citation and otherwise reuses the first citation for the same source", () => {
+  const second = { ...citation, quote: "public review.", translatedQuote: "公開の検討が必要。" };
+  const shorter = { ...citation, quote: "An orchard needs public review" };
+  const raw = answer([
+    { ...view, citations: [second, shorter] },
+    { ...reading, citations: [citation, second] },
+  ]);
+  expect(verifyQuestionAnswerResult(raw, materials, { allowView: true })).toMatchObject({
+    ok: true, answer: {
+      readings: [{ citations: [1, 2] }, { kind: "view", citations: [2, 1] }],
+      citations: [{ original: { quote: citation.quote } }, { original: { quote: second.quote } }],
+    },
+  });
+});
+
+it("checks each view excerpt and its translation before reusing a citation number", () => {
+  const supplied = { ...materials, sources: [...materials.sources, { ...materials.sources[0], id: "e-2-body" }] };
+  for (const [cited, reason] of [
+    [{ ...citation, sourceId: "e-2-body" }, "view_unsupported"],
+    [{ ...citation, sourceId: "unknown" }, "unknown_source"],
+    [{ ...citation, quote: "Invented passage." }, "quote_not_found"],
+    [{ ...citation, translatedQuote: "別の訳" }, "translated_quote_not_found"],
+  ] as const) {
+    const raw = answer([reading, { ...view, citations: [cited] }]);
+    expect(verifyNushiAnswerResult(raw, supplied, "public-reply", { allowView: true })).toMatchObject({ ok: false, reason });
+  }
+  const untranslated = { ...materials, sources: [{ ...materials.sources[0], translation: undefined }] };
+  const raw = answer([{ ...reading, citations: [{ sourceId: citation.sourceId, quote: citation.quote }] }, view]);
+  expect(verifyQuestionAnswerResult(raw, untranslated, { allowView: true })).toMatchObject({ ok: false, reason: "unexpected_translation" });
 });
 
 it("keeps person referrals empty and limits questions by destination", () => {

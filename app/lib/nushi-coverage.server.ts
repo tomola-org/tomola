@@ -21,7 +21,8 @@ export function nushiCoverage(sources: readonly AiQuestionSource[], truncated: b
     const entry = /^e-(\d+)(?:-|$)/.exec(source.id)?.[1];
     if (!entry || entries.has(entry)) continue;
     entries.add(entry);
-    if (source.author.trim()) authors.add(source.author.normalize("NFKC").toLowerCase());
+    const author = source.author.normalize("NFKC").trim().toLowerCase();
+    if (author) authors.add(author);
     const thread = /\/t\/(\d+)/.exec(source.href)?.[1];
     if (thread) threads.add(thread);
     if (source.kind === "reply") replies.add(entry);

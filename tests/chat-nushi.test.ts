@@ -23,6 +23,7 @@ import { CHAT_NUSHI_PROMPT_VERSION } from "~/lib/chat-nushi-config.server";
 import { assertNushiConfig, chatNushiLimits, nushiLimits } from "~/lib/nushi-config.server";
 import { createChatTranslationHandlers } from "~/lib/jobs/chat-translation-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
+import * as shortFields from "~/lib/short-field-translation.server";
 
 beforeEach(() => setTestMessages(jsonMessages()));
 
@@ -574,4 +575,17 @@ it("translates the chat take independently and keeps the original quote block", 
   const page = (await chatPage(w.db, "zcn_reader", w.village.slug!))!;
   if (page.consentRequired) throw new Error("Missing consent");
   expect(page.messages.find(message => message.id === answer.id)).toMatchObject({ nushi: { sources: { viewIndex: 1 } } });
+});
+
+it("replaces a leading chat view label and keeps translated blank lines inside one reading", async () => {
+  const w = await world();
+  await w.call();
+  const [message] = await w.db.select().from(chatMessages);
+  const { translateChatNushi } = await import("~/lib/chat-nushi-translation.server");
+  vi.spyOn(shortFields, "nushiReadingTranslator").mockReturnValue(async () => "\r\n賛成です。\r\n\r\nただし条件があります。\n");
+  const body = "[View] I agree. [1]";
+  const translated = await translateChatNushi(w.db, {
+    ...message, body, nushiShape: { status: "answered", viewIndex: 0, ranges: [[body.indexOf("I"), body.indexOf(" [1]")]] },
+  }, "ja", { clock: () => new Date() });
+  expect(translated.text).toBe(`[${m.nushi_view_label({}, { locale: "ja" })}] 賛成です。\nただし条件があります。 [1]`);
 });

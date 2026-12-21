@@ -1,6 +1,6 @@
 import type { Db } from "./db/client.server";
 import type { AiQuestionMaterials } from "./ai-question-materials.server";
-import { parseQuestionJson, normalizeQuestionQuote, verificationRetryNote, verifyQuestionAnswerResult, dropViewReadings, type AnswerVerificationReason, type AnswerVerificationOptions } from "./ai-question-answer.server";
+import { parseQuestionJson, verificationRetryNote, verifyQuestionAnswerResult, dropViewReadings, type AnswerVerificationReason, type AnswerVerificationOptions } from "./ai-question-answer.server";
 import { canOfferNushiView, nushiCoverage, type NushiSurface } from "./nushi-coverage.server";
 import { AI_QUESTION_LIMITS as limits } from "./ai-questions";
 import { verifyNushiAnswerResult } from "./nushi-answer.server";
@@ -13,16 +13,15 @@ type RawCitation = { sourceId: string; quote: string; translatedQuote?: string }
 type RawAnswer = { questions?: string[]; readings: Array<{ text: string; citations: RawCitation[] }> };
 
 // Called only after checking the full structure and content with relaxed limits.
-function excesses(raw: string, surface: NushiSurface) {
+function excesses(raw: string, surface: NushiSurface, distinctCitations: number) {
   const value = parseQuestionJson(raw) as RawAnswer;
   const readings = value.readings ?? [];
   const citations = readings.flatMap(reading => reading.citations);
-  const distinct = new Set(citations.map(c => JSON.stringify([c.sourceId, normalizeQuestionQuote(c.quote), c.translatedQuote ? normalizeQuestionQuote(c.translatedQuote) : undefined]))).size;
   return [
     { reason: "questions_count", actual: value.questions?.length ?? 0, limit: surface === "workshop" ? 3 : 1 },
     { reason: "question_too_long", actual: Math.max(0, ...(value.questions ?? []).map(q => q.trim().length)), limit: 200 },
     { reason: "readings_count", actual: readings.length, limit: limits.readings },
-    { reason: "citations_count", actual: Math.max(distinct, ...readings.map(r => r.citations.length)), limit: limits.citations },
+    { reason: "citations_count", actual: Math.max(distinctCitations, ...readings.map(r => r.citations.length)), limit: limits.citations },
     { reason: "reading_too_long", actual: Math.max(0, ...readings.map(r => r.text.trim().length)), limit: limits.readingChars },
     { reason: "quote_too_long", actual: Math.max(0, ...citations.flatMap(c => [c.quote.trim().length, c.translatedQuote?.trim().length ?? 0])), limit: limits.quoteChars },
     { reason: "output_too_long", actual: raw.length, limit: limits.outputChars },
@@ -66,14 +65,14 @@ export async function completeNushiAnswer(db: Db, completer: JsonCompleter, prom
     if (attempt === 2) {
       const withoutView = dropViewReadings(raw);
       if (withoutView) {
-        const checked = verify(withoutView, { allowView: false, allowReadingUrls: false });
+        const checked = verify(withoutView, { allowView: false });
         if (checked.ok) return { ...checked, truncated: false };
       }
       return { ...failure, truncated: false };
     }
     if (options.canRetry && !await options.canRetry()) return { ...failure, truncated: false };
 
-    const exceeded = content.ok && limitReasons.has(reason) ? excesses(raw, destination) : [];
+    const exceeded = content.ok && limitReasons.has(reason) ? excesses(raw, destination, content.answer.citations.length) : [];
     if (!privateQuestion) console.info("Nushi answer regeneration", exceeded.length ? { limits: exceeded } : { reason });
     const note = exceeded.length
       ? `The previous answer exceeded these limits: ${exceeded.map(item => `${item.reason}: ${item.actual}, limit ${item.limit}`).join("; ")}. Remove decoration first, then follow-up questions, then the view. Preserve important conditions, reservations, dissent and attribution.`

@@ -14,6 +14,7 @@ import { createNushiTranslationHandlers } from "~/lib/nushi-translations.server"
 import { m } from "~/paraglide/messages.js";
 import * as literalSearch from "~/lib/combined-search.server";
 import * as semanticSearch from "~/lib/search.server";
+import * as shortFields from "~/lib/short-field-translation.server";
 
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -413,7 +414,7 @@ it.each(["translation", "language"])("refuses error evidence when the original %
   expect((await f.db.select().from(nushiReports))[0].evidence).toBeNull();
 });
 
-it("keeps a cited take distinct through translation, reports, Markdown and source edits", async () => {
+async function fixtureWithView() {
   const f = await nushiFixture();
   const reply = await createReply(f.db, "nushi-follower", f.source, { body: "Orchard review could wait until harvest.", lang: "en" });
   if (!reply.ok) throw new Error(reply.error);
@@ -430,6 +431,29 @@ it("keeps a cited take distinct through translation, reports, Markdown and sourc
     return { text: JSON.stringify({ status: "answered", readings }), inputTokens: 1, outputTokens: 1 };
   } } });
   const [answer] = await f.db.select().from(nushiAnswers);
+  const [job] = await f.db.select().from(jobs).where(eq(jobs.dedupeKey, `nushi-translation:${answer.id}:ja`));
+  return { f, answer, reply, job };
+}
+
+it("saves and shows only the source translation when the view translation fails verification", async () => {
+  const { f, answer, job } = await fixtureWithView();
+  const source = "投稿によって時期の見方が異なります。";
+  const translate = vi.fn<ReturnType<typeof shortFields.nushiReadingTranslator>>(async request =>
+    request.nushiReading === "view" ? null : source);
+  vi.spyOn(shortFields, "nushiReadingTranslator").mockReturnValue(translate);
+  await createNushiTranslationHandlers().translate_nushi(job, { db: f.db, now: new Date() });
+  expect(translate.mock.calls.map(([request]) => request.nushiReading)).toEqual(["source", "view"]);
+  expect(await f.db.select().from(nushiTranslations)).toMatchObject([{ answerId: answer.id, lang: "ja", readings: [source] }]);
+  const translated = (await readNushiAnswer(f.db, answer.id, "ja"))!;
+  expect(translated).toMatchObject({ hidden: false, translated: true, answer: { readings: [{ kind: "source", text: source }] } });
+  expect(nushiBody(translated)).not.toContain("I favor");
+  expect(await readNushiAnswer(f.db, answer.id)).toMatchObject({ answer: { readings: [{ kind: "source" }, { kind: "view" }] } });
+  await f.db.update(nushiTranslations).set({ readings: ["  "] });
+  expect(await readNushiAnswer(f.db, answer.id, "ja")).toMatchObject({ answer: { readings: [answer.answer.readings[0]] } });
+});
+
+it("keeps a cited take distinct through translation, reports, Markdown and source edits", async () => {
+  const { f, answer, reply, job } = await fixtureWithView();
   const original = (await readNushiAnswer(f.db, answer.id))!;
   expect(nushiBody(original)).toContain("[Nushi's view] I favor an earlier review. [1] [2]");
   expect(renderToStaticMarkup(createElement(NushiAnswer, { answer: original }))).toContain('data-nushi-reading-kind="view"');
@@ -441,7 +465,6 @@ it("keeps a cited take distinct through translation, reports, Markdown and sourc
   const reports = await f.db.select().from(nushiReports);
   expect(reports).toHaveLength(3);
   for (const report of reports) expect(report.evidence).toMatchObject({ answer: { readings: [{ kind: "source" }, { kind: "view" }] } });
-  const [job] = await f.db.select().from(jobs).where(eq(jobs.dedupeKey, `nushi-translation:${answer.id}:ja`));
   await createNushiTranslationHandlers().translate_nushi(job, { db: f.db, now: new Date() });
   const translated = (await readNushiAnswer(f.db, answer.id, "ja"))!;
   expect(nushiBody(translated)).toContain("[Nushi's view] \\[ja] I favor");
