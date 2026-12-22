@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatWeekly, type StatsPreview, type StatsTrend } from "~/lib/public-stats-view";
+import { formatWeekly, type StatsPreview, type StatsTrend } from "~/lib/stats-trend";
 import { m } from "~/paraglide/messages.js";
 import "./stats-figures.css";
 

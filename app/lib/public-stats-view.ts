@@ -1,10 +1,8 @@
 import { readingStatsSection } from "./reading-stats-view";
 import type { PublicStats } from "~/lib/public-stats.server";
+import { formatWeekly, type StatsPreview, type StatsTrend } from "~/lib/stats-trend";
 import { m } from "~/paraglide/messages.js";
 
-type WeeklyValue = number | "small" | "unmeasured";
-export type StatsTrend = { unit: "count" | "rate"; points: { week: string; value: WeeklyValue }[] };
-export type StatsPreview = { title: string; period?: string; value: string; trend?: StatsTrend };
 type Table = {
   caption: string; showCaption?: boolean; headers: string[]; rows: string[][];
   highlights?: { label: string; value: string }[];
@@ -13,11 +11,6 @@ type TimeNote = { iso: string; label: (time: string) => string };
 export type StatsSection = { id: string; title: string; notes: Array<string | TimeNote>; tables: Table[]; preview?: StatsPreview };
 type StatsGroup = { id: string; title: string; sections: StatsSection[] };
 
-export function formatWeekly(value: WeeklyValue, unit: StatsTrend["unit"]) {
-  if (value === "small") return m.stats_small();
-  if (value === "unmeasured") return m.stats_unmeasured();
-  return unit === "rate" ? `${(value * 100).toFixed(1)}%` : String(value);
-}
 const count = (value: number | null) => formatWeekly(value ?? "small", "count");
 const publicShare = (value: number | null, denominator: number | null) =>
   denominator === 0 ? "unmeasured" : value ?? "small";
