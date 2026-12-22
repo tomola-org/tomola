@@ -8,12 +8,13 @@ export function Value({ value, unmeasured = m.stats_unmeasured() }: { value: str
   return <span className={withheld ? "stats-status ui-help text-muted-foreground" : "stats-value"}>{value}</span>;
 }
 
-export type FigureTable = { caption: string; headers: ReactNode[]; rows: ReactNode[][]; missingSpan?: number };
+export type FigureTable = { caption: string; headers: ReactNode[]; rows: ReactNode[][]; missingSpan?: number; compact?: boolean };
 
 export function Figures({ table, showCaption, unmeasured = m.stats_unmeasured() }: {
   table: FigureTable; showCaption?: boolean; unmeasured?: string;
 }) {
-  return <table className={table.headers.length > 3 ? "stats-table stats-wide" : "stats-table"}>
+  const wide = table.headers.length > 3 && !table.compact;
+  return <table className={wide ? "stats-table stats-wide" : "stats-table"}>
     <caption className={showCaption ? "heading-3" : "sr-only"}>{table.caption}</caption>
     <thead><tr>{table.headers.map((heading, i) => <th key={i} scope="col">{heading}</th>)}</tr></thead>
     <tbody>{table.rows.map(([label, ...values], index) => {
@@ -23,7 +24,7 @@ export function Figures({ table, showCaption, unmeasured = m.stats_unmeasured() 
       return <tr key={index}>
         <th scope="row">{label}</th>
         {cells.map((value, i) => <td key={i}>
-          {table.headers.length > 3 && <span className="stats-field" aria-hidden="true">{table.headers[i + 1]}</span>}
+          {wide && <span className="stats-field" aria-hidden="true">{table.headers[i + 1]}</span>}
           <span>{value}</span>
         </td>)}
         {missing && <td colSpan={span} className="stats-missing">{unmeasured}</td>}
@@ -34,10 +35,11 @@ export function Figures({ table, showCaption, unmeasured = m.stats_unmeasured() 
 
 type TrendData = {
   unit: StatsTrend["unit"];
+  formatCount?: (value: number) => string;
   points: Array<StatsTrend["points"][number] & { description?: string }>;
 };
 
-function Trend({ trend: { unit, points }, currentWeek, label, unmeasured }: {
+function Trend({ trend: { unit, points, formatCount = String }, currentWeek, label, unmeasured }: {
   trend: TrendData; currentWeek: string; label: string; unmeasured: string;
 }) {
   const first = points[0], last = points.at(-1);
@@ -46,7 +48,7 @@ function Trend({ trend: { unit, points }, currentWeek, label, unmeasured }: {
   const ceiling = unit === "rate" ? 1 : highest;
   return <div className="stats-trend ui-meta">
     {highest > 0 &&
-      <div className="stats-scale text-muted-foreground" aria-hidden="true"><span>{unit === "rate" ? "100%" : ceiling}</span><span>0</span></div>}
+      <div className="stats-scale text-muted-foreground" aria-hidden="true"><span>{unit === "rate" ? "100%" : formatCount(ceiling)}</span><span>0</span></div>}
     <ol className="stats-bars" aria-labelledby={label}>
       {points.map(({ week, value, description }) => {
         const partial = week === currentWeek;

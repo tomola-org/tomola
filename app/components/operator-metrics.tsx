@@ -30,7 +30,9 @@ export function FoldedMetric({ title, children, testId }: { title: string; child
 
 export function OperatorTable(table: FigureTable) {
   if (!table.rows.length) return <p>{m.metrics_unobserved()}</p>;
-  return <Figures table={table} unmeasured={m.metrics_unobserved()} />;
+  return <div className={table.compact ? "operator-table operator-rates" : "operator-table"}>
+    <Figures table={table} unmeasured={m.metrics_unobserved()} />
+  </div>;
 }
 
 export function AreaTable<T extends { area: Area }>({ caption, headers, rows, hasData, cells }: {
@@ -57,39 +59,38 @@ export function WeeklyMetric({ id, title, unit, points, currentWeek, cohort = fa
   const format = unit === "count" ? int : percent;
   const missing = m.metrics_unobserved();
   return <Metric id={id} currentWeek={currentWeek} unmeasured={missing} preview={{
-    title, period: cohort ? latest && `${m.stats_cohort()} ${latest.week}` : m.stats_this_week(),
+    title, period: cohort ? latest && `${m.metrics_cohort()} ${latest.week}` : m.stats_this_week(),
     value: latest?.value == null ? missing : format(latest.value),
     detail: latest?.detail,
-    trend: { unit, points: points.map(({ week, value, detail }) => ({
+    trend: { unit, formatCount: int, points: points.map(({ week, value, detail }) => ({
       week, value: value ?? "unmeasured",
       description: value === null ? missing : [format(value), detail].filter(Boolean).join(" · "),
     })) },
   }} />;
 }
 
-export const rateHeaders = () => [m.metrics_col_numerator(), m.metrics_col_denominator(), m.metrics_col_rate(), m.metrics_col_people()];
+export const rateHeaders = () => [m.metrics_col_rate(), m.metrics_col_fraction()];
 export function rateCells(row: Rate) {
   return row.denominator && row.rate != null
-    ? [int(row.numerator), int(row.denominator), percent(row.rate), int(row.people)]
-    : Array<string>(4).fill(m.metrics_unobserved());
+    ? [percent(row.rate), fraction(row)]
+    : [m.metrics_unobserved(), m.metrics_unobserved()];
 }
 
-export function RateMetric({ id, title, help, rows, currentWeek, cohort, replies }: {
+export function RateMetric({ id, title, help, rows, currentWeek, cohort }: {
   id: string; title: string; help: string; rows: Array<Rate & { week: string; changes?: number }>;
-  currentWeek: string; cohort?: boolean; replies?: boolean;
+  currentWeek: string; cohort?: boolean;
 }) {
   const points = rows.map(row => row.denominator && row.rate != null
     ? { week: row.week, value: row.rate, detail: fraction(row) }
     : { week: row.week, value: null });
   const changes = rows.some(row => row.changes !== undefined);
   const headers = rateHeaders();
-  if (replies) headers.splice(0, 2, m.metrics_col_cross(), m.metrics_col_topics());
   return <section aria-labelledby={id}>
     <WeeklyMetric id={id} title={title} currentWeek={currentWeek} unit="rate" points={points} cohort={cohort} />
     <Breakdown id={id}>
       <p className="ui-help text-muted-foreground">{help}</p>
       {(changes || points.some(point => point.value !== null)) &&
-        <OperatorTable caption={title} missingSpan={headers.length}
+        <OperatorTable caption={title} compact missingSpan={headers.length}
           headers={[cohort ? m.metrics_col_cohort() : m.metrics_col_week(), ...(changes ? [m.metrics_col_changes()] : []), ...headers]}
           rows={rows.map(row => [row.week, ...(row.changes === undefined ? [] : [int(row.changes)]), ...rateCells(row)])} />}
     </Breakdown>

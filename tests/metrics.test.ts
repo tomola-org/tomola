@@ -1163,6 +1163,8 @@ describe("getMetrics and /admin/metrics", () => {
         data.retention[0] = { cohortWeek: early, observed: true, numerator: 1, denominator: 2, people: 2, rate: 0.5 };
         data.retention[1] = { cohortWeek: latest, observed: true, numerator: 1, denominator: 1, people: 1, rate: 1 };
         data.crossAreaReplyRate[0] = { weekStart: early, topics: 5, crossArea: 3, people: 7, rate: 0.6 };
+        data.update[0].changes = 4;
+        data.postsByVia = [{ via: "web", numerator: 0, denominator: 5, people: 0 }];
         const html = await renderInRouter(() => routeElement(Metrics, { loaderData: data }), "/admin/metrics");
         const preview = (title: string) => html.split(`>${title}</h3>`)[1].split(/<ol|<details/)[0];
         const replies = preview(m.metrics_cross_title());
@@ -1170,11 +1172,19 @@ describe("getMetrics and /admin/metrics", () => {
         expect(replies).toContain(m.metrics_unobserved());
         expect(replies).not.toContain("60.0%");
         const retention = preview(m.metrics_retention_title());
-        expect(retention).toContain(latest);
+        expect(retention).toContain(`${m.metrics_cohort()} ${latest}`);
         expect(retention).toContain("100.0%");
         expect(retention).toContain(m.metrics_cell({ numerator: "1", denominator: "1", people: "1" }));
         const descriptions = [...html.matchAll(/<li title="([^"]+)"/g)].map(match => match[1]);
-        expect(descriptions.find(text => text.includes("60.0%"))).toContain(m.metrics_cell({ numerator: "3", denominator: "5", people: "7" }));
+        const basis = m.metrics_cell({ numerator: "3", denominator: "5", people: "7" });
+        expect(descriptions.find(text => text.includes("60.0%"))).toContain(basis);
+        const firstRowValues = (caption: string) => {
+          const row = html.split(`>${caption}</caption>`)[1].split("<tbody>")[1].split("</tr>")[0];
+          return [...row.matchAll(/<td\b[^>]*>(.*?)<\/td>/g)].map(([, cell]) => cell.replace(/<[^>]+>/g, ""));
+        };
+        expect(firstRowValues(m.metrics_cross_title())).toEqual(["60.0%", basis]);
+        expect(firstRowValues(m.metrics_update_title())).toEqual(["4", m.metrics_unobserved()]);
+        expect(firstRowValues(m.metrics_via_title())).toEqual(["0.0%", m.metrics_cell({ numerator: "0", denominator: "5", people: "0" })]);
       } finally { setTestMessages(); }
     });
 

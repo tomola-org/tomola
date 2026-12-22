@@ -88,6 +88,17 @@ test("390px pages stay within the viewport and timestamps hydrate to Tokyo time"
         const tables = page.locator("main table.stats-wide");
         await expect(tables.first()).toBeVisible();
         expect(await tables.evaluateAll(items => items.every(table => table.getBoundingClientRect().width <= window.innerWidth))).toBe(true);
+        if (path === "/admin/metrics") {
+          for (const name of [ja.metrics_update_title, ja.metrics_via_title]) {
+            const table = page.getByRole("table", { name, exact: true });
+            await expect(table.getByRole("columnheader", { name: ja.metrics_col_fraction })).toBeVisible();
+            expect(await table.evaluate(node => {
+              const rows = [...node.querySelectorAll("tbody tr")];
+              return node.scrollWidth <= node.parentElement!.clientWidth && rows.every(row =>
+                [...row.children].every(cell => cell.getBoundingClientRect().top === row.getBoundingClientRect().top));
+            }), name).toBe(true);
+          }
+        }
       }
     }
     expect(hydrationErrors).toEqual([]);

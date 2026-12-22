@@ -1,6 +1,6 @@
 import { LANGS } from "~/lib/languages";
 import { quietLogger as quiet } from "./helpers/logger";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderInRouter } from "./helpers/render-in-router";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Db } from "~/lib/db/client.server";
@@ -233,7 +233,8 @@ describe("the observation page states", () => {
     expect(res.status).toBe(200);
     return { mod, data: res.value as Parameters<typeof mod.default>[0]["loaderData"] };
   };
-  const html = (mod: typeof import("~/routes/admin-observation"), data: Parameters<typeof mod.default>[0]["loaderData"]) => renderToStaticMarkup(routeElement(mod.default, { loaderData: data }));
+  const html = (mod: typeof import("~/routes/admin-observation"), data: Parameters<typeof mod.default>[0]["loaderData"]) =>
+    renderInRouter(() => routeElement(mod.default, { loaderData: data }), "/admin/observation");
 
   it("says plainly when detection is off, when the rate is 0, and when it is on with a rate; the figures are compared / all", async () => {
     process.env.TRANSLATION_PRIMARY = "fake";
@@ -242,19 +243,19 @@ describe("the observation page states", () => {
     delete process.env.DIVERGENCE_SAMPLE_RATE;
     const off = await load();
     expect(off.data).toMatchObject({ divergenceEnabled: false, divergenceSampleRate: 0 });
-    expect(html(off.mod, off.data)).not.toContain('role="status"');
+    expect(await html(off.mod, off.data)).not.toContain('role="status"');
     // Configured engines but default rate 0.
     process.env.TRANSLATION_SECONDARY = "fake";
     process.env.DIVERGENCE_JUDGE = "fake";
     const zero = await load();
     expect(zero.data).toMatchObject({ divergenceEnabled: true, divergenceSampleRate: 0 });
-    expect(html(zero.mod, zero.data)).toContain('role="status"');
+    expect(await html(zero.mod, zero.data)).toContain('role="status"');
     // With a positive rate, the table shows "比べた / 全体".
     process.env.DIVERGENCE_SAMPLE_RATE = "0.25";
     const on = await load();
     expect(on.data).toMatchObject({ divergenceEnabled: true, divergenceSampleRate: 0.25 });
     const withPairs: typeof on.data = { ...on.data, divergence: [{ from: "ja", to: "en", eligible: 12, measured: 3, records: 1, tone: 1, severity: { low: 1, medium: 0, high: 0 }, sameVendor: { measured: 0, records: 0, tone: 0, severity: { low: 0, medium: 0, high: 0 } } }] };
-    const markup = html(on.mod, withPairs);
+    const markup = await html(on.mod, withPairs);
     expect(markup).toContain("3 / 12");
     expect(markup).toContain('role="status"');
   });

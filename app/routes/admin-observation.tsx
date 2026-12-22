@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { aiLabel } from "~/components/ai-label";
 import { AreaLabel, AreaTable, Counts, OperatorTable, areaName, int, percent } from "~/components/operator-metrics";
 import { Breakdown } from "~/components/stats-figures";
@@ -33,6 +35,13 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 const distance = (x: number) => x.toFixed(3);
 
+function ObservationSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return <section aria-labelledby={id}>
+    <h2 id={id} className="heading-2 heading-section">{title}</h2>
+    <div className="space-y-3">{children}</div>
+  </section>;
+}
+
 function MonthTable<T extends { area: Area; month: string }>({ caption, points, cell }: {
   caption: string; points: T[]; cell: (p: T) => string;
 }) {
@@ -54,8 +63,7 @@ function Divergences({ data }: { data: Route.ComponentProps["loaderData"] }) {
   const records = divergence.reduce((n, d) => n + d.records, 0);
   const high = divergence.reduce((n, d) => n + d.severity.high, 0);
   const running = divergenceEnabled && divergenceSampleRate > 0;
-  return <section aria-labelledby="divergence" className="space-y-3">
-    <h2 id="divergence" className="heading-2 heading-section">{m.observation_div_title()}</h2>
+  return <ObservationSection id="divergence" title={m.observation_div_title()}>
     <p role={divergenceEnabled ? "status" : undefined}
       className={running ? "ui-help" : "rounded border border-notice-border bg-notice-soft p-2 ui-help"}>
       {!divergenceEnabled ? m.observation_div_stopped() : running
@@ -82,7 +90,7 @@ function Divergences({ data }: { data: Route.ComponentProps["loaderData"] }) {
         <p>{m.observation_div_tone_guide()}</p>
       </div>
     </Breakdown>
-  </section>;
+  </ObservationSection>;
 }
 
 export default function AdminObservation({ loaderData }: Route.ComponentProps) {
@@ -90,10 +98,9 @@ export default function AdminObservation({ loaderData }: Route.ComponentProps) {
   return <main className="stats-page operator-stats min-w-0">
     <header className="space-y-2">
       <h1 className="heading-1">{m.observation_title()}</h1>
-      <a href="/admin/metrics" className="link-prose ui-help">{m.nav_metrics()}</a>
+      <Link to="/admin/metrics" className="link-prose ui-help">{m.nav_metrics()}</Link>
     </header>
-    <section aria-labelledby="diversity" className="space-y-3">
-      <h2 id="diversity" className="heading-2 heading-section">{m.observation_diversity_title()}</h2>
+    <ObservationSection id="diversity" title={m.observation_diversity_title()}>
       <h3 className="heading-3">{m.observation_conformity_title()}</h3>
       {conformity.length === 0 ? <p>{m.observation_conformity_none()}</p> :
         <ul className="space-y-1">
@@ -107,9 +114,8 @@ export default function AdminObservation({ loaderData }: Route.ComponentProps) {
         <p className="ui-help text-muted-foreground">{m.observation_conformity_help({ declines: CONFORMITY_DECLINES })}</p>
         <p className="ui-help text-muted-foreground">{m.observation_diversity_help({ min: MIN_DIVERSITY_ENTRIES, model: model ?? "—" })}</p>
       </Breakdown>
-    </section>
-    <section aria-labelledby="assistance" className="space-y-3">
-      <h2 id="assistance" className="heading-2 heading-section">{m.observation_ai_title()}</h2>
+    </ObservationSection>
+    <ObservationSection id="assistance" title={m.observation_ai_title()}>
       <h3 className="heading-3">{m.observation_ai_monthly()}</h3>
       {aiAssistance.length === 0 ? <p>{m.observation_empty()}</p> : <>
         <MonthTable caption={m.observation_ai_monthly()} points={aiAssistance} cell={p => p.declaredShare === null
@@ -126,7 +132,7 @@ export default function AdminObservation({ loaderData }: Route.ComponentProps) {
         <p className="ui-help text-muted-foreground">{m.observation_ai_help()}</p>
         <p className="ui-help text-muted-foreground">{m.metrics_ai_help()}</p>
       </Breakdown>
-    </section>
+    </ObservationSection>
     <Divergences data={loaderData} />
     <section aria-labelledby="export">
       <h2 id="export" className="heading-2 heading-section">

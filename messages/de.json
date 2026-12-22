@@ -132,7 +132,6 @@
   "metrics_title": "Beobachtungskennzahlen",
   "metrics_cross_title": "Grenzüberschreitende Antwortrate (wöchentlich)",
   "metrics_col_week": "Woche ab (UTC Montag)",
-  "metrics_col_cross": "Aus 2+ Sprachräumen",
   "metrics_col_rate": "Raten",
   "metrics_col_area": "Sprachraum",
   "metrics_col_writers": "Autoren",

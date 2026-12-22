@@ -479,12 +479,18 @@ test.describe("operator correction of a locked question", () => {
     }
     const updates = opal.getByRole("region", { name: enMessages.metrics_update_title, exact: true });
     await updates.locator("summary").click();
+    const table = updates.getByRole("table", { name: enMessages.metrics_update_title });
+    await expect(table.getByRole("columnheader")).toHaveText([
+      enMessages.metrics_col_week, enMessages.metrics_col_changes, enMessages.metrics_col_rate, enMessages.metrics_col_fraction,
+    ]);
     // Earlier weeks are empty. This week includes a change prompted by a post in another language.
-    await expect(updates.getByText(enMessages.metrics_unobserved, { exact: true }).first()).toBeVisible();
-    const thisWeek = updates.locator("tbody tr").last();
+    await expect(table.getByRole("cell", { name: enMessages.metrics_unobserved, exact: true }).first()).toBeVisible();
+    const thisWeek = table.locator("tbody tr").last();
     await expect(thisWeek).toBeVisible();
     await expect(thisWeek).not.toContainText(enMessages.metrics_unobserved);
-    await expect(thisWeek).toContainText("%");
+    await expect(thisWeek.getByRole("cell")).toHaveText([
+      /^[1-9][\d,]*$/, /^\d+\.\d%$/, messagePattern(enMessages.metrics_cell, { numerator: /[\d,]+/, denominator: /[\d,]+/, people: /[\d,]+/ }),
+    ]);
     await expect(opal.getByText(enMessages.metrics_small_numbers)).toBeVisible();
     // Read textContent to include every closed disclosure. Only the top articles table can name a question.
     await opal.getByRole("heading", { name: enMessages.metrics_article_reading_top_title }).click();

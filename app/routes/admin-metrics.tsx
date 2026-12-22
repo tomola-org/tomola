@@ -118,7 +118,7 @@ function Scale({ data }: { data: Data }) {
       </Breakdown>
     </section>
     <FoldedMetric title={m.metrics_via_title()}>
-      <OperatorTable caption={m.metrics_via_title()} headers={[m.metrics_via_col(), ...rateHeaders()]}
+      <OperatorTable caption={m.metrics_via_title()} compact headers={[m.metrics_via_col(), ...rateHeaders()]}
         rows={postsByVia.map(row => [row.via === "web" ? m.metrics_via_web() : m.metrics_via_api(),
           ...rateCells({ ...row, rate: row.numerator / row.denominator })])} />
       <p className="ui-help text-muted-foreground">{m.metrics_via_help()}</p>
@@ -134,7 +134,7 @@ function Reactions({ data }: { data: Data }) {
   return <section aria-labelledby="reactions">
     <h2 id="reactions" className="heading-2 heading-section">{m.stats_reactions()}</h2>
     <RateMetric id="replies" title={m.metrics_cross_title()} help={m.metrics_cross_help()} currentWeek={currentWeek}
-      replies rows={data.crossAreaReplyRate.map(w => ({ ...w, week: w.weekStart, numerator: w.crossArea, denominator: w.topics }))} />
+      rows={data.crossAreaReplyRate.map(w => ({ ...w, week: w.weekStart, numerator: w.crossArea, denominator: w.topics }))} />
     <RateMetric id="insightful" title={m.metrics_insight_title()} help={m.metrics_insight_help()} currentWeek={currentWeek}
       rows={data.insightful.map(w => ({ ...w, week: w.weekStart }))} />
     <RateMetric id="updates" title={m.metrics_update_title()} help={m.metrics_update_help()} currentWeek={currentWeek}
@@ -151,7 +151,7 @@ function DirectionTable({ title, rows, cells }: {
     <p>{m.metrics_unobserved()}</p>
   </>;
   const columns = [...new Set(cells.map(c => c.reactorArea))];
-  return <div className="max-w-full overflow-x-auto">
+  return <div className="operator-table">
     <table className="stats-table whitespace-nowrap">
       <caption className="heading-3">{title}</caption>
       <thead><tr>

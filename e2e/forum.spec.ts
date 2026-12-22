@@ -326,6 +326,9 @@ test("the observation metrics are for the operator only", async () => {
     await expect(main.getByRole("heading", { level: 3, name: title })).toBeVisible();
   }
   await expect(main).not.toContainText(enMessages.metrics_ai_title);
+  await main.getByRole("heading", { name: enMessages.metrics_via_title }).click();
+  const via = main.getByRole("table", { name: enMessages.metrics_via_title });
+  await expect(via.getByRole("columnheader")).toHaveText([enMessages.metrics_via_col, enMessages.metrics_col_rate, enMessages.metrics_col_fraction]);
   await main.getByRole("heading", { name: enMessages.metrics_departures }).click();
   await expect(main.getByText(messagePattern(enMessages.observation_account_deletions, { count: /\d+/ }))).toBeVisible();
   expect((await somchai.goto("/admin/metrics"))?.status()).toBe(404);
@@ -346,6 +349,8 @@ test("the observation page and the data exports: the operator downloads the obse
   await expect(assistance.getByText(enMessages.metrics_ai_help)).toBeVisible();
   await expect(assistance.getByText(enMessages.observation_ai_help)).toBeVisible();
   await expect(operator.getByRole("heading", { name: enMessages.observation_div_title })).toBeVisible();
+  await main.getByRole("link", { name: enMessages.nav_metrics }).click();
+  await expect(main.getByRole("heading", { level: 1, name: enMessages.metrics_title })).toBeVisible();
   expect((await somchai.goto("/admin/observation"))?.status()).toBe(404);
   // Observation export is JSON without email addresses, handles, titles or bodies.
   const exported = await operator.request.get("/admin/export");
