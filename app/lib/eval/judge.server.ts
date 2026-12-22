@@ -52,7 +52,8 @@ export function createEvalJudge(env: LlmEnv, deps: EngineDeps = {}): EvalJudge {
       out = await geminiComplete(gemini, { model: settings.model, system, user, json: true, maxOutputTokens: maxTokens, thinking: settings.thinking as ThinkingSetting, thinkingEnv: "EVAL_JUDGE_THINKING" });
     } else {
       if (!claude) { if (!env.ANTHROPIC_API_KEY?.trim()) throw new LlmError("config", "EVAL_JUDGE_PROVIDER=claude requires ANTHROPIC_API_KEY"); claude = createClaudeClient(env.ANTHROPIC_API_KEY); }
-      out = await claudeComplete(claude, { model: settings.model, system, user, maxTokens });
+      out = await claudeComplete(claude, { model: settings.model, system, user, maxTokens,
+        jsonSchema: { type: "object", additionalProperties: false, required: ["results"], properties: { results: { type: "array", items: { type: "object", additionalProperties: false, required: ["id", "preserved", "severe", "reason"], properties: { id: { type: "string" }, preserved: { type: "boolean" }, severe: { type: "boolean" }, reason: { type: "string" } } } } } } });
     }
     const usage = { inputTokens: out.inputTokens, outputTokens: out.outputTokens };
     try { return { results: parseEvalJudgment(out.text, input.checks.map(c => c.id)), ...usage }; }

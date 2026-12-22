@@ -11,7 +11,8 @@ import { LANGS, type Lang } from "~/lib/languages";
 // No llm_usage ledger entry: a one-time build cost computed and printed from usage by scripts/i18n-translate.ts.
 
 export type Completion = { text: string; inputTokens: number; outputTokens: number };
-export type CompleteRequest = { system: string; user: string; maxOutputTokens: number; signal?: AbortSignal };
+// jsonSchema: enforced on Claude through structured outputs. Gemini keeps its JSON mode.
+export type CompleteRequest = { system: string; user: string; maxOutputTokens: number; signal?: AbortSignal; jsonSchema?: Record<string, unknown> };
 
 export type JsonCompleter = {
   engine: EngineId;
@@ -72,9 +73,9 @@ export function createJsonCompleter(engine: EngineId, model: string, env: LlmEnv
       const apiKey = value(env, "ANTHROPIC_API_KEY");
       if (!apiKey && !deps.claudeClient) throw new LlmError("config", "ANTHROPIC_API_KEY is not set");
       const client = deps.claudeClient ?? createClaudeClient(apiKey!);
-      // Claude has no JSON mode: the prompt requests only a JSON object; parseResponse in translate-messages.server.ts also accepts fenced output.
+      // With jsonSchema, structured outputs enforce the shape. Without it (keys that vary per call), the prompt requests a JSON object and parseResponse in translate-messages.server.ts also accepts fenced output.
       // claudeRequestShape handles model differences in thinking and output limits.
-      return { engine, model, complete: (req) => claudeComplete(client, { model, system: req.system, user: req.user, maxTokens: req.maxOutputTokens, signal: req.signal }) };
+      return { engine, model, complete: (req) => claudeComplete(client, { model, system: req.system, user: req.user, maxTokens: req.maxOutputTokens, signal: req.signal, jsonSchema: req.jsonSchema }) };
     }
     case "fake":
       return { engine, model, complete: async (req) => fakeComplete(req) };
