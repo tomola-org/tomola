@@ -2,10 +2,11 @@ import { and, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { AI_ASSISTANCE, type AiAssistance } from "~/lib/ai-assistance";
 import type { Db } from "~/lib/db/client.server";
-import { accountDeletions, divergences, entries, entryEmbeddings, translations } from "~/lib/db/schema";
+import { divergences, entries, entryEmbeddings, translations } from "~/lib/db/schema";
 import { AREAS, LANGS, type Area, type Lang } from "~/lib/languages";
 import { FLAG_JUDGED } from "~/lib/llm/flags";
 import { sameVendor } from "~/lib/llm/vendor";
+import { aiAssistanceByArea, type AiAssistanceRow } from "~/lib/metrics.server";
 import { rootTopic, rootTopicOn, visibleWithTopic } from "~/lib/visibility.server";
 import { SEVERITIES, type Severity } from "~/lib/llm/types";
 import { CONFORMITY_DECLINES, MIN_DIVERSITY_ENTRIES, OBSERVATION_MONTHS } from "~/lib/observation";
@@ -236,7 +237,7 @@ export async function aiAssistanceByAreaMonth(db: Db, opts: { now?: Date; months
 // ---- Summary ----
 
 export type Observation = {
-  accountsDeleted: number;
+  aiByArea: AiAssistanceRow[];
   now: Date;
   // Embedding model used for diversity, or null if absent.
   model: string | null;
@@ -248,11 +249,11 @@ export type Observation = {
 
 export async function getObservation(db: Db, opts: { model: string | null; now?: Date }): Promise<Observation> {
   const now = opts.now ?? new Date();
-  const [divergence, diversity, aiAssistance] = await Promise.all([
+  const [divergence, diversity, aiAssistance, aiByArea] = await Promise.all([
     divergenceStats(db),
     opts.model ? diversityByAreaMonth(db, { model: opts.model, now }) : Promise.resolve<DiversityPoint[]>([]),
     aiAssistanceByAreaMonth(db, { now }),
+    aiAssistanceByArea(db),
   ]);
-  const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(accountDeletions).where(eq(accountDeletions.state, "completed"));
-  return { now, model: opts.model, divergence, diversity, conformity: conformityWarnings(diversity, now), aiAssistance, accountsDeleted: total };
+  return { now, model: opts.model, divergence, diversity, conformity: conformityWarnings(diversity, now), aiAssistance, aiByArea };
 }

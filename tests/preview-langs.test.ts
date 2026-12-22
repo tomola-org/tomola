@@ -49,6 +49,7 @@ it("the operator-only set matches actual screen uses and excludes shared or mode
   const routes = new Set(["connection", "usage", "metrics", "observation", "invitations", "roles", "ai-question-reports"].map(name => `app/routes/admin-${name}.tsx`));
   routes.add("app/components/quality-metrics.tsx");
   routes.add("app/components/reading-metrics.tsx");
+  routes.add("app/components/operator-metrics.tsx");
   routes.add("app/components/shared-invitation-uses-table.tsx");
   // The registrations table counts as an operator screen only while operator-only pages render it.
   const usesTablePages = fs.readdirSync("app", { recursive: true }).map(String)

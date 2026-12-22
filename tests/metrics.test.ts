@@ -1,3 +1,8 @@
+import { m } from "~/paraglide/messages.js";
+import { jsonMessages } from "./helpers/messages-json";
+import { renderInRouter } from "./helpers/render-in-router";
+import { routeElement } from "./helpers/route-fixtures";
+import { setTestMessages } from "./stubs/paraglide-messages";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { entries, profiles, translationReports, user, villages } from "~/lib/db/schema";
@@ -369,7 +374,7 @@ describe("hidden posts", () => {
     const before = await getMetrics(db, now);
     expect(before.crossAreaReplyRate.at(-1)).toMatchObject({ topics: 4, crossArea: 3 });
     expect(before.sustainedWriters.find((w) => w.area === "th")!.count).toBe(1);
-    expect(before.aiAssistance.find((r) => r.area === "th")!.counts).toMatchObject({ coauthor: 1, draft: 1 });
+    expect((await aiAssistanceByArea(db)).find((r) => r.area === "th")!.counts).toMatchObject({ coauthor: 1, draft: 1 });
     await db.update(entries).set({ hiddenAt: at(3) }).where(eq(entries.id, hiddenReply));
     await db.update(entries).set({ hiddenAt: at(3) }).where(eq(entries.id, b));
     await db.update(entries).set({ hiddenAt: ago(HOUR) }).where(eq(entries.authorId, "th1"));
@@ -378,7 +383,7 @@ describe("hidden posts", () => {
     expect(after.crossAreaReplyRate.at(-1)).toMatchObject({ topics: 2, crossArea: 1 });
     // All of th1's posts are hidden, so do not count the writer or AI assistance.
     expect(after.sustainedWriters.find((w) => w.area === "th")!.count).toBe(0);
-    expect(after.aiAssistance.find((r) => r.area === "th")).toMatchObject({ total: 0 });
+    expect((await aiAssistanceByArea(db)).find((r) => r.area === "th")).toMatchObject({ total: 0 });
   });
 });
 
@@ -397,15 +402,16 @@ describe("replies under a hidden or a deleted topic", () => {
     await reply("ja1", openTopic, ago(1 * DAY));
     const before = await getMetrics(db, now);
     expect(before.sustainedWriters.find((w) => w.area === "th")!.count).toBe(1);
-    expect(before.aiAssistance.find((r) => r.area === "th")!.total).toBe(3);
+    expect((await aiAssistanceByArea(db)).find((r) => r.area === "th")!.total).toBe(3);
     await db.update(entries).set({ hiddenAt: ago(HOUR) }).where(eq(entries.id, hiddenTopic));
     await db.update(entries).set({ deletedAt: ago(HOUR) }).where(eq(entries.id, deletedTopic));
     const after = await getMetrics(db, now);
     expect(after.sustainedWriters.find((w) => w.area === "th")!.count).toBe(0);
-    expect(after.aiAssistance.find((r) => r.area === "th")).toMatchObject({ total: 0 });
+    const declarations = await aiAssistanceByArea(db);
+    expect(declarations.find((r) => r.area === "th")).toMatchObject({ total: 0 });
     // Replies under the visible parent remain unchanged.
     expect(after.sustainedWriters.find((w) => w.area === "ja")!.count).toBe(1);
-    expect(after.aiAssistance.find((r) => r.area === "ja")!.total).toBe(2);
+    expect(declarations.find((r) => r.area === "ja")!.total).toBe(2);
     // The replies themselves are neither deleted nor hidden.
     expect((await db.select().from(entries).where(eq(entries.authorId, "th1"))).every((e) => e.deletedAt === null && e.hiddenAt === null)).toBe(true);
   });
@@ -1067,8 +1073,8 @@ describe("getMetrics and /admin/metrics", () => {
     const db = await createTestDb();
     const metrics = await getMetrics(db, now);
     expect(Object.keys(metrics).sort()).toEqual([
+      "accountsDeleted",
       "activeMembers",
-      "aiAssistance",
       "crossAreaInsightful",
       "crossAreaReplyRate",
       "crossAreaUpdate",
@@ -1127,7 +1133,7 @@ describe("getMetrics and /admin/metrics", () => {
         firstStances: unknown[];
         questionLangs: unknown[];
         sustainedWriters: unknown[];
-        aiAssistance: unknown[];
+        accountsDeleted: number;
         reports: { total: number };
         postsByVia: unknown[];
       };
@@ -1142,8 +1148,57 @@ describe("getMetrics and /admin/metrics", () => {
       expect(value.direction.rows).toEqual([]);
       expect([value.distance, value.firstStances, value.questionLangs, value.postsByVia]).toEqual([[], [], [], []]);
       expect(value.sustainedWriters).toHaveLength(AREAS.length);
-      expect(value.aiAssistance).toHaveLength(AREAS.length);
+      expect(value).not.toHaveProperty("aiAssistance");
+      expect(value.accountsDeleted).toBe(0);
       expect(value.reports.total).toBe(0);
+    });
+
+    it("keeps an empty current week distinct from the latest observable cohort and gives the basis for every rate", async () => {
+      const { default: Metrics, loader } = await import("~/routes/admin-metrics");
+      process.env.OPERATOR_EMAILS = "hana@example.com";
+      setTestMessages(jsonMessages());
+      try {
+        const data = await loader(h.args(h.request("/admin/metrics", { as: "hana" })));
+        const [early, latest] = data.weeks;
+        data.retention[0] = { cohortWeek: early, observed: true, numerator: 1, denominator: 2, people: 2, rate: 0.5 };
+        data.retention[1] = { cohortWeek: latest, observed: true, numerator: 1, denominator: 1, people: 1, rate: 1 };
+        data.crossAreaReplyRate[0] = { weekStart: early, topics: 5, crossArea: 3, people: 7, rate: 0.6 };
+        const html = await renderInRouter(() => routeElement(Metrics, { loaderData: data }), "/admin/metrics");
+        const preview = (title: string) => html.split(`>${title}</h3>`)[1].split(/<ol|<details/)[0];
+        const replies = preview(m.metrics_cross_title());
+        expect(replies).toContain(m.stats_this_week());
+        expect(replies).toContain(m.metrics_unobserved());
+        expect(replies).not.toContain("60.0%");
+        const retention = preview(m.metrics_retention_title());
+        expect(retention).toContain(latest);
+        expect(retention).toContain("100.0%");
+        expect(retention).toContain(m.metrics_cell({ numerator: "1", denominator: "1", people: "1" }));
+        const descriptions = [...html.matchAll(/<li title="([^"]+)"/g)].map(match => match[1]);
+        expect(descriptions.find(text => text.includes("60.0%"))).toContain(m.metrics_cell({ numerator: "3", denominator: "5", people: "7" }));
+      } finally { setTestMessages(); }
+    });
+
+    it("announces omitted language areas only when some rows remain", async () => {
+      const { default: Metrics, loader } = await import("~/routes/admin-metrics");
+      process.env.OPERATOR_EMAILS = "hana@example.com";
+      setTestMessages(jsonMessages());
+      try {
+        const data = await loader(h.args(h.request("/admin/metrics", { as: "hana" })));
+        const writers = async () => {
+          const html = await renderInRouter(() => routeElement(Metrics, { loaderData: data }), "/admin/metrics");
+          return html.split(`>${m.metrics_writers_title()}</h3>`)[1].split("</details>")[0];
+        };
+        const empty = await writers();
+        expect(empty).toContain(m.metrics_unobserved());
+        expect(empty).not.toContain(m.metrics_omitted_areas());
+        data.sustainedWriters[0].count = 2;
+        const subset = await writers();
+        expect(subset).toContain(m.metrics_omitted_areas());
+        expect(subset).toContain(`lang="${data.sustainedWriters[0].area}"`);
+        expect(subset).not.toContain(`lang="${data.sustainedWriters[1].area}"`);
+        for (const row of data.sustainedWriters) row.count = 1;
+        expect(await writers()).not.toContain(m.metrics_omitted_areas());
+      } finally { setTestMessages(); }
     });
   });
 });

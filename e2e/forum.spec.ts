@@ -320,12 +320,14 @@ test("the main language can be changed once right after signup, then not for 90 
 test("the observation metrics are for the operator only", async () => {
   await operator.goto("/admin/metrics");
   await expect(operator.getByRole("heading", { level: 1, name: enMessages.metrics_title })).toBeVisible();
-  await expect(operator.getByRole("heading", { name: enMessages.metrics_cross_title })).toBeVisible();
-  await expect(operator.getByRole("heading", { name: enMessages.metrics_writers_title })).toBeVisible();
-  await expect(operator.getByRole("heading", { name: enMessages.metrics_reports_title })).toBeVisible();
-  await expect(operator.getByRole("heading", { name: enMessages.metrics_ai_title })).toBeVisible();
-  // The help line says that only posts with a value are counted.
-  await expect(operator.getByText(enMessages.metrics_ai_help)).toBeVisible();
+  const main = operator.getByRole("main");
+  await expect(main.getByRole("link", { name: enMessages.nav_observation })).toHaveAttribute("href", "/admin/observation");
+  for (const title of [enMessages.metrics_cross_title, enMessages.metrics_writers_title, enMessages.metrics_reports_title]) {
+    await expect(main.getByRole("heading", { level: 3, name: title })).toBeVisible();
+  }
+  await expect(main).not.toContainText(enMessages.metrics_ai_title);
+  await main.getByRole("heading", { name: enMessages.metrics_departures }).click();
+  await expect(main.getByText(messagePattern(enMessages.observation_account_deletions, { count: /\d+/ }))).toBeVisible();
   expect((await somchai.goto("/admin/metrics"))?.status()).toBe(404);
 });
 
@@ -335,7 +337,14 @@ test("the observation page and the data exports: the operator downloads the obse
   await expect(operator.getByRole("heading", { level: 1, name: enMessages.observation_title })).toBeVisible();
   await expect(operator.getByRole("heading", { name: enMessages.observation_conformity_title })).toBeVisible();
   await expect(operator.getByRole("heading", { name: enMessages.observation_diversity_title })).toBeVisible();
-  await expect(operator.getByRole("heading", { name: enMessages.observation_ai_title })).toBeVisible();
+  const main = operator.getByRole("main");
+  await expect(main.getByRole("link", { name: enMessages.nav_metrics })).toHaveAttribute("href", "/admin/metrics");
+  const assistance = main.getByRole("region", { name: enMessages.observation_ai_title });
+  await expect(assistance.getByRole("heading", { level: 2, name: enMessages.observation_ai_title })).toBeVisible();
+  await expect(assistance.getByRole("heading", { level: 3, name: enMessages.metrics_ai_title })).toBeVisible();
+  await assistance.locator("summary").click();
+  await expect(assistance.getByText(enMessages.metrics_ai_help)).toBeVisible();
+  await expect(assistance.getByText(enMessages.observation_ai_help)).toBeVisible();
   await expect(operator.getByRole("heading", { name: enMessages.observation_div_title })).toBeVisible();
   expect((await somchai.goto("/admin/observation"))?.status()).toBe(404);
   // Observation export is JSON without email addresses, handles, titles or bodies.

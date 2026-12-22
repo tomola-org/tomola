@@ -7,6 +7,7 @@ import { deleteAccount } from "~/lib/account-delete.server";
 import { entries } from "~/lib/db/schema";
 import { getEntryViews } from "~/lib/entries.server";
 import { buildThreadMarkdown } from "~/lib/md/thread.server";
+import { getMetrics } from "~/lib/metrics.server";
 import { getObservation } from "~/lib/observation.server";
 import { m } from "~/paraglide/messages.js";
 import { addMember, createTestDb } from "./helpers/db";
@@ -42,7 +43,9 @@ it("exposes no old or per-person author identity in retained views, twins or agg
     expect(twin).not.toContain("quit-display-");
   }
   const observation = await getObservation(db, { model: null });
-  expect(observation.accountsDeleted).toBe(2);
+  const metrics = await getMetrics(db);
+  expect(metrics.accountsDeleted).toBe(2);
+  expect(JSON.stringify(metrics)).not.toContain("quit-display-");
   expect(JSON.stringify(observation)).not.toContain("quit-display-");
 });
 

@@ -1,13 +1,15 @@
 import { ArticleReadingMetrics, ReadingMetrics } from "~/components/reading-metrics";
 import { recentMotionDelivery } from "~/lib/motion-delivery.server";
 import { topArticleReadings, weeklyReadings } from "~/lib/reading-counts.server";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { Breakdown } from "~/components/stats-figures";
+import {
+  AreaLabel, AreaTable, Counts, FoldedMetric, OperatorTable, RateMetric, WeeklyMetric,
+  fraction, int, rateCells, rateHeaders,
+} from "~/components/operator-metrics";
 import { QualityMetrics } from "~/components/quality-metrics";
 import { evaluationHistory } from "~/lib/eval/metrics.server";
 import { translationQualitySignals } from "~/lib/eval/signals.server";
 import type { Route } from "./+types/admin-metrics";
-import { aiLabel } from "~/components/ai-label";
-import { AI_ASSISTANCE } from "~/lib/ai-assistance";
 import { requireOperator } from "~/lib/auth/session.server";
 import { LANG_LABELS, type Area } from "~/lib/languages";
 import { getMetrics, observationWeeks } from "~/lib/metrics.server";
@@ -67,15 +69,10 @@ export async function loader({ request }: Route.LoaderArgs) {
     publications: metrics.publications,
     sustainedWriters: metrics.sustainedWriters,
     reports: metrics.reports,
-    aiAssistance: metrics.aiAssistance,
+    accountsDeleted: metrics.accountsDeleted,
     postsByVia: metrics.postsByVia,
   };
 }
-
-const areaName = (a: Area) => (a === "other" ? m.area_other() : LANG_LABELS[a]);
-// Use locale-independent formatting to avoid server/browser display differences.
-const int = (n: number) => n.toLocaleString("en-US");
-const percent = (x: number) => `${(Math.round(x * 1000) / 10).toFixed(1)}%`;
 
 function duration(seconds: number): string {
   if (seconds < 3600) return m.metrics_minutes({ n: Math.max(1, Math.round(seconds / 60)) });
@@ -83,545 +80,204 @@ function duration(seconds: number): string {
   return m.metrics_days({ n: Math.round(seconds / 8640) / 10 });
 }
 
-function AreaCell({ area }: { area: Area }) {
-  return area === "other" ? <span>{areaName(area)}</span> : <span lang={area}>{areaName(area)}</span>;
-}
+type Data = Route.ComponentProps["loaderData"];
 
-type Cell = { observed: true; numerator: number; denominator: number; people: number; rate: number } | { observed: false };
-
-// Numerator, denominator, rate and people of a rate; "not observed" when the denominator is 0.
-function RateCells({ cell }: { cell: Cell }) {
-  if (!cell.observed)
-    return (
-      <TableCell colSpan={4} className="py-1 text-muted-foreground">
-        {m.metrics_unobserved()}
-      </TableCell>
-    );
-  return (
-    <>
-      <TableCell className="py-1 pe-6 text-end">{int(cell.numerator)}</TableCell>
-      <TableCell className="py-1 pe-6 text-end">{int(cell.denominator)}</TableCell>
-      <TableCell className="py-1 pe-6 text-end">{percent(cell.rate)}</TableCell>
-      <TableCell className="py-1 text-end">{int(cell.people)}</TableCell>
-    </>
-  );
-}
-
-function RateHeads() {
-  return (
-    <>
-      <TableHead className="py-1 pe-6 text-end">{m.metrics_col_numerator()}</TableHead>
-      <TableHead className="py-1 pe-6 text-end">{m.metrics_col_denominator()}</TableHead>
-      <TableHead className="py-1 pe-6 text-end">{m.metrics_col_rate()}</TableHead>
-      <TableHead className="py-1 text-end">{m.metrics_col_people()}</TableHead>
-    </>
-  );
-}
-
-// A matrix of the direction of reactions: rows are the authors' areas, columns the areas of the members who reacted. Each cell is "numerator / denominator (people)".
-type DirectionCell = { authorArea: Area; reactorArea: Area; numerator: number; denominator: number; people: number };
-function DirectionTable({ cells, rows }: { cells: DirectionCell[]; rows: Array<{ authorArea: Area; entries: number; authors: number }> }) {
-  const columns = [...new Set(cells.map((c) => c.reactorArea))];
-  return (
-    <div className="max-w-full overflow-x-auto">
-      <Table className="text-start text-sm">
-        <TableHeader>
-          <TableRow className="border-b">
-            <TableHead className="py-1 pe-6">{m.metrics_dir_corner()}</TableHead>
-            {columns.map((a) => (
-              <TableHead key={a} className="py-1 pe-6 text-end">
-                <AreaCell area={a} />
-              </TableHead>
-            ))}
-            <TableHead className="py-1 text-end">{m.metrics_dir_rows()}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => {
-            const own = cells.filter((c) => c.authorArea === row.authorArea);
-            const denominator = own[0]?.denominator ?? 0;
-            return (
-              <TableRow key={row.authorArea} className="border-b">
-                <TableCell className="py-1 pe-6">
-                  <AreaCell area={row.authorArea} />
-                </TableCell>
-                {denominator === 0 ? (
-                  <TableCell colSpan={columns.length} className="py-1 pe-6 text-muted-foreground">
-                    {m.metrics_unobserved()}
-                  </TableCell>
-                ) : (
-                  columns.map((a) => {
-                    const cell = own.find((c) => c.reactorArea === a);
-                    return (
-                      <TableCell key={a} className="py-1 pe-6 text-end">
-                        {m.metrics_cell({ numerator: int(cell?.numerator ?? 0), denominator: int(denominator), people: int(cell?.people ?? 0) })}
-                      </TableCell>
-                    );
-                  })
-                )}
-                <TableCell className="py-1 text-end">{`${int(row.entries)} / ${int(row.authors)}`}</TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
-  );
-}
-
-export default function AdminMetrics({ loaderData }: Route.ComponentProps) {
-  const { weeks, crossAreaReplyRate, insightful, update, active, retention, firstParticipation, publications, direction, distance, firstStances, questionLangs, sustainedWriters, reports, aiAssistance, postsByVia } = loaderData;
-  const langs = [...new Set(questionLangs.map((r) => r.lang))];
-  const langRows = [...weeks, null].map((week) => ({ week, cells: questionLangs.filter((r) => r.weekStart === week) }));
-  return (
-    <main className="space-y-8">
-      <h1 className="text-2xl font-bold">{m.metrics_title()}</h1>
-      <p className="ui-help text-muted-foreground">{m.metrics_note()}</p>
-      <section className="space-y-2">
-        <h2 className="text-xl font-semibold">{m.motion_delivery_title()}</h2>
-        <p className="ui-help">{m.motion_delivery_help()}</p>
-        <ul>{loaderData.motionDelivery.map(row => <li key={row.day}>{row.day}: {m.motion_delivery_counts({ requests: row.requests, bytes: row.bytes })}</li>)}</ul>
-      </section>
-
-      <p><Link className="underline" to="/admin/ai-question-reports">{loaderData.questionReportsLabel}</Link></p>
-
-      <ReadingMetrics readings={loaderData.reading} />
-      <ArticleReadingMetrics readings={loaderData.articleReadings} />
-      <QualityMetrics history={loaderData.history} signals={loaderData.qualitySignals} />
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_cross_title()}</h2>
-        <p className="ui-help text-muted-foreground">{m.metrics_cross_help()}</p>
-        <div className="max-w-full overflow-x-auto">
-          <Table className="text-start text-sm">
-            <TableHeader>
-              <TableRow className="border-b">
-                <TableHead className="py-1 pe-6">{m.metrics_col_week()}</TableHead>
-                <TableHead className="py-1 pe-6 text-end">{m.metrics_col_topics()}</TableHead>
-                <TableHead className="py-1 pe-6 text-end">{m.metrics_col_cross()}</TableHead>
-                <TableHead className="py-1 pe-6 text-end">{m.metrics_col_rate()}</TableHead>
-                <TableHead className="py-1 text-end">{m.metrics_col_people()}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {crossAreaReplyRate.map((w) => (
-                <TableRow key={w.weekStart} className="border-b">
-                  <TableCell className="py-1 pe-6">{w.weekStart}</TableCell>
-                  {w.rate === null ? (
-                    <TableCell colSpan={4} className="py-1 text-muted-foreground">
-                      {m.metrics_unobserved()}
-                    </TableCell>
-                  ) : (
-                    <>
-                      <TableCell className="py-1 pe-6 text-end">{int(w.topics)}</TableCell>
-                      <TableCell className="py-1 pe-6 text-end">{int(w.crossArea)}</TableCell>
-                      <TableCell className="py-1 pe-6 text-end">{percent(w.rate)}</TableCell>
-                      <TableCell className="py-1 text-end">{int(w.people)}</TableCell>
-                    </>
-                  )}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_insight_title()}</h2>
-        <p className="ui-help text-muted-foreground">{m.metrics_insight_help()}</p>
-        <div className="max-w-full overflow-x-auto">
-          <Table className="text-start text-sm">
-            <TableHeader>
-              <TableRow className="border-b">
-                <TableHead className="py-1 pe-6">{m.metrics_col_week()}</TableHead>
-                <RateHeads />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {insightful.map((w) => (
-                <TableRow key={w.weekStart} className="border-b">
-                  <TableCell className="py-1 pe-6">{w.weekStart}</TableCell>
-                  <RateCells cell={w} />
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_update_title()}</h2>
-        <p className="ui-help text-muted-foreground">{m.metrics_update_help()}</p>
-        <div className="max-w-full overflow-x-auto">
-          <Table className="text-start text-sm">
-            <TableHeader>
-              <TableRow className="border-b">
-                <TableHead className="py-1 pe-6">{m.metrics_col_week()}</TableHead>
-                <TableHead className="py-1 pe-6 text-end">{m.metrics_col_changes()}</TableHead>
-                <RateHeads />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {update.map((w) => (
-                <TableRow key={w.weekStart} className="border-b">
-                  <TableCell className="py-1 pe-6">{w.weekStart}</TableCell>
-                  <TableCell className="py-1 pe-6 text-end">{int(w.changes)}</TableCell>
-                  <RateCells cell={w} />
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_active_title()}</h2>
+function Scale({ data }: { data: Data }) {
+  const { active, retention, firstParticipation, publications, postsByVia, accountsDeleted } = data;
+  const currentWeek = data.weeks.at(-1)!;
+  return <section aria-labelledby="scale">
+    <h2 id="scale" className="heading-2 heading-section">{m.stats_scale()}</h2>
+    <section aria-labelledby="active">
+      <WeeklyMetric id="active" title={m.metrics_active_title()} currentWeek={currentWeek} unit="count"
+        points={active.map(w => ({ week: w.weekStart, value: w.members }))} />
+      <Breakdown id="active">
         <p className="ui-help text-muted-foreground">{m.metrics_active_help()}</p>
-        <div className="max-w-full overflow-x-auto">
-          <Table className="text-start text-sm">
-            <TableHeader>
-              <TableRow className="border-b">
-                <TableHead className="py-1 pe-6">{m.metrics_col_week()}</TableHead>
-                <TableHead className="py-1 text-end">{m.metrics_col_active()}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {active.map((w) => (
-                <TableRow key={w.weekStart} className="border-b">
-                  <TableCell className="py-1 pe-6">{w.weekStart}</TableCell>
-                  <TableCell className="py-1 text-end">{int(w.members)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_retention_title()}</h2>
-        <p className="ui-help text-muted-foreground">{m.metrics_retention_help()}</p>
-        <div className="max-w-full overflow-x-auto">
-          <Table className="text-start text-sm">
-            <TableHeader>
-              <TableRow className="border-b">
-                <TableHead className="py-1 pe-6">{m.metrics_col_cohort()}</TableHead>
-                <RateHeads />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {retention.map((c) => (
-                <TableRow key={c.cohortWeek} className="border-b">
-                  <TableCell className="py-1 pe-6">{c.cohortWeek}</TableCell>
-                  <RateCells cell={c} />
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_publications_title()}</h2>
+        <OperatorTable caption={m.metrics_active_title()} headers={[m.metrics_col_week(), m.metrics_col_active()]}
+          rows={active.map(w => [w.weekStart, int(w.members)])} />
+      </Breakdown>
+    </section>
+    <RateMetric id="retention" title={m.metrics_retention_title()} help={m.metrics_retention_help()} currentWeek={currentWeek}
+      cohort rows={retention.map(w => ({ ...w, week: w.cohortWeek }))} />
+    {(["stance", "post"] as const).map(kind =>
+      <RateMetric key={kind} id={`first-${kind}`} title={kind === "stance" ? m.metrics_col_first_stance() : m.metrics_col_first_post()}
+        help={m.metrics_first_help()} currentWeek={currentWeek} cohort
+        rows={firstParticipation.map(w => ({ ...w[kind], week: w.cohortWeek }))} />)}
+    <section aria-labelledby="publications" className="stats-totals space-y-2">
+      <h3 id="publications" className="heading-3">{m.metrics_publications_title()}</h3>
+      <Counts items={[
+        [m.metrics_publications_topics(), int(publications.topics)],
+        [m.metrics_publications_replies(), int(publications.replies)],
+        [m.metrics_publications_first(), int(publications.firstAuthors)],
+        [m.metrics_publications_second(), int(publications.secondAuthors)],
+      ]} />
+      <Breakdown id="publications">
         <p className="ui-help text-muted-foreground">{m.metrics_publications_help()}</p>
-        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1 sm:w-fit">
-          <dt>{m.metrics_publications_topics()}</dt>
-          <dd className="text-end">{int(publications.topics)}</dd>
-          <dt>{m.metrics_publications_replies()}</dt>
-          <dd className="text-end">{int(publications.replies)}</dd>
-          <dt>{m.metrics_publications_first()}</dt>
-          <dd className="text-end">{int(publications.firstAuthors)}</dd>
-          <dt>{m.metrics_publications_second()}</dt>
-          <dd className="text-end">{int(publications.secondAuthors)}</dd>
-        </dl>
         <p className="ui-help text-muted-foreground">
           {m.metrics_publications_unknown({ topics: int(publications.undatedTopics), replies: int(publications.undatedReplies) })}
         </p>
-      </section>
+      </Breakdown>
+    </section>
+    <FoldedMetric title={m.metrics_via_title()}>
+      <OperatorTable caption={m.metrics_via_title()} headers={[m.metrics_via_col(), ...rateHeaders()]}
+        rows={postsByVia.map(row => [row.via === "web" ? m.metrics_via_web() : m.metrics_via_api(),
+          ...rateCells({ ...row, rate: row.numerator / row.denominator })])} />
+      <p className="ui-help text-muted-foreground">{m.metrics_via_help()}</p>
+    </FoldedMetric>
+    <FoldedMetric title={m.metrics_departures()}>
+      <p className="text-end">{m.observation_account_deletions({ count: accountsDeleted })}</p>
+    </FoldedMetric>
+  </section>;
+}
 
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_first_title()}</h2>
-        <p className="ui-help text-muted-foreground">{m.metrics_first_help()}</p>
-        <div className="max-w-full overflow-x-auto">
-          <Table className="text-start text-sm">
-            <TableHeader>
-              <TableRow className="border-b">
-                <TableHead className="py-1 pe-6" rowSpan={2}>
-                  {m.metrics_col_cohort()}
-                </TableHead>
-                <TableHead className="py-1 pe-6 text-center" colSpan={4}>
-                  {m.metrics_col_first_stance()}
-                </TableHead>
-                <TableHead className="py-1 text-center" colSpan={4}>
-                  {m.metrics_col_first_post()}
-                </TableHead>
-              </TableRow>
-              <TableRow className="border-b">
-                <RateHeads />
-                <RateHeads />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {firstParticipation.map((c) => (
-                <TableRow key={c.cohortWeek} className="border-b">
-                  <TableCell className="py-1 pe-6">{c.cohortWeek}</TableCell>
-                  <RateCells cell={c.stance} />
-                  <RateCells cell={c.post} />
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </section>
+function Reactions({ data }: { data: Data }) {
+  const currentWeek = data.weeks.at(-1)!;
+  return <section aria-labelledby="reactions">
+    <h2 id="reactions" className="heading-2 heading-section">{m.stats_reactions()}</h2>
+    <RateMetric id="replies" title={m.metrics_cross_title()} help={m.metrics_cross_help()} currentWeek={currentWeek}
+      replies rows={data.crossAreaReplyRate.map(w => ({ ...w, week: w.weekStart, numerator: w.crossArea, denominator: w.topics }))} />
+    <RateMetric id="insightful" title={m.metrics_insight_title()} help={m.metrics_insight_help()} currentWeek={currentWeek}
+      rows={data.insightful.map(w => ({ ...w, week: w.weekStart }))} />
+    <RateMetric id="updates" title={m.metrics_update_title()} help={m.metrics_update_help()} currentWeek={currentWeek}
+      rows={data.update.map(w => ({ ...w, week: w.weekStart }))} />
+  </section>;
+}
 
-      <section className="space-y-2" aria-labelledby="metrics-operator-only">
-        <h2 id="metrics-operator-only" className="text-lg font-semibold">
-          {m.metrics_dir_title()}
-        </h2>
-        <p role="note" className="rounded border border-notice-border bg-notice-soft p-2 ui-help">
-          {m.metrics_small_numbers()}
-        </p>
-        <p className="ui-help text-muted-foreground">{m.metrics_dir_help({ from: direction.from })}</p>
-        {direction.rows.length === 0 ? (
-          <p>{m.metrics_unobserved()}</p>
-        ) : (
-          <>
-            <h3 className="font-semibold">{m.metrics_dir_insightful()}</h3>
-            <DirectionTable cells={direction.insightful} rows={direction.rows} />
-            <h3 className="font-semibold">{m.metrics_dir_replies()}</h3>
-            <DirectionTable cells={direction.replies} rows={direction.rows} />
-          </>
-        )}
-      </section>
+// The two matrices share author totals, even for areas with only one kind of reaction.
+function DirectionTable({ title, rows, cells }: {
+  title: string; rows: Data["direction"]["rows"]; cells: Data["direction"]["insightful"];
+}) {
+  if (!cells.length) return <>
+    <h4 className="heading-3">{title}</h4>
+    <p>{m.metrics_unobserved()}</p>
+  </>;
+  const columns = [...new Set(cells.map(c => c.reactorArea))];
+  return <div className="max-w-full overflow-x-auto">
+    <table className="stats-table whitespace-nowrap">
+      <caption className="heading-3">{title}</caption>
+      <thead><tr>
+        <th scope="col" className="min-w-32 whitespace-normal">{m.metrics_dir_corner()}</th>
+        {columns.map(area => <th scope="col" key={area}><AreaLabel area={area} /></th>)}
+        <th scope="col" className="min-w-32 whitespace-normal">{m.metrics_dir_rows()}</th>
+      </tr></thead>
+      <tbody>{rows.map(row => {
+        const own = cells.filter(c => c.authorArea === row.authorArea);
+        const denominator = own[0]?.denominator ?? 0;
+        return <tr key={row.authorArea}>
+          <th scope="row"><AreaLabel area={row.authorArea} /></th>
+          {denominator === 0
+            ? <td colSpan={columns.length}>{m.metrics_unobserved()}</td>
+            : columns.map(area => {
+              const cell = own.find(c => c.reactorArea === area);
+              return <td key={area}>{fraction({ numerator: cell?.numerator ?? 0, denominator, people: cell?.people ?? 0 })}</td>;
+            })}
+          <td>{int(row.entries)} / {int(row.authors)}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+  </div>;
+}
 
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_distance_title()}</h2>
-        <p className="ui-help text-muted-foreground">{m.metrics_distance_help()}</p>
-        {distance.length === 0 ? (
-          <p>{m.metrics_unobserved()}</p>
-        ) : (
-          <div className="max-w-full overflow-x-auto">
-            <Table className="text-start text-sm">
-              <TableHeader>
-                <TableRow className="border-b">
-                  <TableHead className="py-1 pe-6">{m.metrics_col_pair()}</TableHead>
-                  {weeks.map((w) => (
-                    <TableHead key={w} className="py-1 pe-6 text-end">
-                      {w}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {distance.map((pair) => (
-                  <TableRow key={`${pair.a}|${pair.b}`} className="border-b">
-                    <TableCell className="py-1 pe-6">
-                      <AreaCell area={pair.a} /> – <AreaCell area={pair.b} />
-                    </TableCell>
-                    {pair.cells.map((c, i) => (
-                      <TableCell key={weeks[i]} className="py-1 pe-6 text-end">
-                        {c.mean === null
-                          ? m.metrics_unobserved()
-                          : m.metrics_distance_cell({ mean: c.mean.toFixed(2), sum: c.sumDistance.toFixed(2), questions: int(c.questions), people: int(c.people) })}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </section>
+function LanguageAreas({ data }: { data: Data }) {
+  const { weeks, direction, distance, firstStances, questionLangs, sustainedWriters } = data;
+  const langs = [...new Set(questionLangs.map(row => row.lang))];
+  return <section aria-labelledby="areas">
+    <h2 id="areas" className="heading-2 heading-section">{m.metrics_areas_title()}</h2>
+    <p role="note" className="rounded border border-notice-border bg-notice-soft p-2 ui-help">{m.metrics_small_numbers()}</p>
+    <FoldedMetric title={m.metrics_dir_title()}>
+      <p className="ui-help text-muted-foreground">{m.metrics_dir_help({ from: direction.from })}</p>
+      {direction.rows.length === 0 ? <p>{m.metrics_unobserved()}</p> : <>
+        <DirectionTable title={m.metrics_dir_insightful()} cells={direction.insightful} rows={direction.rows} />
+        <DirectionTable title={m.metrics_dir_replies()} cells={direction.replies} rows={direction.rows} />
+      </>}
+    </FoldedMetric>
+    <FoldedMetric title={m.metrics_distance_title()}>
+      <p className="ui-help text-muted-foreground">{m.metrics_distance_help()}</p>
+      <OperatorTable caption={m.metrics_distance_title()} headers={[m.metrics_col_pair(), ...weeks]}
+        rows={distance.map(({ a, b, cells }) => [
+          <span key={`${a}-${b}`}><AreaLabel area={a} /> – <AreaLabel area={b} /></span>,
+          ...cells.map(c => c.mean === null ? m.metrics_unobserved() : m.metrics_distance_cell({
+            mean: c.mean.toFixed(2), sum: c.sumDistance.toFixed(2), questions: int(c.questions), people: int(c.people),
+          })),
+        ])} />
+    </FoldedMetric>
+    <FoldedMetric title={m.metrics_first_stances_title()}>
+      <p className="ui-help text-muted-foreground">{m.metrics_first_stances_help()}</p>
+      <AreaTable caption={m.metrics_first_stances_title()} rows={firstStances} hasData={row => row.people > 0}
+        headers={[...POSITIONS.map(p => p === "agree" ? m.stance_agree() : p === "disagree" ? m.stance_disagree() : m.stance_neither()),
+          m.metrics_col_questions(), m.metrics_col_people()]}
+        cells={row => [...POSITIONS.map(p => fraction(row.counts[p])), int(row.questions), int(row.people)]} />
+    </FoldedMetric>
+    <FoldedMetric title={m.metrics_langs_title()}>
+      <p className="ui-help text-muted-foreground">{m.metrics_langs_help()}</p>
+      <OperatorTable caption={m.metrics_langs_title()}
+        headers={[m.metrics_col_week(), ...langs.map(l => <span key={l} lang={l}>{LANG_LABELS[l]}</span>)]}
+        rows={langs.length ? [...weeks, null].map(week => {
+          const cells = questionLangs.filter(r => r.weekStart === week);
+          return [week ?? m.metrics_col_whole_period(), ...langs.map(lang => {
+            const cell = cells.find(c => c.lang === lang);
+            return cell ? fraction(cell) : cells.length ? "—" : m.metrics_unobserved();
+          })];
+        }) : []} />
+    </FoldedMetric>
+    <FoldedMetric title={m.metrics_writers_title()}>
+      <p className="ui-help text-muted-foreground">{m.metrics_writers_help()}</p>
+      <AreaTable caption={m.metrics_writers_title()} rows={sustainedWriters} hasData={row => row.count > 0}
+        headers={[m.metrics_col_writers()]} cells={row => [int(row.count)]} />
+    </FoldedMetric>
+  </section>;
+}
 
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_first_stances_title()}</h2>
-        <p className="ui-help text-muted-foreground">{m.metrics_first_stances_help()}</p>
-        {firstStances.length === 0 ? (
-          <p>{m.metrics_unobserved()}</p>
-        ) : (
-          <div className="max-w-full overflow-x-auto">
-            <Table className="text-start text-sm">
-              <TableHeader>
-                <TableRow className="border-b">
-                  <TableHead className="py-1 pe-6">{m.metrics_col_area()}</TableHead>
-                  {POSITIONS.map((p) => (
-                    <TableHead key={p} className="py-1 pe-6 text-end">
-                      {p === "agree" ? m.stance_agree() : p === "disagree" ? m.stance_disagree() : m.stance_neither()}
-                    </TableHead>
-                  ))}
-                  <TableHead className="py-1 pe-6 text-end">{m.metrics_col_questions()}</TableHead>
-                  <TableHead className="py-1 text-end">{m.metrics_col_people()}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {firstStances.map((row) => (
-                  <TableRow key={row.area} className="border-b">
-                    <TableCell className="py-1 pe-6">
-                      <AreaCell area={row.area} />
-                    </TableCell>
-                    {POSITIONS.map((p) => (
-                      <TableCell key={p} className="py-1 pe-6 text-end">
-                        {m.metrics_cell({ numerator: int(row.counts[p].numerator), denominator: int(row.counts[p].denominator), people: int(row.counts[p].people) })}
-                      </TableCell>
-                    ))}
-                    <TableCell className="py-1 pe-6 text-end">{int(row.questions)}</TableCell>
-                    <TableCell className="py-1 text-end">{int(row.people)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_langs_title()}</h2>
-        <p className="ui-help text-muted-foreground">{m.metrics_langs_help()}</p>
-        {langs.length === 0 ? (
-          <p>{m.metrics_unobserved()}</p>
-        ) : (
-          <div className="max-w-full overflow-x-auto">
-            <Table className="text-start text-sm">
-              <TableHeader>
-                <TableRow className="border-b">
-                  <TableHead className="py-1 pe-6">{m.metrics_col_week()}</TableHead>
-                  {langs.map((l) => (
-                    <TableHead key={l} className="py-1 pe-6 text-end">
-                      <span lang={l}>{LANG_LABELS[l]}</span>
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {langRows.map(({ week, cells }) => (
-                  <TableRow key={week ?? "total"} className="border-b">
-                    <TableCell className="py-1 pe-6">{week ?? m.metrics_col_whole_period()}</TableCell>
-                    {cells.length === 0 ? (
-                      <TableCell colSpan={langs.length} className="py-1 text-muted-foreground">
-                        {m.metrics_unobserved()}
-                      </TableCell>
-                    ) : (
-                      langs.map((l) => {
-                        const cell = cells.find((c) => c.lang === l);
-                        return (
-                          <TableCell key={l} className="py-1 pe-6 text-end">
-                            {cell ? m.metrics_cell({ numerator: int(cell.numerator), denominator: int(cell.denominator), people: int(cell.people) }) : "—"}
-                          </TableCell>
-                        );
-                      })
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_writers_title()}</h2>
-        <p className="ui-help text-muted-foreground">{m.metrics_writers_help()}</p>
-        <div className="max-w-full overflow-x-auto">
-          <Table className="text-start text-sm">
-            <TableHeader>
-              <TableRow className="border-b">
-                <TableHead className="py-1 pe-6">{m.metrics_col_area()}</TableHead>
-                <TableHead className="py-1 text-end">{m.metrics_col_writers()}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sustainedWriters.map((w) => (
-                <TableRow key={w.area} className="border-b">
-                  <TableCell className="py-1 pe-6">
-                    <AreaCell area={w.area} />
-                  </TableCell>
-                  <TableCell className="py-1 text-end">{int(w.count)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_reports_title()}</h2>
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-[max-content_1fr]">
-          <dt className="text-muted-foreground">{m.metrics_reports_total()}</dt>
-          <dd>{int(reports.total)}</dd>
-          <dt className="text-muted-foreground">{m.metrics_reports_open()}</dt>
-          <dd>{int(reports.open)}</dd>
-          <dt className="text-muted-foreground">{m.metrics_reports_resolved()}</dt>
-          <dd>{int(reports.resolved)}</dd>
-          <dt className="text-muted-foreground">{m.metrics_reports_auto()}</dt>
-          <dd>{int(reports.autoResolved)}</dd>
-          <dt className="text-muted-foreground">{m.metrics_reports_median()}</dt>
-          <dd>{reports.medianResolutionSeconds === null ? "—" : duration(reports.medianResolutionSeconds)}</dd>
-        </dl>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_ai_title()}</h2>
-        <p className="ui-help text-muted-foreground">{m.metrics_ai_help()}</p>
-        <div className="max-w-full overflow-x-auto">
-          <Table className="text-start text-sm">
-            <TableHeader>
-              <TableRow className="border-b">
-                <TableHead className="py-1 pe-6">{m.metrics_col_area()}</TableHead>
-                {AI_ASSISTANCE.map((level) => (
-                  <TableHead key={level} className="py-1 pe-6 text-end">
-                    {aiLabel(level)}
-                  </TableHead>
-                ))}
-                <TableHead className="py-1 pe-6 text-end">{m.metrics_col_total()}</TableHead>
-                <TableHead className="py-1 text-end">{m.metrics_ai_col_unstated()}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {aiAssistance.map((row) => (
-                <TableRow key={row.area} className="border-b">
-                  <TableCell className="py-1 pe-6">
-                    <AreaCell area={row.area} />
-                  </TableCell>
-                  {AI_ASSISTANCE.map((level) => (
-                    <TableCell key={level} className="py-1 pe-6 text-end">
-                      {int(row.counts[level])}
-                      {row.total > 0 && <span className="ms-1 ui-meta text-muted-foreground">({percent(row.counts[level] / row.total)})</span>}
-                    </TableCell>
-                  ))}
-                  <TableCell className="py-1 pe-6 text-end">{int(row.total)}</TableCell>
-                  <TableCell className="py-1 text-end">{int(row.unstated)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">{m.metrics_via_title()}</h2>
-        <p className="ui-help text-muted-foreground">{m.metrics_via_help()}</p>
-        {postsByVia.length === 0 ? (
-          <p>{m.metrics_unobserved()}</p>
-        ) : (
-          <div className="max-w-full overflow-x-auto">
-            <Table className="text-start text-sm">
-              <TableHeader>
-                <TableRow className="border-b">
-                  <TableHead className="py-1 pe-6">{m.metrics_via_col()}</TableHead>
-                  <RateHeads />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {postsByVia.map((row) => (
-                  <TableRow key={row.via} className="border-b">
-                    <TableCell className="py-1 pe-6">{row.via === "web" ? m.metrics_via_web() : m.metrics_via_api()}</TableCell>
-                    <RateCells cell={{ observed: true, numerator: row.numerator, denominator: row.denominator, people: row.people, rate: row.numerator / row.denominator }} />
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </section>
-    </main>
-  );
+export default function AdminMetrics({ loaderData }: Route.ComponentProps) {
+  const { reports, motionDelivery } = loaderData;
+  return <main className="stats-page operator-stats min-w-0">
+    <header className="space-y-2">
+      <h1 className="heading-1">{m.metrics_title()}</h1>
+      <p className="ui-help">{m.stats_period()}</p>
+      <div className="stats-key ui-help">
+        <span className="text-muted-foreground">— {m.metrics_unobserved()}</span>
+        <details>
+          <summary className="w-fit cursor-pointer py-1">{m.stats_guide()}</summary>
+          <p className="leading-relaxed">{m.metrics_note()}</p>
+        </details>
+      </div>
+      <nav className="flex flex-wrap gap-x-4 gap-y-2 border-y py-3 ui-help" aria-label={m.metrics_title()}>
+        <a className="link-prose" href="#scale">{m.stats_scale()}</a>
+        <a className="link-prose" href="#reactions">{m.stats_reactions()}</a>
+        <a className="link-prose" href="#areas">{m.metrics_areas_title()}</a>
+        <a className="link-prose" href="#reading">{m.stats_reading_title()}</a>
+        <a className="link-prose" href="#quality">{m.metrics_quality_title()}</a>
+      </nav>
+      <Link to="/admin/observation" className="link-prose ui-help">{m.nav_observation()}</Link>
+    </header>
+    <Scale data={loaderData} />
+    <Reactions data={loaderData} />
+    <LanguageAreas data={loaderData} />
+    <section aria-labelledby="reading">
+      <h2 id="reading" className="heading-2 heading-section">{m.stats_reading_title()}</h2>
+      <ReadingMetrics readings={loaderData.reading} currentWeek={loaderData.weeks.at(-1)!} />
+      <ArticleReadingMetrics readings={loaderData.articleReadings} />
+      <FoldedMetric title={m.motion_delivery_title()}>
+        <p className="ui-help text-muted-foreground">{m.motion_delivery_help()}</p>
+        {motionDelivery.length ? <ul>{motionDelivery.map(row =>
+          <li className="flex justify-between gap-2" key={row.day}><span>{row.day}</span>
+            <span className="text-end">{m.motion_delivery_counts({ requests: row.requests, bytes: row.bytes })}</span>
+          </li>)}</ul> : <p>{m.metrics_unobserved()}</p>}
+      </FoldedMetric>
+    </section>
+    <section aria-labelledby="quality">
+      <h2 id="quality" className="heading-2 heading-section">{m.metrics_quality_title()}</h2>
+      <div className="stats-totals space-y-2">
+        <h3 className="heading-3">{m.metrics_reports_title()}</h3>
+        <Counts items={[
+          [m.metrics_reports_open(), int(reports.open)],
+          [m.metrics_reports_total(), int(reports.total)],
+          [m.metrics_reports_resolved(), int(reports.resolved)],
+          [m.metrics_reports_auto(), int(reports.autoResolved)],
+          [m.metrics_reports_median(), reports.medianResolutionSeconds === null ? "—" : duration(reports.medianResolutionSeconds)],
+        ]} />
+      </div>
+      <QualityMetrics history={loaderData.history} signals={loaderData.qualitySignals} />
+      <p className="mt-3"><Link className="link-prose" to="/admin/ai-question-reports">{loaderData.questionReportsLabel}</Link></p>
+    </section>
+  </main>;
 }

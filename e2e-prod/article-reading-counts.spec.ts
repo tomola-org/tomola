@@ -110,16 +110,18 @@ test("counts the initial translation and the client-side source switch once acro
   await expect(region.getByText(withheldPrefix)).toContainText(withheldSuffix);
   const villages = region.getByRole("table", { name: en.metrics_article_reading_villages_title });
   if (process.env.E2E_VILLAGES === "1") {
+    await region.getByRole("heading", { name: en.metrics_article_reading_villages_title }).click();
     const personal = villages.getByRole("row").filter({ hasText: en.metrics_article_reading_personal_villages });
-    await expect(personal.getByRole("cell").nth(2)).toHaveText((articleCounts.total + 2).toLocaleString("en-US"));
+    await expect(personal.getByRole("cell").nth(1).locator("span").last()).toHaveText((articleCounts.total + 2).toLocaleString("en-US"));
     await expect(personal.getByRole("link")).toHaveCount(0);
   } else {
     await expect(region.getByRole("heading", { name: en.metrics_article_reading_villages_title })).toHaveCount(0);
   }
+  await region.getByRole("heading", { name: en.metrics_article_reading_top_title }).click();
   const operatorTable = region.getByRole("table", { name: en.metrics_article_reading_top_title });
   await expect(operatorTable.getByRole("columnheader", { name: en.metrics_article_reading_translated, exact: true })).toBeVisible();
   const row = operatorTable.getByRole("row").filter({ has: page.getByRole("link", { name: "Article count browser fixture" }) });
-  await expect(row.getByRole("cell").nth(5)).toHaveText("3");
-  await expect(row.getByRole("cell").nth(1)).toHaveText(String(articleCounts.total + 2));
+  await expect(row.getByRole("cell").nth(4).locator("span").last()).toHaveText("3");
+  await expect(row.getByRole("cell").first().locator("span").last()).toHaveText((articleCounts.total + 2).toLocaleString("en-US"));
   expect(csp).toEqual({ violations: [], pageErrors: [], hydrationWarnings: [] });
 });

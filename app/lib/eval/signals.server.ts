@@ -82,6 +82,7 @@ export async function translationQualitySignals(db: Db, period?: { from: Date; t
   return {
     since: since.toISOString(),
     translations: [...byPair.values()].sort((a, b) => `${a.scope}:${a.from}:${a.to}`.localeCompare(`${b.scope}:${b.from}:${b.to}`)).map(c => ({ ...c, reportRate: c.generated ? c.reports / c.generated : null, correctionRate: c.reports ? c.corrected / c.reports : null })),
-    drafts: draftStats.map(d => ({ source: d.source, published: Number(d.published), changed: Number(d.changed), beforeChars: Number(d.beforeChars), afterChars: Number(d.afterChars), spanRate: Number(d.comparisonChars) ? Number(d.changedChars) / Number(d.comparisonChars) : null })),
+    drafts: draftStats.map(d => ({ source: d.source, published: Number(d.published), changed: Number(d.changed), beforeChars: Number(d.beforeChars), afterChars: Number(d.afterChars),
+      changedChars: Number(d.changedChars), comparisonChars: Number(d.comparisonChars), spanRate: Number(d.comparisonChars) ? Number(d.changedChars) / Number(d.comparisonChars) : null })),
   };
 }

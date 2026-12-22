@@ -9,6 +9,7 @@ import { FLAG_JUDGED } from "~/lib/llm/flags";
 import { fakeEmbeddingVector, FAKE_EMBEDDING_MODEL } from "~/lib/llm/engines/fake-embedding.server";
 import { setFollow } from "~/lib/follows.server";
 import { hideEntry } from "~/lib/moderation.server";
+import { AREAS } from "~/lib/languages";
 import { MEMBER_RATE_LIMITS } from "~/lib/rate-limit.server";
 import { setVote } from "~/lib/votes.server";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
@@ -253,8 +254,10 @@ describe("the observation page", () => {
     expect(await get("johnny_unique")).toMatchObject({ status: 404 });
     const res = await get("oscar_unique");
     expect(res.status).toBe(200);
-    const data = res.value as { divergence: unknown[]; diversity: unknown[]; conformity: unknown[]; aiAssistance: unknown[]; model: string | null; divergenceEnabled: boolean };
+    const data = res.value as { divergence: unknown[]; diversity: unknown[]; conformity: unknown[]; aiAssistance: unknown[]; aiByArea: { area: string }[]; model: string | null; divergenceEnabled: boolean };
     expect(data.model).toBe(FAKE_EMBEDDING_MODEL);
+    expect(data).not.toHaveProperty("accountsDeleted");
+    expect(data.aiByArea.map(row => row.area)).toEqual(AREAS);
     // Multi-model divergence detection is disabled by default without TRANSLATION_SECONDARY and DIVERGENCE_JUDGE; show that on screen.
     expect(data.divergenceEnabled).toBe(false);
     expect(data.divergence).toHaveLength(1);

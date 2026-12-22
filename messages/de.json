@@ -382,7 +382,6 @@
   "search_error_too_long": "Die Suchanfrage ist zu lang (höchstens {max} Zeichen).",
   "label_fallback": "Ausweich-Engine",
   "label_fallback_title": "Die primäre Übersetzungs-Engine hat abgelehnt oder ist fehlgeschlagen, daher hat die sekundäre Engine dies übersetzt.",
-  "nav_observation": "Beobachtung",
   "observation_export": "Beobachtungsdaten herunterladen (JSON)",
   "observation_month": "Monat (UTC)",
   "observation_empty": "Noch keine Daten vorhanden.",

@@ -476,9 +476,12 @@ test("a stance, a reason, Insightful, Reconsider my stance, the history, the ope
   await expect(items.last().getByRole("link", { name: enMessages.settings_stances_trigger })).toBeVisible();
   // the operator's metrics page: the new sections, the matrix and the cross-question tables render under the CSP; this week has the update that the reply prompted
   await operator.goto("/admin/metrics");
-  await expect(operator.getByRole("heading", { level: 2, name: enMessages.metrics_dir_title })).toBeVisible();
-  await expect(operator.getByRole("heading", { level: 2, name: enMessages.metrics_distance_title })).toBeVisible();
-  const updates = operator.locator("section", { has: operator.getByRole("heading", { level: 2, name: enMessages.metrics_update_title }) });
+  for (const name of [enMessages.metrics_dir_title, enMessages.metrics_distance_title]) {
+    await operator.getByRole("heading", { level: 3, name }).click();
+  }
+  const updates = operator.getByRole("region", { name: enMessages.metrics_update_title, exact: true });
+  await updates.locator("summary").click();
+  await expect(updates.locator("tbody tr").last()).toBeVisible();
   await expect(updates.locator("tbody tr").last()).not.toContainText(enMessages.metrics_unobserved);
   // the exports: the member's own stances and their history, and the operators' questions with the totals only
   const mine = await boss.request.get("/settings/export");
@@ -496,8 +499,8 @@ test("a stance, a reason, Insightful, Reconsider my stance, the history, the ope
 test("the operator's pages open, the other member gets 404, and the exports download", async () => {
   for (const [route, heading] of [
     ["/admin/usage", /LLM usage and budget/],
-    ["/admin/metrics", /Observation metrics/],
-    ["/admin/observation", /^Observation: divergences, diversity/],
+    ["/admin/metrics", enMessages.metrics_title],
+    ["/admin/observation", enMessages.observation_title],
     ["/admin/glossary", /./],
     ["/admin/invitations", /./],
     ["/admin/roles", /./],

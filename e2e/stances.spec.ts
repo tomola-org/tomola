@@ -468,28 +468,34 @@ test.describe("operator correction of a locked question", () => {
       enMessages.metrics_update_title,
       enMessages.metrics_active_title,
       enMessages.metrics_retention_title,
-      enMessages.metrics_first_title,
+      enMessages.metrics_col_first_stance,
+      enMessages.metrics_col_first_post,
       enMessages.metrics_dir_title,
       enMessages.metrics_distance_title,
       enMessages.metrics_first_stances_title,
       enMessages.metrics_langs_title,
     ]) {
-      await expect(opal.getByRole("heading", { level: 2, name: heading }), heading).toBeVisible();
+      await expect(opal.getByRole("heading", { level: 3, name: heading }), heading).toBeVisible();
     }
-    // the older weeks of a new database have no data: "Not observed"; this week has the stance update in the earlier Reconsider test (a post in another language prompted it)
-    await expect(opal.getByText(enMessages.metrics_unobserved).first()).toBeVisible();
-    const updates = opal.locator("section", { has: opal.getByRole("heading", { level: 2, name: enMessages.metrics_update_title }) });
+    const updates = opal.getByRole("region", { name: enMessages.metrics_update_title, exact: true });
+    await updates.locator("summary").click();
+    // Earlier weeks are empty. This week includes a change prompted by a post in another language.
+    await expect(updates.getByText(enMessages.metrics_unobserved, { exact: true }).first()).toBeVisible();
     const thisWeek = updates.locator("tbody tr").last();
+    await expect(thisWeek).toBeVisible();
     await expect(thisWeek).not.toContainText(enMessages.metrics_unobserved);
     await expect(thisWeek).toContainText("%");
-    // The operator-only note explains that the numbers are summed across questions.
     await expect(opal.getByText(enMessages.metrics_small_numbers)).toBeVisible();
-    // Article reading counts are reported by title. Check every other metrics section.
-    const metricsSections = await opal.locator('main > section:not([aria-labelledby="article-reading-metrics"])').all();
-    expect(metricsSections.length).toBeGreaterThan(0);
-    for (const section of metricsSections) {
-      await expect(section).not.toContainText(TITLE_FIXED);
-      await expect(section).not.toContainText(QUESTION);
-    }
+    // Read textContent to include every closed disclosure. Only the top articles table can name a question.
+    await opal.getByRole("heading", { name: enMessages.metrics_article_reading_top_title }).click();
+    const outsideTable = await opal.getByRole("main").evaluate((main, caption) => {
+      const copy = main.cloneNode(true) as HTMLElement;
+      const table = [...copy.querySelectorAll("table")].find(t => t.caption?.textContent === caption);
+      table?.remove();
+      return copy.textContent;
+    }, enMessages.metrics_article_reading_top_title);
+    expect(outsideTable).toContain(enMessages.metrics_update_title);
+    expect(outsideTable).not.toContain(TITLE_FIXED);
+    expect(outsideTable).not.toContain(QUESTION);
   });
 });

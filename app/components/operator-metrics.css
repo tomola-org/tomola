@@ -1,0 +1,27 @@
+.operator-stats h2 { scroll-margin-block-start: 1rem; }
+.operator-stats .stats-metric { padding-block: .625rem .25rem; }
+.operator-stats .stats-breakdown[open] { padding-block-end: .875rem; }
+.operator-stats .stats-breakdown > p + p { margin-block-start: .5rem; }
+.operator-stats .stats-breakdown > p + table { margin-block-start: .75rem; }
+.operator-stats .stats-metric + details > summary { padding-block: .375rem .625rem; }
+.operator-stats section:has(> .stats-metric) + section:has(> .stats-metric) {
+  border-block-start: 1px solid var(--rule);
+}
+.operator-stats .stats-table { overflow-wrap: anywhere; }
+.operator-stats .stats-table .stats-missing { justify-content: end; }
+
+@container (width > 34rem) {
+  .operator-stats .stats-metric:not(:has(.stats-trend)) .stats-caption {
+    display: flex;
+    align-items: center;
+  }
+  .operator-stats .stats-preview { justify-content: end; text-align: end; }
+  .operator-stats .stats-preview > :nth-child(3) { flex-basis: 100%; }
+  .operator-stats .stats-wide { table-layout: auto; }
+  .operator-stats .stats-wide th:first-child { width: auto; }
+  .operator-stats .stats-wide th[scope="row"] { max-width: 14rem; }
+}
+@container (max-width: 34rem) {
+  .operator-stats .stats-wide td > span { min-width: 0; }
+  .operator-stats .stats-wide .stats-field { flex: 1 0 40%; }
+}

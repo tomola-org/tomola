@@ -70,11 +70,25 @@ test("390px pages stay within the viewport and timestamps hydrate to Tokyo time"
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
       if (path === "/admin/metrics") {
-        const publications = page.locator("section", { has: page.getByRole("heading", { name: ja.metrics_publications_title }) });
+        const main = page.getByRole("main");
+        const contents = main.getByRole("navigation", { name: ja.metrics_title });
+        await expect(contents.getByRole("link")).toHaveCount(5);
+        await contents.getByRole("link", { name: ja.stats_scale }).click();
+        await expect(main.getByRole("heading", { level: 2, name: ja.stats_scale })).toBeInViewport();
+        const publications = main.getByRole("region", { name: ja.metrics_publications_title });
         await expect(publications.getByText(ja.metrics_publications_second)).toBeVisible();
         await expect(publications.locator("dd").first()).toHaveText(/^[1-9][0-9,]*$/);
       }
       await withinViewport(path);
+      if (path === "/admin/metrics" || path === "/admin/observation") {
+        await page.locator("main details").evaluateAll(items => {
+          for (const item of items) (item as HTMLDetailsElement).open = true;
+        });
+        await withinViewport(`${path} expanded`);
+        const tables = page.locator("main table.stats-wide");
+        await expect(tables.first()).toBeVisible();
+        expect(await tables.evaluateAll(items => items.every(table => table.getBoundingClientRect().width <= window.innerWidth))).toBe(true);
+      }
     }
     expect(hydrationErrors).toEqual([]);
   } finally { await context.close(); }

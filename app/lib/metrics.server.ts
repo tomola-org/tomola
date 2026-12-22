@@ -2,7 +2,7 @@ import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } 
 import { alias } from "drizzle-orm/pg-core";
 import { AI_ASSISTANCE, type AiAssistance } from "~/lib/ai-assistance";
 import type { Db } from "~/lib/db/client.server";
-import { entries, profiles, stanceChanges, translationReports, votes } from "~/lib/db/schema";
+import { accountDeletions, entries, profiles, stanceChanges, translationReports, votes } from "~/lib/db/schema";
 import { AREAS, LANGS, type Area, type Lang } from "~/lib/languages";
 import { POSITIONS, type Position } from "~/lib/stances";
 import { rootTopic, rootTopicOn, visibleRootTopic, visibleWithTopic } from "~/lib/visibility.server";
@@ -649,12 +649,12 @@ export type Metrics = {
   questionLangs: QuestionLangRow[];
   sustainedWriters: AreaCount[];
   reports: ReportStats;
-  aiAssistance: AiAssistanceRow[];
+  accountsDeleted: number;
   postsByVia: ViaRow[];
 };
 
 export async function getMetrics(db: Db, now: Date = new Date()): Promise<Metrics> {
-  const [crossRate, insightful, update, active, retention, first, publications, matrix, distance, firstStances, questionLangs, writers, reports, ai, via] = await Promise.all([
+  const [crossRate, insightful, update, active, retention, first, publications, matrix, distance, firstStances, questionLangs, writers, reports, via] = await Promise.all([
     crossAreaReplyRate(db, now),
     crossAreaInsightfulRate(db, now),
     crossAreaUpdateRate(db, now),
@@ -668,9 +668,9 @@ export async function getMetrics(db: Db, now: Date = new Date()): Promise<Metric
     questionLangComposition(db, now),
     sustainedWritersByArea(db, now),
     reportStats(db),
-    aiAssistanceByArea(db),
     postsByVia(db),
   ]);
+  const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(accountDeletions).where(eq(accountDeletions.state, "completed"));
   return {
     now,
     crossAreaReplyRate: crossRate,
@@ -686,7 +686,7 @@ export async function getMetrics(db: Db, now: Date = new Date()): Promise<Metric
     questionLangs,
     sustainedWriters: writers,
     reports,
-    aiAssistance: ai,
+    accountsDeleted: total,
     postsByVia: via,
   };
 }
