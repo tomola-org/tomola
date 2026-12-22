@@ -170,6 +170,12 @@ describe("provider image requests with real SDKs and a fake HTTP transport", () 
       expect(region.properties.box_2d).toEqual({ type: "array", items: { type: "integer", minimum: 0, maximum: 1000 } });
       expect(region.properties.confidence).toEqual({ type: "number", minimum: 0, maximum: 1 });
       expect(schema.properties.confidence).toEqual({ type: "number", minimum: 0, maximum: 1 });
+    } else {
+      const format = captured[0].output_config.format;
+      expect(format.type).toBe("json_schema");
+      expect(format.schema.properties.regions.items.properties.box_2d).toEqual({ type: "array", items: { type: "integer" } });
+      // Claude structured outputs reject numeric bounds.
+      expect(JSON.stringify(format.schema)).not.toMatch(/"(minimum|maximum)"/);
     }
     const content = provider === "gemini" ? captured[0].contents[0].parts : captured[0].messages[0].content;
     const image = provider === "gemini" ? content.find((part: any) => part.inlineData).inlineData : content[0].source;
