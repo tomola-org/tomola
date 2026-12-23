@@ -64,17 +64,20 @@ export async function action({ request, params }: Route.ActionArgs) {
     : await hitRateLimit(db, { key: callsKey, limit: TRANSLATION_READ_CALLS_HOURLY, windowSeconds: 3600 });
   if (!calls.allowed) throw data("Too many requests", { status: 429, headers: { ...headers, ...rateLimitHeaders(calls) } });
   const tag = pageUrl.searchParams.get("tag");
-  const visible = await translationPageInputs(db, id, { page: parsePage(request), stanceTag: isStanceTag(tag) ? tag : undefined });
+  const page = parsePage(request);
+  const visible = await translationPageInputs(db, id, { page, stanceTag: isStanceTag(tag) ? tag : undefined });
   if (!visible) throw data("Not found", { status: 404, headers });
+  if (intent === "end") {
+    const { mark } = parsed.data;
+    const end = page === 1 && mark && readReadingEnd(id, mark);
+    if (end) await recordReading(db, id, { end, readerId: user?.id });
+    // Whether the bucket still has an unreported view is private.
+    return data({ ok: true }, { headers });
+  }
   const lang = displayLangFor(request, profile);
-  if (reading) {
-    if (parsePage(request) !== 1) return data({ ok: true, counted: false }, { headers });
+  if (intent === "read") {
+    if (page !== 1) return data({ ok: true, counted: false }, { headers });
     const { mark, shown } = parsed.data;
-    if (intent === "end") {
-      const end = mark && readReadingEnd(id, mark);
-      const counted = !!end && !!await recordReading(db, id, { end, readerId: user?.id });
-      return data({ ok: true, counted }, { headers });
-    }
     const signed = mark ? readReadingMark(id, mark) : null;
     const bucket = await recordReading(db, id, {
       method: "browser", readerId: user?.id,

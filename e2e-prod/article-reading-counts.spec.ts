@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { Page } from "@playwright/test";
 import { ARTICLE_AUTHOR, ARTICLE_OPERATOR, ARTICLE_RESTRICTED, ARTICLE_SUSPENDED, ARTICLE_UNCONSENTED, articleCounts } from "./article-reading-fixtures";
 import { expect, state, test, useMember, waitForClientRoute, watchCsp } from "./helpers";
 import { enMessages as en } from "../e2e/helpers";
 
-const fixture = () => JSON.parse(fs.readFileSync(path.join(state().dir, "article-reading.json"), "utf8")) as { id: number };
+const fixture = () => JSON.parse(fs.readFileSync(path.join(state().dir, "article-reading.json"), "utf8")) as { id: number; longId: number };
 const storageKey = "tomola:read-dedupe:v1";
 
 test("serves article counts only in eligible member HTML and single-fetch data", async ({ browser, baseURL }) => {
@@ -62,10 +63,7 @@ test("serves article counts only in eligible member HTML and single-fetch data",
   }
 });
 
-test("counts the initial translation and the client-side source switch once across reloads", async ({ page }) => {
-  const { id } = fixture();
-  const article = `/t/${id}`;
-  await useMember(page, ARTICLE_OPERATOR);
+function watchReading(page: Page, article: string) {
   const ends: string[] = [];
   const reads: Array<{ shown: string; mark?: string }> = [];
   page.on("request", request => {
@@ -77,13 +75,21 @@ test("counts the initial translation and the client-side source switch once acro
   });
   const report = (intent = "read") => page.waitForResponse(response => response.request().method() === "POST" &&
     new URL(response.url()).pathname === article + "/translations" && response.request().postDataJSON()?.intent === intent);
+  return { ends, reads, report };
+}
+
+test("counts the initial translation and the client-side source switch once across reloads", async ({ page }) => {
+  const { id } = fixture();
+  const article = `/t/${id}`;
+  await useMember(page, ARTICLE_OPERATOR);
+  const { ends, reads, report } = watchReading(page, article);
   const initial = report();
   const firstEnd = report("end");
   await page.goto(`${article}?lang=en&tr=${id}`);
   const translation = await (await initial).json();
   expect(translation.counted).toBe(true);
   await page.locator("[data-reading-body]").scrollIntoViewIfNeeded();
-  expect(await (await firstEnd).json()).toMatchObject({ counted: true });
+  expect(await (await firstEnd).json()).toEqual({ ok: true });
   await waitForClientRoute(page);
   await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), storageKey)).toContain(`${article}:en:tr`);
   const toggle = report();
@@ -92,7 +98,7 @@ test("counts the initial translation and the client-side source switch once acro
   const original = await (await toggle).json();
   expect(original.counted).toBe(true);
   await page.locator("[data-reading-body]").scrollIntoViewIfNeeded();
-  expect(await (await secondEnd).json()).toMatchObject({ counted: true });
+  expect(await (await secondEnd).json()).toEqual({ ok: true });
   await expect(page.locator("[data-reading-body]")).toHaveAttribute("lang", "ja");
   expect(reads[0]).toMatchObject({ shown: "translation", mark: expect.any(String) });
   expect(reads[1]).toMatchObject({ shown: "original" });
@@ -138,16 +144,43 @@ test("counts the initial translation and the client-side source switch once acro
   expect(csp).toEqual({ violations: [], pageErrors: [], hydrationWarnings: [] });
 });
 
+test("reports a counted long article's end only once when its last paragraph enters the viewport", async ({ page }) => {
+  const article = `/t/${fixture().longId}`;
+  await useMember(page, ARTICLE_OPERATOR);
+  const { ends, report } = watchReading(page, article);
+  const read = report();
+  await page.goto(`${article}?lang=en`);
+  const view = await (await read).json();
+  expect(view).toMatchObject({ counted: true, endMark: expect.any(String) });
+  await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), storageKey)).toContain(`${article}:en:orig`);
+
+  // Scroll by the content itself so a misplaced observation target cannot guide the test.
+  const paragraphs = page.locator("[data-reading-body] p");
+  const show = async (part: "first" | "last") => {
+    const paragraph = paragraphs[part]();
+    await paragraph.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect(paragraph).toBeInViewport({ ratio: 1 });
+    await waitForClientRoute(page);
+  };
+  await show("first");
+  await expect(paragraphs.last()).not.toBeInViewport();
+  await page.waitForLoadState("networkidle");
+  expect(ends).toEqual([]);
+
+  const end = report("end");
+  await show("last");
+  expect(await (await end).json()).toEqual({ ok: true });
+  await show("first");
+  await show("last");
+  expect(ends).toEqual([view.endMark]);
+});
+
 test("does not report a visible end for an author's uncounted view", async ({ page }) => {
-  const { id } = fixture();
+  const article = `/t/${fixture().id}`;
   await useMember(page, ARTICLE_AUTHOR);
-  const ends: string[] = [];
-  page.on("request", req => {
-    if (req.method() === "POST" && new URL(req.url()).pathname === `/t/${id}/translations` && req.postDataJSON()?.intent === "end") ends.push(req.url());
-  });
-  const read = page.waitForResponse(res => res.request().method() === "POST" &&
-    new URL(res.url()).pathname === `/t/${id}/translations` && res.request().postDataJSON()?.intent === "read");
-  await page.goto(`/t/${id}?lang=ja`);
+  const { ends, report } = watchReading(page, article);
+  const read = report();
+  await page.goto(`${article}?lang=ja`);
   expect(await (await read).json()).toMatchObject({ counted: false });
   await waitForClientRoute(page);
   await page.locator("[data-reading-body]").scrollIntoViewIfNeeded();
@@ -166,10 +199,10 @@ test("opens daily operator counts without JavaScript at a narrow viewport", asyn
     const page = await context.newPage();
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await page.goto("/admin/metrics/articles?range=7");
-    await page.locator('input[name="q"]').fill(String(id));
+    await page.locator('input[name="q"]').fill(`#${id}`);
     await page.locator('select[name="order"]').selectOption("least");
     await page.locator('main button[type="submit"]').click();
-    await page.waitForURL(url => url.searchParams.get("q") === String(id));
+    await page.waitForURL(url => url.searchParams.get("q") === `#${id}`);
     await fits();
     await page.locator(`main a[href*="article=${id}"]`).click();
     await page.waitForURL(url => url.searchParams.get("article") === String(id));

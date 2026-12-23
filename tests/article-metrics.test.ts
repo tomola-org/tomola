@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { entries, entryReadingCounts, entryReadingMetricState, villages } from "~/lib/db/schema";
 import { newestArticlesQuery } from "~/lib/article-metrics.server";
@@ -74,6 +74,26 @@ it("only lists public topics, supports literal title and number searches and omi
   expect((await load(detail.search)).daily?.rows).toHaveLength(7);
 });
 
+it("finds digits in titles as well as article numbers unless prefixed with a hash", async () => {
+  const [numbered] = await h.db.insert(entries).values(seed()).returning();
+  const [titled] = await h.db.insert(entries).values({ ...seed(), title: `Report #${numbered.id} for 2026` }).returning();
+  await h.db.insert(entryReadingCounts).values({
+    entryId: titled.id, day: "2026-09-29", method: "browser", count: 1, isTranslated: false,
+  });
+  const find = async (q: string) => (await load("?q=" + encodeURIComponent(q))).page!.rows.map(row => row.id);
+  expect(await find("2026")).toEqual([titled.id]);
+  expect(await find(String(numbered.id))).toEqual([titled.id, numbered.id]);
+  expect(await find("#" + numbered.id)).toEqual([numbered.id]);
+});
+
+it("rejects NULs and default windows that cross year one, while accepting an explicit first day", async () => {
+  for (const query of ["?q=20%0026", "?range=all&q=%00", "?end=0001-01-01", "?end=0001-01-29"]) {
+    expect(await h.outcome(() => load(query))).toMatchObject({ status: 400 });
+  }
+  expect((await load("?start=0001-01-01&end=0001-01-01")).filters.start).toBe("0001-01-01");
+  expect((await load("?end=0001-01-30")).filters.start).toBe("0001-01-01");
+});
+
 it("uses inclusive UTC windows, fills days without reads and divides only by measured browser views", async () => {
   const [topic] = await h.db.insert(entries).values(seed()).returning();
   const id = topic.id;
@@ -139,15 +159,29 @@ it.each(["most", "least", "new"])("pages both ways through ties and zero-view ar
   }
 });
 
+it.each(["most", "least", "new"])("continues in both directions when a boundary article becomes hidden in %s order", async order => {
+  const articles = await h.db.insert(entries).values(Array.from({ length: TOPICS_PER_PAGE + 2 }, (_, i) => ({
+    ...seed(), createdAt: sql`timestamptz '2026-09-01 00:00:00Z' + ${i} * interval '1 microsecond'`,
+  }))).returning({ id: entries.id });
+  const list = async (cursor = "") => (await load("?order=" + order + cursor)).page!;
+  const first = await list();
+  const boundary = first.rows.at(-1)!;
+  await h.db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, boundary.id));
+  const next = await list("&after=" + first.after);
+  expect(next.rows.map(row => row.id)).toEqual([articles[1].id, articles[0].id]);
+  await h.db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, next.rows[0].id));
+  expect((await list("&before=" + next.before)).rows).toEqual(first.rows.slice(0, -1));
+});
+
 it.skipIf(!PG_MODE)("seeks into the topic index for recent and unread pages", { tags: ["postgres"] }, async () => {
   await h.db.execute(sql`insert into ${entries} (kind, author_id, lang, title, body, created_at)
     select 'topic', ${h.ids.viewer}, 'ja', 'Topic', 'Body', now() - age * interval '1 minute'
     from generate_series(1, 3000) as age`);
   await h.db.execute(sql`analyze ${entries}`);
-  const [anchor] = await h.db.select({ id: entries.id }).from(entries).orderBy(entries.id).offset(1500).limit(1);
+  const [anchor] = await h.db.select({ id: entries.id, createdAt: entries.createdAt }).from(entries).orderBy(entries.id).offset(1500).limit(1);
   for (const order of ["new", "least"] as const) {
     const query = newestArticlesQuery(h.db, { start: "2026-09-01", end: "2026-09-30", q: "", order },
-      false, { id: anchor.id, views: 0 }, TOPICS_PER_PAGE + 1);
+      false, { id: anchor.id, at: anchor.createdAt.toISOString() }, TOPICS_PER_PAGE + 1);
     const result = await h.db.execute(sql`explain (analyze, buffers) ${query.getSQL()}`) as { rows: { "QUERY PLAN": string }[] };
     const plan = result.rows.map(row => row["QUERY PLAN"]).join("\n");
     expect(plan).toContain("entries_topic_created_idx");

@@ -19,6 +19,11 @@ export async function seedArticleReading(db: Db, dir: string) {
 
   const topic = await createTopic(db, id(ARTICLE_AUTHOR), { lang: "ja", title: "Article count browser fixture", body: "原文で閲覧するための記事です。" }, { now: new Date("2025-01-01T00:00:00Z") });
   if (!topic.ok) throw new Error(topic.error);
+  const longTopic = await createTopic(db, id(ARTICLE_AUTHOR), {
+    lang: "en", title: "Long article for scrolling",
+    body: Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of the long article.`).join("\n\n"),
+  }, { now: new Date("2025-01-02T00:00:00Z") });
+  if (!longTopic.ok) throw new Error(longTopic.error);
   const [source] = await db.select().from(entries).where(eq(entries.id, topic.id));
   const day = new Date().toISOString().slice(0, 10);
   await db.insert(translations).values({
@@ -36,5 +41,5 @@ export async function seedArticleReading(db: Db, dir: string) {
     { day, method: "api", sourceLang: "ja", readLang: "ja", count: 3, source: "none" },
   ]).onConflictDoUpdate({ target: [readingCounts.day, readingCounts.method, readingCounts.sourceLang, readingCounts.readLang, readingCounts.source],
     set: { count: sql`${readingCounts.count} + excluded.count` } });
-  fs.writeFileSync(path.join(dir, "article-reading.json"), JSON.stringify({ id: topic.id }));
+  fs.writeFileSync(path.join(dir, "article-reading.json"), JSON.stringify({ id: topic.id, longId: longTopic.id }));
 }

@@ -37,7 +37,7 @@ function post(id: number, search: string, opts: { intent?: "read" | "end" | "see
 }
 it("derives reading languages and sources and shows counts without counting reply pagination", async () => {
   const id = await seed();
-  await post(id, "?lang=en", { shared: true, referrerHost: "google.com" });
+  const first = await post(id, "?lang=en", { shared: true, referrerHost: "google.com" });
   await post(id, "?lang=en&sl=en", { internal: true, referrerHost: "google.com" });
   await post(id, "?lang=en&sl=en", { shared: false, referrerHost: "google.com" });
   await post(id, `?lang=en&orig=${id}`, { referrerHost: "claude.ai" });
@@ -60,7 +60,10 @@ it("derives reading languages and sources and shows counts without counting repl
   await h.db.insert(entries).values(Array.from({ length: 101 }, () => ({ kind: "reply", threadId: id, authorId: h.ids.readsource, lang: "ja", body: "Reply page fixture" })));
   const pageTwo = await topicLoader(h.args(h.request(`/t/${id}?lang=en&page=2`, { as: "readvisitor" }), { id: String(id) }));
   expect(pageTwo).toMatchObject({ page: 2, articleViews: { total: 5 }, readingMark: null });
-  await post(id, "?lang=en&page=2");
+  expect((await post(id, "?lang=en&page=2")).data).toEqual({ ok: true, counted: false });
+  if (!("endMark" in first.data) || typeof first.data.endMark !== "string") throw new Error("Missing end mark");
+  expect((await post(id, "?lang=en&page=2", { intent: "end", mark: first.data.endMark })).data).toEqual({ ok: true });
+  expect((await h.db.select().from(entryReadingCounts)).every(row => row.endCount === 0)).toBe(true);
   expect(await h.db.select().from(readingCounts)).toEqual(rows);
 });
 it("excludes the author and excluded members and rejects bots, foreign requests and rate-limited reports", async () => {
@@ -201,14 +204,18 @@ it("binds ends to counted browser buckets without persisting IPs or exposing the
   };
   const tr = await read("translation");
   const source = await read("original");
-  const finish = (mark: string, as?: string) => post(id, search, { intent: "end", headers, as, mark });
-  expect(await finish(tr, "readsource")).toMatchObject({ data: { counted: false } });
-  expect(await finish(tr + ".extra")).toMatchObject({ data: { counted: false } });
+  const finish = async (mark: string, as?: string) => {
+    expect((await post(id, search, { intent: "end", headers, as, mark })).data).toEqual({ ok: true });
+  };
+  await finish(tr, "readsource");
+  await finish(tr + ".extra");
   expect(await h.outcome(() => post(id, search, { intent: "end", mark: tr, headers: { "user-agent": "GPTBot" } }))).toMatchObject({ status: 403 });
+  expect((await h.db.select().from(entryReadingCounts)).every(row => row.endCount === 0)).toBe(true);
   await h.db.delete(translations).where(eq(translations.entryId, id));
-  expect(await finish(tr)).toMatchObject({ data: { counted: true } });
-  expect(await finish(tr)).toMatchObject({ data: { counted: false } });
-  expect(await finish(source, "readvisitor")).toMatchObject({ data: { counted: true } });
+  await finish(tr);
+  await finish(tr);
+  expect((await h.db.select().from(entryReadingCounts)).filter(row => row.endCount)).toMatchObject([{ isTranslated: true, endCount: 1 }]);
+  await finish(source, "readvisitor");
   expect((await h.db.select().from(entryReadingCounts)).map(row => [row.count, row.endCount])).toEqual([[1, 1], [1, 1]]);
   expect(await h.db.select().from(rateLimits)).toEqual([]);
   const article = await topicLoader(h.args(h.request(`/t/${id}`, { as: "readvisitor" }), { id: String(id) }));
