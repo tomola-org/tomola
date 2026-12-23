@@ -1201,8 +1201,11 @@ export async function listTopics(
       .where(and(eq(villageFollows.userId, scope.userId), eq(villageFollows.villageId, column), activeSharedVillageCondition()));
     const followedAuthor = db.select({ id: memberFollows.followedId }).from(memberFollows)
       .where(and(eq(memberFollows.followerId, scope.userId), eq(memberFollows.followedId, entries.authorId)));
-    conditions.push(exists(activePlace), ne(entries.authorId, DELETED_MEMBER_ID), isNull(entries.hiddenAt),
-      or(eq(entries.authorId, scope.userId), exists(followedPlace), exists(followedAuthor)));
+    // A retained public topic still belongs to the village. The shared
+    // departed identity must never act as a followed person.
+    conditions.push(exists(activePlace), isNull(entries.hiddenAt),
+      or(exists(followedPlace), and(ne(entries.authorId, DELETED_MEMBER_ID),
+        or(eq(entries.authorId, scope.userId), exists(followedAuthor)))));
   } else if (scope.kind === "followed") {
     conditions.push(scope.unreadOnly ? unreadFollowedTopicCondition(db, scope.userId) : inArray(entries.id, db.select({ id: follows.threadId }).from(follows).where(and(eq(follows.userId, scope.userId), eq(follows.state, "following")))));
   }

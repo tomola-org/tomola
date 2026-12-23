@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { DELETED_MEMBER_EMAIL, DELETED_MEMBER_ID } from "~/lib/deleted-member";
-import { entries, listSeen, notifications, profiles, user, villageFollows, villages } from "~/lib/db/schema";
+import { entries, listSeen, memberFollows, notifications, profiles, user, villageFollows, villages } from "~/lib/db/schema";
 import { buildMemberExport, MEMBER_EXPORT_VERSION } from "~/lib/exports.server";
 import { setMemberFollow } from "~/lib/member-follows.server";
 import { personalVillage } from "~/lib/personal-villages.server";
@@ -41,8 +41,9 @@ it("combines own, village and author topics and preserves access boundaries acro
     const place = await add("Village only", writer, shared.id);
     const ownShared = await add("Own shared topic", reader, shared.id);
     await add("Unrelated author", writer, (await personalVillage(h.db, writer))!.id);
-    const excluded = [await add("Departed author", DELETED_MEMBER_ID, shared.id)];
-    for (const author of [reader, organization, writer]) {
+    const retained = await add("Departed author", DELETED_MEMBER_ID, shared.id);
+    const excluded: number[] = [];
+    for (const author of [reader, organization, writer, DELETED_MEMBER_ID]) {
       excluded.push(await add("Ended-place topic", author, ended.id), await add("Closed-place topic", author, closed.id));
       excluded.push(await add("Hidden topic", author, shared.id, { hiddenAt: new Date() }), await add("Deleted topic", author, shared.id, { deletedAt: new Date() }));
     }
@@ -58,14 +59,17 @@ it("combines own, village and author topics and preserves access boundaries acro
     const bodies = async (query: string) => (await home(query)).topics.map(t => t.id);
     for (const order of ["created", "activity", "insightful"]) {
       const ids = await bodies(`?scope=following&order=${order}`);
-      expect(ids.sort((a, b) => a - b)).toEqual([own, both, person, place, ownShared]);
+      expect(ids.sort((a, b) => a - b)).toEqual([own, both, person, place, ownShared, retained]);
     }
     await follow(false);
+    // Even a stale relationship must not follow the shared anonymous identity.
+    await h.db.insert(memberFollows).values({ followerId: reader, followedId: DELETED_MEMBER_ID });
     expect(await bodies("?scope=following")).toEqual([ownShared, person, both, own]);
+    await h.db.delete(memberFollows).where(eq(memberFollows.followedId, DELETED_MEMBER_ID));
     await followAuthor(false);
     expect(await bodies("?scope=following")).toEqual([ownShared, own]);
     await follow(true);
-    expect(await bodies("?scope=following")).toEqual([ownShared, place, both, own]);
+    expect(await bodies("?scope=following")).toEqual([retained, ownShared, place, both, own]);
     await followAuthor(true);
     expect(await h.db.select().from(notifications)).toEqual([]);
     const exported = await buildMemberExport(h.db, reader);
@@ -99,7 +103,7 @@ it("combines own, village and author topics and preserves access boundaries acro
       expect(response.status).toBe(200);
       expect(response.headers.get("Cache-Control")).toContain("private");
       const markdown = await response.text();
-      for (const id of [own, both, person, place, ownShared]) expect(markdown).toMatch(new RegExp(`p-${id}["'\\s]`));
+      for (const id of [own, both, person, place, ownShared, retained]) expect(markdown).toMatch(new RegExp(`p-${id}["'\\s]`));
       for (const id of excluded) expect(markdown).not.toMatch(new RegExp(`p-${id}["'\\s]`));
       expect(markdown).not.toContain("Organization reply");
     }
