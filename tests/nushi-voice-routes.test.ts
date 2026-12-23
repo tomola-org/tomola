@@ -13,7 +13,13 @@ import { createTopic } from "~/lib/entries.server";
 import { READING_BATCH } from "~/lib/reading-page";
 
 const auth = vi.hoisted(() => ({ getReader: vi.fn(), requireWriter: vi.fn(), requireMember: vi.fn() }));
-vi.mock("~/lib/auth/session.server", () => ({ getReader: auth.getReader, requireWriter: auth.requireWriter, requireMember: auth.requireMember }));
+vi.mock("~/lib/auth/session.server", () => ({
+  ...auth,
+  async getRequestViewer(request: Request) {
+    const { db, user } = await (request.method === "GET" ? auth.getReader : auth.requireWriter)(request);
+    return (await import("~/lib/roles.server")).getViewer(db, user, null);
+  },
+}));
 import Village, { loader as villageLoader, action as villageAction } from "~/routes/village";
 import VillageNushi, { loader as nushiLoader, action as nushiAction } from "~/routes/village-nushi";
 import { loader as personalLoader, action as personalAction } from "~/routes/personal-village-voice";

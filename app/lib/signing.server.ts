@@ -1,3 +1,4 @@
+import { SigningError } from "./signing-error.server";
 import { isDeletedIdentity } from "./deleted-member";
 import { withEntryRender } from "./entry-render-preparation.server";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -21,9 +22,7 @@ import { DRAFT_CONFIRMATION_FIELD, needsDraftConfirmation, SIGNING_VIEW_FIELD, t
 
 export const SIGNING_TTL_MS = 2 * 60 * 1000;
 const DRAFT_CONFIRMATION_TTL_MS = 10 * 60 * 1000;
-export class SigningError extends Error {
-  constructor(readonly code: string, readonly status = 403, readonly village?: string) { super(code); }
-}
+export { SigningError };
 export class SigningFailureResponse extends Response {
   readonly code: string;
   readonly village?: string;

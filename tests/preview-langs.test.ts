@@ -54,7 +54,8 @@ it("the operator-only set matches actual screen uses and excludes shared or mode
   const usesTablePages = fs.readdirSync("app", { recursive: true }).map(String)
     .filter(file => /\.tsx?$/.test(file) && fs.readFileSync(`app/${file}`, "utf8").includes("~/components/shared-invitation-uses-table"));
   expect(usesTablePages.sort()).toEqual(["routes/admin-invitations.tsx", "routes/invites-shared.tsx"]);
-  const links = new Set(["nav_connection", "nav_usage", "nav_metrics", "nav_observation", "nav_invitations", "nav_roles"]);
+  // Only listed operators see these controls on otherwise shared screens.
+  const operatorControls = new Set(["nav_open_operator", "invites_use_operator", "operator_contact_admin", "operator_last_method", "reauth_for_operator", "nav_connection", "nav_usage", "nav_metrics", "nav_observation", "nav_invitations", "nav_roles"]);
   const admin = new Set<string>(); const other = new Set<string>();
   for (const file of fs.readdirSync("app", { recursive: true }).map(String).filter(file => /\.tsx?$/.test(file) && !file.startsWith("paraglide/"))) {
     const name = `app/${file}`;
@@ -77,7 +78,7 @@ it("the operator-only set matches actual screen uses and excludes shared or mode
     };
     visit(ast);
   }
-  const expected = new Set([...admin].filter(key => !other.has(key)).concat([...links]));
+  const expected = new Set([...admin].filter(key => !other.has(key)).concat([...operatorControls]));
   expect([...OPERATOR_ONLY_KEYS].sort()).toEqual([...expected].sort());
   expect(OPERATOR_ONLY_KEYS.has("stance_agree")).toBe(false);
   expect(OPERATOR_ONLY_KEYS.has("mod_heading")).toBe(false);

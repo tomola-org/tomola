@@ -1,7 +1,7 @@
 import { and, eq, gt } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { profiles, session, user } from "~/lib/db/schema";
-import { SigningError } from "~/lib/signing.server";
+import { SigningError } from "~/lib/signing-error.server";
 import { DAY_MS, RETENTION } from "~/lib/retention";
 import { isOperatorEmail } from "~/lib/operators.server";
 import { googleLoginConfig } from "./google-config.server";
