@@ -7,6 +7,7 @@ import { enabledLangs } from "~/lib/enabled-langs.server";
 import { prepareUiLocale } from "~/lib/http/member-locale.server";
 import { getRequestUiLocale, negotiateUiLocale, withLocaleHeaders } from "~/lib/http/locale.server";
 import { prepareSearchUiLocale } from "~/lib/http/search-locale.server";
+import { REPLIES_PER_PAGE } from "~/lib/pagination";
 import { readingLangSearch } from "~/lib/reading-lang";
 import { searchIndexingMiddleware } from "~/lib/search-indexing.server";
 import { sitemapPages } from "~/lib/sitemap.server";
@@ -140,9 +141,14 @@ describe("public search pages", () => {
       { entryId: id, field: "body", lang: "fr", kind: "primary", sourceHash: source.sourceHash, text: "Texte traduit." },
       { entryId: id, field: "body", lang: "en", kind: "human", sourceHash: "old", flags: ["stale"], text: "Older English translation." },
     ]);
-    // A second reply page without rendering a hundred fixture bodies during setup.
-    await h.db.insert(entries).values(Array.from({ length: 101 }, () => ({ kind: "reply", threadId: id, authorId: author, lang: "ja", body: "Fixture reply" })));
-    await h.db.update(entries).set({ replyCount: 101 }).where(eq(entries.id, id));
+    // The third page consists of withheld slots. The fourth still has a public reply.
+    const replies = Array.from({ length: 3 * REPLIES_PER_PAGE + 1 }, (_, i) => ({
+      kind: "reply", threadId: id, authorId: author, lang: "ja", body: "Fixture reply",
+      hiddenAt: i === 2 * REPLIES_PER_PAGE ? edited : null,
+      deletedAt: i > REPLIES_PER_PAGE && i < 3 * REPLIES_PER_PAGE && i !== 2 * REPLIES_PER_PAGE ? edited : null,
+    }));
+    await h.db.insert(entries).values(replies);
+    await h.db.update(entries).set({ replyCount: replies.filter(r => !r.deletedAt).length }).where(eq(entries.id, id));
 
     const [maple, empty, ended, river, language, unknown] = await h.db.insert(villages).values([
       { kind: "open", slug: "maple-reading", sourceLang: "ja", name: "かえでの読書会", description: "本を読みます。" },
@@ -403,9 +409,43 @@ describe("public search pages", () => {
     }
   });
 
+  it("keeps each public reply page together with its own editions in HTML and the sitemap", async () => {
+    const xml = await (await loadSitemap()).text();
+    for (const page of [2, 4]) {
+      const path = `/t/${id}?page=${page}`;
+      const hrefs = [`${origin}${path}&lang=ja`, `${origin}${path}&lang=en`, origin + path];
+      for (const href of hrefs) {
+        const result = await discussion(href, id);
+        expect(result.page.page).toBe(page);
+        expect(result.response.headers.get("X-Robots-Tag")).toBeNull();
+        expect(result.tags).toContainEqual({ tagName: "link", rel: "canonical", href });
+        expect(result.page.indexing?.alternates.map(a => a.href)).toEqual(hrefs);
+        const item = xml.split("</url>").find(item => item.includes(`<loc>${href.replaceAll("&", "&amp;")}</loc>`));
+        for (const link of hrefs) expect(item).toContain(`href="${link.replaceAll("&", "&amp;")}"`);
+      }
+    }
+    const rest = await (await loadSitemap(`/sitemap.xml?after=${id}&afterPage=2`)).text();
+    expect(rest).not.toContain(`/t/${id}?page=2`);
+    expect(rest).toContain(`/t/${id}?page=4`);
+    expect(xml).not.toContain(`/t/${id}?page=3`);
+    expect(xml).not.toContain(`/t/${id}?page=5`);
+    for (const value of ["0", "5", "-1", "2.5"]) {
+      const args = topicArgs(request(`/t/${id}?page=${value}`), id);
+      expect((await h.outcome(() => topic.loader(args))).status).toBe(404);
+    }
+  });
+
+  it("excludes empty reply pages and variations of the default list", async () => {
+    for (const query of ["page=3", "tag=agree", "order=activity", "peek=1", "page=2&page=1",
+      `orig=${id}`, `page=2&tr=${id}`, "page=2&old=1", "page=2&lang=fr"]) {
+      const result = await discussion(`/t/${id}?${query}`, id);
+      noIndex(result.tags, result.response);
+    }
+  });
+
   it("keeps exclusions out of metadata and withholds restricted content", async () => {
     for (const [path, entry] of [[`/t/${id}?lang=de`, id], [`/t/${id}?lang=fr`, id], [`/t/${id}?lang=unknown`, id],
-      [`/t/${id}?page=2`, id], [`/t/${hidden}`, hidden], [`/t/${other}`, other]] as const) {
+      [`/t/${hidden}`, hidden], [`/t/${other}`, other]] as const) {
       const { tags, response, page } = await discussion(path, entry);
       expect(tags).toContainEqual({ name: "robots", content: "noindex" });
       expect(tags).not.toContainEqual(expect.objectContaining({ rel: "canonical" }));

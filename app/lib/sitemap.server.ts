@@ -1,9 +1,11 @@
-import { and, asc, gt, sql } from "drizzle-orm";
+import { and, asc, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { entries } from "~/lib/db/schema";
+import { MAX_PAGE, REPLIES_PER_PAGE } from "~/lib/pagination";
 import { principlesIndexVersions } from "~/lib/principles.server";
 import { indexablePage, type IndexableVersion } from "~/lib/search-indexing.server";
-import { loadTopicIndexVersions, publicIndexTopic } from "~/lib/topic-indexing.server";
+import { rankedThreadReplies } from "~/lib/thread-page.server";
+import { loadTopicIndexVersions, publicIndexTopic, topicIndexPath } from "~/lib/topic-indexing.server";
 import { loadVillageIndexVersions, VILLAGE_INDEX_BATCH } from "~/lib/village-indexing.server";
 import type { SearchIndexing } from "~/lib/search-indexing";
 
@@ -31,16 +33,35 @@ function editions(origin: string, path: string, versions: readonly IndexableVers
   return [xmlUrl(neutral, neutralModified), ...versions.map(({ lang, lastmod }) => xmlUrl(indexablePage(origin, path, lang, versions)!, lastmod))];
 }
 
-type Cursor = number | string;
+type Cursor = number | string | { topic: number; page: number };
 type UrlGroup = { id: Cursor; urls: string[] };
 
+// Rank before checking visibility. Deleted and hidden replies occupy slots in
+// the reader's unfiltered thread, but never justify a page on their own.
+async function publicReplyPages(db: Db, ids: number[]) {
+  const ranked = rankedThreadReplies(db, inArray(entries.threadId, ids));
+  const page = sql<number>`1 + (${ranked.position} - 1) / ${REPLIES_PER_PAGE}`.mapWith(Number);
+  const rows = await db.selectDistinct({ id: ranked.threadId, page }).from(ranked).where(and(
+    isNull(ranked.hiddenAt), isNull(ranked.deletedAt),
+    gt(ranked.position, REPLIES_PER_PAGE), sql`${ranked.position} <= ${MAX_PAGE * REPLIES_PER_PAGE}`,
+  ));
+  const pages = new Map<number, number[]>();
+  for (const row of rows) {
+    if (row.id === null) continue;
+    const group = pages.get(row.id) ?? [];
+    group.push(row.page);
+    pages.set(row.id, group);
+  }
+  return pages;
+}
+
 async function* sitemapGroups(db: Db, origin: string, cursor: Cursor): AsyncGenerator<UrlGroup> {
-  let after = typeof cursor === "number" ? cursor : 0;
+  let after = typeof cursor === "number" ? cursor : typeof cursor === "string" ? 0 : cursor.topic - 1;
   if (cursor === 0) {
     yield { id: 0, urls: [xmlUrl(indexablePage(origin, "/", null)!)] };
     yield { id: 0, urls: editions(origin, "/principles", principlesIndexVersions()) };
   }
-  if (after === 0) {
+  if (cursor === 0 || typeof cursor === "string") {
     let afterSlug = typeof cursor === "string" ? cursor : "";
     for (;;) {
       const batch = await loadVillageIndexVersions(db, { afterSlug });
@@ -54,18 +75,27 @@ async function* sitemapGroups(db: Db, origin: string, cursor: Cursor): AsyncGene
       id: entries.id, lang: entries.lang, langCode: entries.langCode, sourceHash: entries.sourceHash,
       hasTitle: sql<boolean>`${entries.title} is not null`, updatedAt: entries.updatedAt,
     }).from(entries).where(and(gt(entries.id, after), publicIndexTopic())).orderBy(asc(entries.id)).limit(BATCH);
-    const versions = await loadTopicIndexVersions(db, batch);
+    if (!batch.length) return;
+    const [versions, replies] = await Promise.all([
+      loadTopicIndexVersions(db, batch), publicReplyPages(db, batch.map(topic => topic.id)),
+    ]);
     for (const topic of batch) {
-      const urls = editions(origin, `/t/${topic.id}`, versions.get(topic.id) ?? [], topic.updatedAt);
-      if (urls.length) yield { id: topic.id, urls };
+      const pages = [1, ...(replies.get(topic.id) ?? []).sort((a, b) => a - b)];
+      for (const page of pages) {
+        if (typeof cursor === "object" && topic.id === cursor.topic && page <= cursor.page) continue;
+        const id = page === pages.at(-1) ? topic.id : { topic: topic.id, page };
+        const languages = versions.get(topic.id) ?? [];
+        const urls = editions(origin, topicIndexPath(topic.id, page),
+          page === 1 ? languages : languages.map(({ lang }) => ({ lang })), page === 1 ? topic.updatedAt : undefined);
+        if (urls.length) yield { id, urls };
+      }
     }
     if (batch.length < BATCH) return;
     after = batch[batch.length - 1].id;
   }
 }
 
-// Keep language variants together. A child starts after the last village or
-// topic in the preceding file, so it can seek directly to its batch.
+// Keep one page's language variants together. A long thread can span files.
 export async function* sitemapPages(groups: AsyncIterable<UrlGroup>, after: Cursor, limits = { urls: MAX_URLS, bytes: MAX_BYTES }) {
   const framing = Buffer.byteLength(URLSET + END);
   let bytes = framing;
@@ -103,7 +133,9 @@ export async function buildSitemap(db: Db, origin: string, after: Cursor | null)
   }
   if (offsets.length <= 1) return single;
   const links = offsets.map(offset => {
-    const query = typeof offset === "number" ? `after=${offset}` : `after=0&afterVillage=${encodeURIComponent(offset)}`;
+    const query = typeof offset === "number" ? `after=${offset}`
+      : typeof offset === "string" ? `after=0&afterVillage=${encodeURIComponent(offset)}`
+      : `after=${offset.topic}&afterPage=${offset.page}`;
     return `<sitemap><loc>${escapeXml(`${origin}/sitemap.xml?${query}`)}</loc></sitemap>\n`;
   });
   const index = `${XML}<sitemapindex ${NS}>\n${links.join("")}</sitemapindex>\n`;

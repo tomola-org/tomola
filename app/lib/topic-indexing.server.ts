@@ -4,10 +4,29 @@ import { entries, translations } from "~/lib/db/schema";
 import { isStale, pickTranslation, SHOWN_KINDS } from "~/lib/display";
 import { enabledLangs, previewLangs } from "~/lib/enabled-langs.server";
 import { originalLanguageOf, type Lang } from "~/lib/languages";
+import { NOTICE_PARAMS } from "~/lib/notice-params";
+import { pageSearch } from "~/lib/pagination";
+import { READING_ONLY_PARAM } from "~/lib/reading-lang";
 import type { IndexableVersion } from "~/lib/search-indexing.server";
+import { SHARE_LANG_PARAM } from "~/lib/share-language";
 import { publicTopicPlace, undeletedTopic } from "~/lib/visibility.server";
 
 export const publicIndexTopic = () => and(undeletedTopic(), isNull(entries.hiddenAt), publicTopicPlace())!;
+
+export function topicIndexPath(id: number, page: number) {
+  return `/t/${id}${pageSearch("", page)}`;
+}
+
+// A reading-language hint or a one-time notice may accompany an explicit
+// edition. Filtered lists and per-entry switches have no canonical edition.
+export function isTopicIndexQuery(params: URLSearchParams) {
+  const allowed = new Set(["page", "lang", ...NOTICE_PARAMS]);
+  if (params.has("lang")) {
+    allowed.add(READING_ONLY_PARAM);
+    allowed.add(SHARE_LANG_PARAM);
+  }
+  return params.getAll("page").length <= 1 && [...params.keys()].every(key => allowed.has(key));
+}
 
 export type IndexTopic = {
   id: number;

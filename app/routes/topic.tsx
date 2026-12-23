@@ -116,7 +116,7 @@ import { useEnabledLangs } from "~/lib/use-enabled-langs";
 import { indexingOriginFor, searchIndexingOrigin } from "~/lib/search-indexing-config.server";
 import { indexablePage, normalizeIndexLanguage, setDocumentIndexing } from "~/lib/search-indexing.server";
 import { indexingMeta } from "~/lib/search-indexing";
-import { loadTopicIndexVersions } from "~/lib/topic-indexing.server";
+import { isTopicIndexQuery, loadTopicIndexVersions, topicIndexPath } from "~/lib/topic-indexing.server";
 import { isbot } from "isbot";
 import { sharePreviewMeta } from "~/lib/share-meta";
 import { readerLoginHref, readingRobotsMeta } from "~/lib/public-reading";
@@ -203,7 +203,9 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   const agent = request.headers.get("user-agent") ?? "";
   const prefetch = /prefetch/i.test(`${request.headers.get("purpose")} ${request.headers.get("sec-purpose")}`);
   const interactive = !indexingSite || (request.method !== "HEAD" && !isbot(agent) && !isAiCrawler(agent));
-  const indexVersions = indexingOrigin && topicVisible && thread.page === 1 && (!hasShareMarker || url.searchParams.has("lang"))
+  const publicPage = topicVisible && !replies.some(r => r.visibility === "hidden")
+    && (thread.page === 1 || replies.some(r => r.visibility === "visible"));
+  const indexVersions = indexingOrigin && publicPage && isTopicIndexQuery(url.searchParams)
     ? loadTopicIndexVersions(db, [{ ...topic, hasTitle: topic.title !== null }]).then(versions => versions.get(id) ?? [])
     : [];
   // Return only fields needed by the UI, without raw body.
@@ -304,7 +306,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   const showsCurrentEdition = articleDisplay.shown === "original" ||
     (articleDisplay.shown === "translation" && articleDisplay.translation?.stale === false);
   const indexing = indexingOrigin && showsCurrentEdition
-    ? setDocumentIndexing(context, indexablePage(indexingOrigin, path, alternateLang, versions, shownLang))
+    ? setDocumentIndexing(context, indexablePage(indexingOrigin, topicIndexPath(id, thread.page), alternateLang, versions, shownLang))
     : null;
   const browserReading: ReadingDisplay = {
     sourceLang: topic.lang, readLang: articleDisplay.shown === "original" ? topic.lang : displayLang,

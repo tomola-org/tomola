@@ -5,7 +5,8 @@ import type { SearchIndexing } from "./search-indexing";
 export type IndexableVersion = { lang: string; lastmod?: Date };
 
 export function indexablePage(origin: string, path: string, lang: string | null, versions?: readonly IndexableVersion[], shownLang = lang): SearchIndexing | null {
-  const url = (lang: string | null) => `${origin}${path}${lang === null ? "" : `?lang=${encodeURIComponent(lang)}`}`;
+  const separator = path.includes("?") ? "&" : "?";
+  const url = (lang: string | null) => `${origin}${path}${lang === null ? "" : `${separator}lang=${encodeURIComponent(lang)}`}`;
   if (lang !== null && lang !== shownLang) return null;
   if (versions && (versions.length === 0 || (shownLang !== null && !versions.some(version => version.lang === shownLang)))) return null;
   return {
