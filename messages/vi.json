@@ -3340,6 +3340,7 @@
   "nushi_create_draft": "Tạo bản nháp để hỏi công khai",
   "nushi_workshop": "Thảo luận riêng tư về bản nháp của bạn với Nushi",
   "nushi_workshop_help": "Chỉ gửi tối đa {count} ký tự đầu tiên trong bản nháp của bạn khi bạn nhấn nút.",
+  "nushi_workshop_selection": "Nhấn nút để chỉ gửi phần đã chọn (tối đa {count} ký tự đầu tiên).",
   "nushi_workshop_send": "Gửi bản nháp cho Nushi",
   "nushi_workshop_return": "Quay lại khung soạn thảo và giải thích các giả định bằng từ ngữ của chính bạn.",
   "nushi_private_report_consent": "Tôi đồng ý gửi câu hỏi hoặc bản nháp này cùng câu trả lời và nơi đăng tới bên vận hành để xem xét và lưu trữ trong {days} ngày.",

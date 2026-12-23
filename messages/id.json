@@ -3340,6 +3340,7 @@
   "nushi_create_draft": "Buat draf untuk bertanya secara publik",
   "nushi_workshop": "Diskusikan draf Anda secara pribadi dengan Nushi",
   "nushi_workshop_help": "Kirim hingga {count} karakter pertama dari draf Anda hanya saat Anda menekan tombol.",
+  "nushi_workshop_selection": "Tekan tombol untuk mengirim teks yang dipilih saja (hingga {count} karakter pertama).",
   "nushi_workshop_send": "Kirim draf ke Nushi",
   "nushi_workshop_return": "Kembali ke editor dan jelaskan asumsi Anda dengan kata-kata Anda sendiri.",
   "nushi_private_report_consent": "Saya setuju untuk mengirim pertanyaan atau draf ini beserta jawaban dan tujuannya kepada pengelola untuk ditinjau dan disimpan selama {days} hari.",

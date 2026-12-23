@@ -2590,6 +2590,7 @@
   "nushi_create_draft": "公開で尋ねる下書きを作る",
   "nushi_workshop": "ヌシと非公開で壁打ち",
   "nushi_workshop_help": "ボタンを押したときだけ、書きかけの文の先頭{count}文字までを送ります。",
+  "nushi_workshop_selection": "ボタンを押すと、選択した範囲の先頭{count}文字までを送ります。",
   "nushi_workshop_send": "ヌシに書きかけの文を送る",
   "nushi_workshop_return": "執筆欄に戻り、前提を自分の言葉で書き足してください。",
   "nushi_private_report_consent": "この質問または書きかけの文と、その回答・対象を、運営者に確認のため送信し、{days}日間保存することに同意します。",

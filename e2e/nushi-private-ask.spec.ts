@@ -63,12 +63,23 @@ test("an owner publishes a knowledge shelf, asks privately and explicitly discus
   const editor = page.locator('textarea[name="body"]');
   let requests = 0;
   page.on("request", req => { if (req.method() === "POST" && new URL(req.url()).pathname.endsWith("/ask/action")) requests++; });
-  await editor.fill("I think the orchard schedule needs a narrower scope.");
+  const excerpt = "I think the orchard schedule needs a narrower scope.";
+  const draft = "Private notes. " + excerpt + " More notes.";
+  await editor.fill(draft);
   await page.getByText(en.nushi_workshop, { exact: true }).click();
   expect(requests).toBe(0);
-  await expectPendingAnswer(page, page.getByRole("button", { name: en.nushi_workshop_send, exact: true }));
+  const send = page.getByRole("button", { name: en.nushi_workshop_send, exact: true });
+  await editor.evaluate((el: HTMLTextAreaElement, text) => {
+    el.focus();
+    const start = el.value.indexOf(text);
+    el.setSelectionRange(start, start + text.length);
+    el.addEventListener("blur", () => el.setSelectionRange(0, 0), { once: true });
+  }, excerpt);
+  const sent = page.waitForRequest(req => req.method() === "POST" && new URL(req.url()).pathname.endsWith("/ask/action"));
+  await expectPendingAnswer(page, send);
+  expect((await sent).postDataJSON().question).toBe(excerpt);
   await expect(page.locator("[data-ai-question-answer]")).toBeVisible();
   await expect(page.locator("[data-ai-question-answer] ul.list-disc li").first()).toBeVisible();
   expect(requests).toBe(1);
-  await expect(editor).toHaveValue("I think the orchard schedule needs a narrower scope.");
+  await expect(editor).toHaveValue(draft);
 });

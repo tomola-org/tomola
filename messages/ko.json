@@ -3267,6 +3267,7 @@
   "nushi_create_draft": "공개로 질문할 임시 저장 글 만들기",
   "nushi_workshop": "Nushi와 비공개로 초안 다듬기",
   "nushi_workshop_help": "버튼을 누를 때만 초안의 처음 {count}자까지 전송됩니다.",
+  "nushi_workshop_selection": "버튼을 누르면 선택한 부분의 처음 {count}자까지만 보냅니다.",
   "nushi_workshop_send": "Nushi에게 초안 보내기",
   "nushi_workshop_return": "에디터로 돌아가 전제를 자신의 말로 설명하세요.",
   "nushi_private_report_consent": "이 질문 또는 초안과 해당 답변 및 게시 대상을 검토를 위해 운영자에게 전송하고 {days}일 동안 보관하는 데 동의합니다.",

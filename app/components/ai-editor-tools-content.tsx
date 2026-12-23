@@ -4,7 +4,8 @@ import { m } from "~/paraglide/messages.js";
 import { Button } from "./ui/button";
 import { AiQuestionAnswerView } from "./ai-question-answer";
 import { NushiPendingText } from "./nushi-pending-text";
-import { AI_QUESTION_LIMITS, clipQuestionText, type AiQuestionResponse } from "~/lib/ai-questions";
+import { AI_QUESTION_LIMITS, type AiQuestionResponse } from "~/lib/ai-questions";
+import { workshopExcerpt } from "~/lib/workshop-excerpt";
 import { AiWrite } from "~/components/ai-write";
 import type { AiEditorToolsProps } from "~/components/ai-editor-tools";
 
@@ -18,6 +19,34 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
   const root = useRef<HTMLDetailsElement>(null);
   const controller = useRef<AbortController | null>(null);
   const target = useRef("");
+  const selection = useRef<{ body: string; question: string } | null>(null);
+  const pressed = useRef<string | null>(null);
+  const [selected, setSelected] = useState(false);
+  const readDraft = useCallback(() => {
+    const body = root.current?.closest("form")?.querySelector<HTMLTextAreaElement>('textarea[name="body"]');
+    if (!body) return "";
+    const visual = body.closest('[data-rich-editor-active="true"]')?.querySelector(".ProseMirror");
+    const range = document.getSelection();
+    const inside = visual && range && !range.isCollapsed && visual.contains(range.anchorNode) && visual.contains(range.focusNode);
+    const excerpt = workshopExcerpt(body, visual ? inside ? range.toString() : null : undefined);
+    if (excerpt.selected || (visual ?? body) === document.activeElement || selection.current?.body !== body.value) {
+      selection.current = excerpt.selected ? { body: body.value, question: excerpt.question } : null;
+      setSelected(excerpt.selected);
+    }
+    return selection.current?.question ?? excerpt.question;
+  }, []);
+  useEffect(() => {
+    const form = root.current?.closest("form");
+    readDraft();
+    document.addEventListener("selectionchange", readDraft);
+    form?.addEventListener("select", readDraft);
+    form?.addEventListener("input", readDraft);
+    return () => {
+      document.removeEventListener("selectionchange", readDraft);
+      form?.removeEventListener("select", readDraft);
+      form?.removeEventListener("input", readDraft);
+    };
+  }, [readDraft]);
   const [history, setHistory] = useState<{ question: string; answer: AiQuestionResponse }[]>([]);
   const [busy, setBusy] = useState<"ask" | "report" | null>(null);
   const [error, setError] = useState(false);
@@ -45,18 +74,19 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
     window.addEventListener("pagehide", hidden);
     return () => { controller.current?.abort(); observer?.disconnect(); form?.removeEventListener("change", changed); form?.removeEventListener("input", changed); window.removeEventListener("pagehide", hidden); document.removeEventListener("submit", logout, true); };
   }, [path, clear]);
-  async function ask() {
+  async function ask(event: React.MouseEvent) {
     const form = root.current?.closest("form");
     const action = path(form);
-    const body = form?.querySelector<HTMLTextAreaElement>('textarea[name="body"]')?.value.trim() ?? "";
-    if (!action || !body) { setError(true); return; }
+    // Moving focus to the button can collapse the editor's selection before click.
+    const question = (event.detail ? pressed.current : null) ?? readDraft();
+    pressed.current = null;
+    if (!action || !question) { setError(true); return; }
     const prior = target.current === action ? history : [];
     target.current = action;
     controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
     setBusy("ask"); setError(false); setConsent(false); setReported(false);
-    const question = clipQuestionText(body, AI_QUESTION_LIMITS.workshopChars);
     try {
       const response = await fetch(action, { method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ intent: "ask", workshop: true, question, history: prior }), signal: request.signal });
@@ -82,9 +112,12 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
   }
   return <details ref={root} className="space-y-2">
     <summary className="cursor-pointer underline">{m.nushi_workshop()}</summary>
-    <p className="ui-help">{m.nushi_workshop_help({ count: AI_QUESTION_LIMITS.workshopChars })}</p>
     <p className="ui-help">{labels.privacy}</p>
-    <Button type="button" disabled={busy !== null} onClick={ask}>{m.nushi_workshop_send()}</Button>
+    <p className="ui-help" role="status">{selected
+      ? m.nushi_workshop_selection({ count: AI_QUESTION_LIMITS.workshopChars })
+      : m.nushi_workshop_help({ count: AI_QUESTION_LIMITS.workshopChars })}</p>
+    <Button type="button" disabled={busy !== null} onPointerDown={() => { pressed.current = readDraft(); }}
+      onPointerCancel={() => { pressed.current = null; }} onClick={ask}>{m.nushi_workshop_send()}</Button>
     <Button type="button" variant="ghost" onClick={clear}>{labels.clear}</Button>
     {busy === "ask" && <p role="status" data-nushi-status className="ui-help text-muted-foreground"><NushiPendingText label={labels.pending} /></p>}
     {busy === "report" && <p role="status">{labels.busy}</p>}

@@ -3452,6 +3452,7 @@
   "nushi_create_draft": "Créer un brouillon pour demander publiquement",
   "nushi_workshop": "Discuter de votre brouillon en privé avec Nushi",
   "nushi_workshop_help": "Envoyez jusqu’aux {count} premiers caractères de votre brouillon uniquement lorsque vous appuyez sur le bouton.",
+  "nushi_workshop_selection": "Appuyez pour envoyer uniquement la sélection (jusqu’aux {count} premiers caractères).",
   "nushi_workshop_send": "Envoyer le brouillon à Nushi",
   "nushi_workshop_return": "Revenez à l’éditeur et expliquez vos hypothèses avec vos propres mots.",
   "nushi_private_report_consent": "J’accepte d’envoyer cette question ou ce brouillon ainsi que sa réponse et sa destination aux opérateurs pour examen et conservation pendant {days} jours.",

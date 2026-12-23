@@ -2736,6 +2736,7 @@
   "nushi_create_draft": "建立公開提問的草稿",
   "nushi_workshop": "與 Nushi 私下討論您的草稿",
   "nushi_workshop_help": "僅在您按下按鈕時，發送草稿的前 {count} 個字元。",
+  "nushi_workshop_selection": "按下按鈕只會傳送所選內容（最多前 {count} 個字元）。",
   "nushi_workshop_send": "發送草稿給 Nushi",
   "nushi_workshop_return": "返回編輯器，並用您自己的話說明您的前提假設。",
   "nushi_private_report_consent": "我同意將此問題或草稿及其回答與發布目的地發送給營運方進行審查，並儲存 {days} 天。",

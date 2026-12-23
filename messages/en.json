@@ -3396,6 +3396,7 @@
   "nushi_create_draft": "Create a draft to ask publicly",
   "nushi_workshop": "Discuss your draft privately with Nushi",
   "nushi_workshop_help": "Send up to the first {count} characters of your draft only when you press the button.",
+  "nushi_workshop_selection": "Press the button to send only the selected text (up to the first {count} characters).",
   "nushi_workshop_send": "Send draft to Nushi",
   "nushi_workshop_return": "Return to the editor and explain your assumptions in your own words.",
   "nushi_private_report_consent": "I agree to send this question or draft and its answer and destination to the operators for review and storage for {days} days.",

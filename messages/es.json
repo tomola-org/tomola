@@ -3452,6 +3452,7 @@
   "nushi_create_draft": "Crear un borrador para preguntar públicamente",
   "nushi_workshop": "Comente su borrador en privado con Nushi",
   "nushi_workshop_help": "Envíe solo hasta los primeros {count} caracteres de su borrador al pulsar el botón.",
+  "nushi_workshop_selection": "Pulsa el botón para enviar solo la selección (hasta los primeros {count} caracteres).",
   "nushi_workshop_send": "Enviar borrador a Nushi",
   "nushi_workshop_return": "Vuelva al editor y explique sus premisas con sus propias palabras.",
   "nushi_private_report_consent": "Acepto enviar esta pregunta o borrador, junto con su respuesta y destino, a los operadores para su revisión y almacenamiento durante {days} días.",
