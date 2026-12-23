@@ -2994,7 +2994,7 @@
   "post_ask_translation": "Translated passage",
   "post_ask_translation_stale": "This translation is based on an older original. Check the original passage.",
   "post_ask_scope": "Consulted public materials, including {replies} readable replies.",
-  "post_ask_truncated": "Some text, translations or later replies were omitted because of length or reply limits. This answer covers only the included range.",
+  "post_ask_truncated": "Some text, translations or replies were omitted because of length or reply limits. This answer covers only the included range.",
   "post_ask_not_confirmed": "Nothing directly answering this turned up in the posts consulted.",
   "post_ask_to_author": "Ask the writer this question in a reply",
   "post_ask_draft_notice": "This saves only your question in a reply draft. Review and send it yourself; nothing is posted automatically.",

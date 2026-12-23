@@ -3049,7 +3049,7 @@
   "post_ask_translation": "Pasaje traducido",
   "post_ask_translation_stale": "Esta traducción se basa en un original anterior. Compruebe el pasaje original.",
   "post_ask_scope": "Se consultaron materiales públicos, incluidas {replies} respuestas legibles.",
-  "post_ask_truncated": "Se omitió parte del texto, traducciones o respuestas posteriores debido a límites de longitud o de respuestas. Esta respuesta cubre solo el rango incluido.",
+  "post_ask_truncated": "Se omitió parte del texto, traducciones o respuestas debido a límites de longitud o de respuestas. Esta respuesta cubre solo el rango incluido.",
   "post_ask_not_confirmed": "No se encontró nada que responda directamente a esto en las publicaciones consultadas.",
   "post_ask_to_author": "Hacer esta pregunta al autor en una respuesta",
   "post_ask_draft_notice": "Esto solo guarda su pregunta en un borrador de respuesta. Revísela y envíela usted mismo; no se publica nada automáticamente.",

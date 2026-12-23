@@ -2348,7 +2348,7 @@
   "post_ask_translation": "译文片段",
   "post_ask_translation_stale": "此译文基于较早的原文。请查看原文片段。",
   "post_ask_scope": "已参考公开资料，包含 {replies} 条可读回复。",
-  "post_ask_truncated": "由于字数或回复数量限制，部分文本、译文或后续回复已被省略。此回答仅涵盖所包含的范围。",
+  "post_ask_truncated": "由于字数或回复数量限制，部分文本、译文或回复已被省略。此回答仅涵盖所包含的范围。",
   "post_ask_not_confirmed": "在参考的帖子中未找到直接回答此内容的信息。",
   "post_ask_to_author": "在回复中向作者提出此问题",
   "post_ask_draft_notice": "这只会将您的问题保存至回复草稿。请自行检查并发送；系统不会自动发布任何内容。",

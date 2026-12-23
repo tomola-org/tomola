@@ -57,21 +57,31 @@ export async function readableQuestionPost(db: Db, id: number) {
   return row && row.village?.nushiEnabled !== false ? row : null;
 }
 
+async function projectSources(inputs: readonly AiQuestionSource[]) {
+  const projected: AiQuestionSource[] = [];
+  for (const input of inputs) projected.push(await projectQuestionSource(input));
+  return projected;
+}
+
 // Limit text independently of its retrieval method, so a later search can use
 // the same bounded materials, prompt and citation verifier.
 export async function boundQuestionMaterials(inputs: readonly AiQuestionSource[], moreReplies = false, materialChars: number = AI_QUESTION_LIMITS.materialChars, projected = false): Promise<AiQuestionMaterials> {
+  return limitSources(projected ? inputs : await projectSources(inputs), moreReplies, materialChars);
+}
+
+function limitSources(inputs: readonly AiQuestionSource[], moreReplies: boolean, materialChars: number, shares?: Map<AiQuestionSource, number>): AiQuestionMaterials {
   let remaining = materialChars;
   let truncated = moreReplies;
   const sources: AiQuestionSource[] = [];
-  for (const raw of inputs) {
-    const input = projected ? raw : await projectQuestionSource(raw);
+  for (const input of inputs) {
+    const available = shares?.get(input) ?? remaining;
     const translation = input.translation?.text.trim() ? input.translation : undefined;
     const translated = translation?.text;
     const originalCap = translated
-      ? Math.min(AI_QUESTION_LIMITS.sourceChars, remaining - Math.min(translated.length, Math.ceil(remaining / 2)))
-      : Math.min(AI_QUESTION_LIMITS.sourceChars, remaining);
+      ? Math.min(AI_QUESTION_LIMITS.sourceChars, available - Math.min(translated.length, Math.ceil(available / 2)))
+      : Math.min(AI_QUESTION_LIMITS.sourceChars, available);
     const original = clipQuestionText(input.original, originalCap);
-    const text = translated ? clipQuestionText(translated, Math.min(AI_QUESTION_LIMITS.sourceChars, remaining - original.length)) : undefined;
+    const text = translated ? clipQuestionText(translated, Math.min(AI_QUESTION_LIMITS.sourceChars, available - original.length)) : undefined;
     if (!original.trim() || (translated && !text?.trim())) { truncated = true; continue; }
     truncated ||= original.length < input.original.length || (translated !== undefined && text!.length < translated.length);
     remaining -= original.length + (text?.length ?? 0);
@@ -81,20 +91,84 @@ export async function boundQuestionMaterials(inputs: readonly AiQuestionSource[]
   return { sources, scope: { sources: sources.length, replies: new Set(sources.filter(s => s.kind === "reply").map(s => s.id.replace(/-(title|body)$/, ""))).size, truncated } };
 }
 
-export async function postQuestionMaterials(db: Db, topicId: number, language: Lang, options: { topicOnly?: boolean; cap?: number; replyIds?: number[] } = {}): Promise<AiQuestionMaterials | null> {
-  // Read the post and its visible replies from one statement snapshot. The
-  // explicit id/thread predicate also retains the existing index paths.
+// Only redistribute when the selected discussion would overflow. Reserve half
+// for the post and supplement and half for replies. Either can use the other's
+// spare space. Within each group short sources release their unused share first.
+function threadShares(sources: AiQuestionSource[], cap: number) {
+  const length = (s: AiQuestionSource) => Math.min(s.original.length, AI_QUESTION_LIMITS.sourceChars)
+    + Math.min(s.translation?.text.length ?? 0, AI_QUESTION_LIMITS.sourceChars);
+  const post = sources.filter(s => s.kind !== "reply");
+  const replies = sources.filter(s => s.kind === "reply");
+  const total = (group: AiQuestionSource[]) => group.reduce((sum, s) => sum + length(s), 0);
+  const postChars = total(post), replyChars = total(replies);
+  if (!replies.length || postChars + replyChars <= cap) return;
+  const shares = new Map<AiQuestionSource, number>();
+  function divide(group: AiQuestionSource[], budget: number) {
+    group.sort((a, b) => length(a) - length(b)).forEach((source, index) => {
+      const share = Math.min(length(source), Math.floor(budget / (group.length - index)));
+      shares.set(source, share);
+      budget -= share;
+    });
+  }
+  const postBudget = Math.min(postChars, Math.max(Math.ceil(cap / 2), cap - replyChars));
+  divide(post, postBudget);
+  divide(replies, cap - postBudget);
+  return shares;
+}
+
+const readableThread = (topicId: number) => and(eq(rootTopic.id, topicId), eq(rootTopic.nushiDisabled, false), visibleWithTopic());
+
+// Reserve the opening and the latest replies before ranking the middle. Keep
+// private words in memory, including when matching a displayed translation.
+// Read text in batches so that only IDs and scores grow with thread length.
+async function selectThreadReplies(db: Db, topicId: number, language: Lang, query: string) {
+  const limit = AI_QUESTION_LIMITS.replies;
+  const filter = and(readableThread(topicId), eq(entries.threadId, topicId), eq(entries.kind, "reply"));
+  const rows = await db.select({ id: entries.id }).from(entries).innerJoin(rootTopic, rootTopicOn())
+    .where(filter).orderBy(asc(entries.createdAt), asc(entries.id));
+  const ids = rows.map(row => row.id);
+  if (ids.length <= limit) return { ids, more: false };
+
+  const first = Math.floor(limit / 5);
+  const recent = Math.floor(limit * 3 / 10);
+  const middle = ids.slice(first, -recent).reverse();
+  const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
+  const words = new Intl.Segmenter(language, { granularity: "word" }).segment(normalize(query));
+  const terms = [...new Set(Array.from(words).filter(word => word.isWordLike).map(word => word.segment))];
+  const scores = new Map<number, number>();
+  if (terms.length) {
+    for (let i = 0; i < middle.length; i += limit) {
+      const batch = await db.select({ id: entries.id, body: entries.body, lang: entries.lang, sourceHash: entries.sourceHash })
+        .from(entries).innerJoin(rootTopic, rootTopicOn()).where(and(filter, inArray(entries.id, middle.slice(i, i + limit))));
+      const translations = await loadMdTranslations(db, batch.map(row => ({ id: row.id, lang: row.lang as SourceLang, sourceHash: row.sourceHash })), language);
+      for (const row of batch) {
+        const text = normalize([row.body, translations.shown.get(row.id)?.[0]?.text].join("\n"));
+        scores.set(row.id, terms.reduce((score, term) => score + (text.includes(term) ? term.length : 0), 0));
+      }
+    }
+    // A stable sort lets recent replies take tied and unclaimed places.
+    middle.sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0));
+  }
+  return { ids: [...ids.slice(0, first), ...middle.slice(0, limit - first - recent), ...ids.slice(-recent)], more: true };
+}
+
+type PostOptions = { topicOnly?: boolean; cap?: number; replyIds?: number[]; query?: string };
+
+async function readPostSources(db: Db, topicId: number, language: Lang, options: PostOptions) {
   if (!await readableQuestionPost(db, topicId)) return null;
-  const candidates = await db.select(columns).from(entries).innerJoin(rootTopic, rootTopicOn())
+  const selectedIds = options.topicOnly ? [] : options.replyIds;
+  const { ids, more } = selectedIds === undefined
+    ? await selectThreadReplies(db, topicId, language, options.query ?? "")
+    : { ids: selectedIds.slice(0, AI_QUESTION_LIMITS.replies), more: selectedIds.length > AI_QUESTION_LIMITS.replies };
+  // Read the final post and replies from one statement snapshot, rechecking
+  // visibility and restoring chronological order independently of ranking.
+  const rows = await db.select(columns).from(entries).innerJoin(rootTopic, rootTopicOn())
     .leftJoin(profiles, eq(profiles.userId, entries.authorId))
-    .where(and(eq(rootTopic.id, topicId), options.topicOnly || options.replyIds?.length === 0 ? eq(entries.id, topicId) : or(eq(entries.id, topicId), and(eq(entries.threadId, topicId), options.replyIds?.length ? inArray(entries.id, options.replyIds) : undefined)), eq(rootTopic.nushiDisabled, false), visibleWithTopic()))
-    .orderBy(sql`case when ${entries.kind} = 'topic' then 0 else 1 end`, asc(entries.createdAt), asc(entries.id))
-    .limit(AI_QUESTION_LIMITS.replies + 2);
-  const topic = candidates.find(row => row.id === topicId && row.kind === "topic");
+    .where(and(readableThread(topicId), or(eq(entries.id, topicId), and(eq(entries.threadId, topicId), inArray(entries.id, ids)))))
+    .orderBy(sql`case when ${entries.kind} = 'topic' then 0 else 1 end`, asc(entries.createdAt), asc(entries.id));
+  const topic = rows.find(row => row.id === topicId && row.kind === "topic");
   if (!topic) return null;
-  const replies = candidates.filter(row => row.kind === "reply");
-  const selected = replies.slice(0, AI_QUESTION_LIMITS.replies);
-  const rows = [topic, ...selected];
+  const selected = rows.filter(row => row.kind === "reply");
   const [translations, locations] = await Promise.all([
     loadMdTranslations(db, rows.map(row => ({ id: row.id, lang: row.lang as SourceLang, sourceHash: row.sourceHash })), language),
     loadReplyLocations(db, [topicId], selected.map(row => row.id)),
@@ -119,7 +193,15 @@ export async function postQuestionMaterials(db: Db, topicId: number, language: L
   const material = await readPostAiMaterial(db, topicId);
   if (material) sources.splice(topic.title ? 2 : 1, 0, { id: `m-${topicId}-${material.version}`, kind: "material", field: "body",
     placement: topic.placement, authorId: topic.authorId, author: material.author, lang: material.lang, original: material.body, href: `/t/${topicId}/ai-materials`, sourceHash: `${material.instanceId}:${material.version}`, ...(material.lang !== language ? { quoteLanguage: language } : {}) });
-  return { ...await boundQuestionMaterials(sources, replies.length > selected.length, options.cap), targetPlacement: topic.placement };
+  return { sources: await projectSources(sources), more, targetPlacement: topic.placement };
+}
+
+export async function postQuestionMaterials(db: Db, topicId: number, language: Lang, options: PostOptions = {}): Promise<AiQuestionMaterials | null> {
+  const post = await readPostSources(db, topicId, language, options);
+  if (!post) return null;
+  const cap = options.cap ?? AI_QUESTION_LIMITS.materialChars;
+  const shares = options.replyIds ? undefined : threadShares(post.sources, cap);
+  return { ...limitSources(post.sources, post.more, cap, shares), targetPlacement: post.targetPlacement };
 }
 
 export async function villageQuestionSource(db: Db, villageId: string, language: Lang): Promise<AiQuestionSource | null> {
@@ -156,7 +238,7 @@ export async function privateQuestionMaterials(db: Db, target: import("./ai-ques
   const village = villageId ? await questionVillage(db, villageId) : null;
   if (target.kind === "village" && !village) return options.workshop ? { sources: [], scope: { sources: 0, replies: 0, truncated: false }, targetPlacement: target.id } : null;
   const thread = target.kind === "post" ? await postQuestionMaterials(db, target.id, language,
-    { cap: village ? AI_QUESTION_LIMITS.materialChars / 2 : undefined }) : null;
+    { query, cap: village ? AI_QUESTION_LIMITS.materialChars / 2 : undefined }) : null;
   if (!village) return thread;
   const queryText = clipQuestionText(query, 200);
   const ids = new Set<number>();
@@ -234,7 +316,8 @@ export async function privateSourcesCurrent(db: Db, target: import("./ai-questio
   const village = villageId ? await questionVillage(db, villageId) : null;
   if (target.kind === "village" && !village && !(workshop && materials.sources.length === 0)) return false;
   if ((villageId ?? null) !== (materials.targetPlacement ?? null)) return false;
-  const bundles = new Map<number, AiQuestionMaterials | null>();
+  const bundles = new Map<number, Awaited<ReturnType<typeof readPostSources>>>();
+  const replyIds = materials.sources.filter(source => source.kind === "reply").map(source => Number(/^e-(\d+)-/.exec(source.id)?.[1]));
   for (const before of materials.sources) {
     const translated = before.translation && (!answer || answer.citations.some(c => c.sourceId === before.id && c.translation && !c.translation.generated));
     let after: AiQuestionSource | undefined;
@@ -251,9 +334,9 @@ export async function privateSourcesCurrent(db: Db, target: import("./ai-questio
       // Cross-village evidence must belong to the owner and be a topic field or its supplement.
       if (village && before.placement !== village.id && !(target.kind === "post" && target.id === topicId) && before.kind === "reply") return false;
       if (!bundles.has(topicId)) {
-        const isThread = target.kind === "post" && target.id === topicId;
-        const replyIds = materials.sources.filter(source => source.kind === "reply").map(source => Number(/^e-(\d+)-/.exec(source.id)?.[1]));
-        bundles.set(topicId, await postQuestionMaterials(db, topicId, language, { replyIds: isThread ? undefined : replyIds }));
+        // Recheck the actual excerpts against full text, without reranking or
+        // redistributing their budgets after new replies or translations arrive.
+        bundles.set(topicId, await readPostSources(db, topicId, language, { replyIds }));
       }
       after = bundles.get(topicId)?.sources.find(source => source.id === before.id);
     }

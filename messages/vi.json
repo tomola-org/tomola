@@ -2939,7 +2939,7 @@
   "post_ask_translation": "Đoạn văn bản dịch",
   "post_ask_translation_stale": "Bản dịch này dựa trên bản gốc cũ hơn. Hãy kiểm tra đoạn văn bản gốc.",
   "post_ask_scope": "Đã tham khảo các tài liệu công khai, bao gồm {replies} câu trả lời có thể đọc.",
-  "post_ask_truncated": "Một số văn bản, bản dịch hoặc câu trả lời sau đã được lược bỏ do giới hạn độ dài hoặc số lượng câu trả lời. Câu trả lời này chỉ bao gồm phạm vi được đưa vào.",
+  "post_ask_truncated": "Một số văn bản, bản dịch hoặc phản hồi đã được lược bỏ do giới hạn độ dài hoặc số lượng câu trả lời. Câu trả lời này chỉ bao gồm phạm vi được đưa vào.",
   "post_ask_not_confirmed": "Không tìm thấy nội dung nào trả lời trực tiếp điều này trong các bài đăng đã tham khảo.",
   "post_ask_to_author": "Đặt câu hỏi này cho tác giả trong phần trả lời",
   "post_ask_draft_notice": "Thao tác này chỉ lưu câu hỏi của bạn vào bản nháp câu trả lời. Hãy tự xem lại và gửi; không có nội dung nào được đăng tự động.",

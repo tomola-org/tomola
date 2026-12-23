@@ -6,7 +6,7 @@ import { createReply, createTopic } from "~/lib/entries.server";
 import { aiQuestionReports, drafts, entries, llmUsage, rateLimits, retentionHold, translations, user, villages } from "~/lib/db/schema";
 import { AI_QUESTION_LIMITS, clipQuestionText } from "~/lib/ai-questions";
 import { aiQuestionLimits, assertAiQuestionConfig, postAskAiEnabled, postAskMonthlyBudgetMicro } from "~/lib/ai-question-config.server";
-import { boundQuestionMaterials, postQuestionMaterials, type AiQuestionMaterials } from "~/lib/ai-question-materials.server";
+import { boundQuestionMaterials, postQuestionMaterials, privateQuestionMaterials, privateSourcesCurrent, type AiQuestionMaterials } from "~/lib/ai-question-materials.server";
 import { questionPrompt, verifyQuestionAnswer } from "~/lib/ai-question-answer.server";
 import { askPostQuestion } from "~/lib/post-ask-ai.server";
 import { saveQuestionReport, verifyQuestionReceipt } from "~/lib/ai-question-reports.server";
@@ -120,6 +120,67 @@ it("excludes hidden/deleted replies, other threads and closed places, and matche
   expect(await postQuestionMaterials(f.db, f.id, "ja")).toBeNull();
   await f.db.update(entries).set({ villageId: null, hiddenAt: new Date() }).where(eq(entries.id, f.id));
   expect(await postQuestionMaterials(f.db, f.id, "ja")).toBeNull();
+});
+
+it("keeps the full discussion in order when all replies and their translations fit", async () => {
+  const f = await fixture();
+  const replies = await f.db.insert(entries).values(Array.from({ length: AI_QUESTION_LIMITS.replies }, (_, i) => ({
+    kind: "reply", threadId: f.id, authorId: f.userId, lang: "en", body: `Reply ${i}`, sourceHash: `hash-${i}`,
+  }))).returning();
+  const last = replies.at(-1)!;
+  await f.db.insert(translations).values({ entryId: last.id, field: "body", kind: "primary", lang: "ja", text: "最後の返信", sourceHash: last.sourceHash });
+  const bundle = (await postQuestionMaterials(f.db, f.id, "ja", { query: "Reply 31" }))!;
+  expect(bundle.scope).toEqual({ replies: replies.length, sources: replies.length + 2, truncated: false });
+  expect(bundle.sources.map(s => s.original)).toEqual(["A shared passage", "Original passage. One more sentence.", ...replies.map(r => r.body)]);
+  expect(bundle.sources.at(-1)).toMatchObject({ href: `/t/${f.id}#c-${last.id}`, translation: { text: "最後の返信", lang: "ja", stale: false } });
+});
+
+it("finds late corrections in either language and rechecks the chosen replies without sending private terms to SQL", async () => {
+  const queries: string[] = [];
+  const f = await fixture({ logQuery(sql, params) { queries.push(JSON.stringify([sql, params])); } });
+  const replies = await f.db.insert(entries).values(Array.from({ length: 110 }, (_, i) => ({
+    kind: "reply", threadId: f.id, authorId: f.userId, lang: i === 60 ? "ja" : "en",
+    body: i === 60 ? "観測誤差を訂正しました。" : `Note ${i}`, sourceHash: `hash-${i}`,
+  }))).returning();
+  await f.db.insert(translations).values({ entryId: replies[63].id, field: "body", kind: "primary", lang: "ja", text: "温度補正も必要です。", sourceHash: replies[63].sourceHash });
+  const target = { kind: "post" as const, id: f.id };
+  const now = new Date();
+  queries.length = 0;
+  const bundle = (await privateQuestionMaterials(f.db, target, "ja", "観測誤差と温度補正について PRIVATE_MARKER", { env, now, clock: () => now }))!;
+  expect(queries.join("\n")).not.toMatch(/private_marker|観測|温度/i);
+  expect(bundle.scope).toMatchObject({ truncated: true, replies: AI_QUESTION_LIMITS.replies });
+  const chosen = bundle.sources.filter(s => s.kind === "reply");
+  const ids = chosen.map(s => s.id);
+  expect(ids).toEqual(replies.map(r => `e-${r.id}-body`).filter(id => ids.includes(id)));
+  expect(chosen[0].original).toBe(replies[0].body);
+  expect(chosen.at(-1)?.original).toBe(replies.at(-1)?.body);
+  expect(chosen.map(s => s.original)).toEqual(expect.arrayContaining([replies[60].body, replies[63].body]));
+  expect(chosen.at(-1)?.href).toBe(`/t/${f.id}?page=2#c-${replies.at(-1)!.id}`);
+  await createReply(f.db, f.userId, f.id, { body: "A newer note.", lang: "en" });
+  expect(await privateSourcesCurrent(f.db, target, bundle, "ja")).toBe(true);
+  await f.db.update(entries).set({ hiddenAt: now }).where(eq(entries.id, replies[60].id));
+  expect(await privateSourcesCurrent(f.db, target, bundle, "ja")).toBe(false);
+});
+
+it("shares a tight text budget across the post and replies, preserving paired translations and Unicode", async () => {
+  const f = await fixture();
+  const cap = AI_QUESTION_LIMITS.materialChars / 2;
+  const body = "🌏".repeat(4_000);
+  await f.db.update(entries).set({ body }).where(eq(entries.id, f.id));
+  const replies = await f.db.insert(entries).values([body, "Short", body, "Correction"].map((text, i) => ({
+    kind: "reply", threadId: f.id, authorId: f.userId, lang: "en", body: text, sourceHash: `hash-${i}`,
+  }))).returning();
+  await f.db.insert(translations).values({ entryId: replies[2].id, field: "body", kind: "primary", lang: "ja", text: "訳".repeat(6_000), sourceHash: replies[2].sourceHash });
+  const bundle = (await postQuestionMaterials(f.db, f.id, "ja", { cap }))!;
+  expect(bundle.scope).toMatchObject({ truncated: true, replies: replies.length });
+  const selected = bundle.sources.filter(s => s.kind === "reply");
+  expect(selected.map(s => s.id)).toEqual(replies.map(r => `e-${r.id}-body`));
+  expect(selected[1].original).toBe("Short");
+  expect(selected[2].translation?.text).toMatch(/^訳+$/u);
+  expect(selected[3].original).toBe("Correction");
+  const texts = bundle.sources.flatMap(s => [s.original, s.translation?.text ?? ""]);
+  expect(texts.reduce((sum, text) => sum + text.length, 0)).toBeLessThanOrEqual(cap);
+  for (const text of texts) expect(Buffer.from(text).toString()).toBe(text);
 });
 
 it("keeps question and answer text out of all SQL writes and logs before explicit consent", async () => {

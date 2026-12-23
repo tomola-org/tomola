@@ -2939,7 +2939,7 @@
   "post_ask_translation": "Bagian terjemahan",
   "post_ask_translation_stale": "Terjemahan ini didasarkan pada teks asli yang lebih lama. Periksa bagian teks asli.",
   "post_ask_scope": "Merujuk pada materi publik, termasuk {replies} balasan yang dapat dibaca.",
-  "post_ask_truncated": "Sebagian teks, terjemahan, atau balasan berikutnya dihilangkan karena batas panjang atau batas balasan. Jawaban ini hanya mencakup rentang yang disertakan.",
+  "post_ask_truncated": "Sebagian teks, terjemahan, atau balasan dihilangkan karena batas panjang atau batas balasan. Jawaban ini hanya mencakup rentang yang disertakan.",
   "post_ask_not_confirmed": "Tidak ada jawaban langsung mengenai hal ini yang ditemukan dalam unggahan yang diperiksa.",
   "post_ask_to_author": "Ajukan pertanyaan ini kepada penulis dalam sebuah balasan",
   "post_ask_draft_notice": "Ini hanya menyimpan pertanyaan Anda dalam draf balasan. Tinjau dan kirim sendiri; tidak ada yang diunggah secara otomatis.",

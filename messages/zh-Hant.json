@@ -2348,7 +2348,7 @@
   "post_ask_translation": "翻譯段落",
   "post_ask_translation_stale": "此翻譯是基於較舊的原文。請查閱原文段落。",
   "post_ask_scope": "已參考公開資料，包含 {replies} 則可閱讀的回覆。",
-  "post_ask_truncated": "由於長度或回覆數量限制，已省略部分文字、翻譯或較晚的回覆。此回答僅涵蓋納入的範圍。",
+  "post_ask_truncated": "由於長度或回覆數量限制，已省略部分文字、翻譯或回覆。此回答僅涵蓋納入的範圍。",
   "post_ask_not_confirmed": "在查閱的貼文中，沒有找到直接回答此問題的內容。",
   "post_ask_to_author": "在回覆中向作者提出此問題",
   "post_ask_draft_notice": "這只會將您的問題儲存在回覆草稿中。請自行確認並發送；系統不會自動發布任何內容。",
