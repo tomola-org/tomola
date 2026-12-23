@@ -8,7 +8,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { Button } from "~/components/ui/button";
 import { data, Form, Link, redirect } from "react-router";
 import type { Route } from "./+types/appeal";
-import { appealActionText } from "~/components/appeal-action";
+import { appealActionText, appealStatusText } from "~/components/appeal-action";
 import { VillageAppealDetails } from "~/components/village-moderation";
 import { FixBeforeNow } from "~/components/fix-before-now";
 import { reasonLabel } from "~/components/reason-label";
@@ -123,15 +123,7 @@ export default function Appeal({ loaderData, actionData }: Route.ComponentProps)
           )}
           <h2 className="text-lg font-semibold">{"villageAppealOwn" in loaderData && !loaderData.villageAppealOwn ? m.village_appeal_shared() : m.appeal_yours()}</h2>
           <pre className="whitespace-pre-wrap font-sans text-sm">{appeal.text}</pre>
-          <p>
-            {appeal.status === "open"
-              ? m.appeal_status_open()
-              : appeal.status === "upheld"
-                ? m.appeal_status_upheld()
-                : appeal.reversed === false
-                  ? m.appeal_status_overturned_nochange()
-                  : m.appeal_status_overturned()}
-          </p>
+          <p>{appealStatusText(appeal.status, appeal.reversed)}</p>
           {appeal.decisionNote && <p className="text-sm">{m.appeal_decision_note({ note: appeal.decisionNote })}</p>}
         </section>
       ) : (
@@ -150,6 +142,7 @@ export default function Appeal({ loaderData, actionData }: Route.ComponentProps)
       )}
       <p className="flex flex-wrap gap-3">
         {entryHref && <Link to={entryHref} className="ui-meta underline">{m.card_open()}</Link>}
+        <Link to="/settings/moderation" className="ui-meta underline">{m.moderation_records_title()}</Link>
         <Link to="/notifications" className="ui-meta underline">
           {m.appeal_back()}
         </Link>

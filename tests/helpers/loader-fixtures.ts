@@ -77,7 +77,7 @@ export const notificationsData = loaderFixture<NotificationsData>(() => ({
 export const notificationItem = loaderFixture<NotificationsData["items"][number]>(() => ({
   id: 1, kind: "mention", createdAt: "2026-10-03T00:00:00Z", read: true, unavailable: false,
   actorHandle: null, topicTitle: null, threadId: null, entryId: null, count: 1, latestUnavailable: false,
-  action: null, reason: null, note: null, until: null, actionId: null, appealStatus: null,
+  action: null, reason: null, note: null, until: null, actionId: null, appealStatus: null, hasAppealLink: false,
   decisionNote: null, appealReversed: null, excerpt: null, excerptLang: null, entryLang: null,
   href: null, followedHref: null,
 }));

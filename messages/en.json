@@ -904,6 +904,8 @@
   "mod_error_operator": "Operators cannot be suspended.",
   "admin_roles_suspended_until": "Suspended until {until} (UTC)",
   "nav_moderation_log": "Moderation log",
+  "moderation_records_title": "Your moderation records",
+  "appeal_status_none": "No appeal filed.",
   "moderation_log_title": "Moderation log",
   "moderation_log_intro": "All moderation is recorded for members to see. Each entry shows only what was done, the reason category, the original language of the post and the date. It does not show who moderated, who reported, the moderator's explanation, the member concerned or the post.",
   "moderation_log_empty": "No moderation recorded yet.",

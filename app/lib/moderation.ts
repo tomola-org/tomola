@@ -24,5 +24,7 @@ export type AppealStatus = (typeof APPEAL_STATUSES)[number];
 // Appealable actions: the affected member may appeal each action once.
 export const APPEALABLE_ACTIONS = ["hide", "delete", "suspend", "exclude_reactions", "fix_entry", "fix_village", "end_village", "hide_chat", "clear_display_name", "clear_avatar", "clear_village_icon"] as const;
 
+export const isAppealable = (action: string): action is (typeof APPEALABLE_ACTIONS)[number] => (APPEALABLE_ACTIONS as readonly string[]).includes(action);
+
 // Maximum suspension days: moderators 30, only with scoped reports; operators 365. Expiry is always required.
 export const MAX_SUSPEND_DAYS = { moderator: 30, operator: 365 } as const;

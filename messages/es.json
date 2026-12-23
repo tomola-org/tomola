@@ -924,6 +924,8 @@
   "mod_error_operator": "No se puede suspender a los operadores.",
   "admin_roles_suspended_until": "Suspendido hasta el {until} (UTC)",
   "nav_moderation_log": "Registro de moderación",
+  "moderation_records_title": "Medidas de moderación que ha recibido",
+  "appeal_status_none": "No se ha presentado ninguna apelación.",
   "moderation_log_title": "Registro de moderación",
   "moderation_log_intro": "Toda la moderación se registra para que los miembros puedan verla. Cada entrada muestra únicamente lo que se hizo, la categoría del motivo, el idioma original de la publicación y la fecha. No muestra quién moderó, quién denunció, la explicación del moderador, el miembro en cuestión ni la publicación.",
   "moderation_log_empty": "Aún no se ha registrado ninguna moderación.",

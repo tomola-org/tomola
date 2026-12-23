@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { addMember, createTestDb } from "./helpers/db";
 import { appeals, entries, moderationActions, notifications, profiles, reports, villageEvents, villageInvites, villageMembers, villageReportSnapshots, villages } from "~/lib/db/schema";
-import { createAppeal, decideAppeal, getAppealableAction, listOpenAppeals } from "~/lib/appeals.server";
+import { createAppeal, decideAppeal, getAppealableAction, listModerationRecords, listOpenAppeals } from "~/lib/appeals.server";
 import { createTopic } from "~/lib/entries.server";
 import { createReport, hideEntry, listPublicLog, listReportCards, type Actor } from "~/lib/moderation.server";
 import { countUnreadNotifications, listNotifications } from "~/lib/notifications.server";
@@ -412,11 +412,16 @@ describe("village moderation boundaries", () => {
     const id = await fix(db, await report(db));
     const appealId = await appeal(db, id);
     await db.delete(villageMembers).where(and(eq(villageMembers.villageId, village.id), eq(villageMembers.userId, "owner")));
+    for (const viewer of ["owner", "co-owner"]) {
+      expect((await listModerationRecords(db, viewer)).items).toMatchObject([{ actionId: id, action: "fix_village", status: "open" }]);
+    }
+    expect((await listModerationRecords(db, "reporter")).items).toEqual([]);
     expect(await getAppealableAction(db, "owner", id)).toMatchObject({ villageAppealOwn: true, appeal: { id: appealId, status: "open" } });
     expect(await getAppealableAction(db, "co-owner", id)).toMatchObject({ villageAppealOwn: false, appeal: { id: appealId } });
     expect(await createAppeal(db, "owner", id, "New attempt")).toEqual({ ok: false, error: "not_found" });
     await overturn(db, appealId);
     expect(await getAppealableAction(db, "owner", id)).toMatchObject({ appeal: { status: "overturned" } });
+    expect((await listModerationRecords(db, "owner")).items).toMatchObject([{ actionId: id, status: "overturned", reversed: true }]);
     const reversal = (await listNotifications(db, "co-owner")).items.find(n => n.action === "unfix_village")!;
     expect(reversal).toMatchObject({ reason: null, note: null });
   });

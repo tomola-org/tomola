@@ -111,7 +111,7 @@ describe("member control reads", () => {
     await fill(`read:member:${h.ids.hana}`, READ_RATE_LIMIT);
     const proposalId = "0123456789abcdef0123456789abcdef";
     for (const path of [
-      "/settings", "/settings/chat", "/settings/connections", "/settings/delete-account", "/settings/media", "/settings/stances", "/settings/tokens",
+      "/settings", "/settings/chat", "/settings/connections", "/settings/delete-account", "/settings/media", "/settings/moderation", "/settings/stances", "/settings/tokens",
       "/mcp/consent", "/mcp/entry-edits/1", "/mcp/entries/1/delete", "/drafts/1", "/drafts/1/preview", "/drafts/autosave?draftId=1",
       `/village-proposals/${proposalId}`, `/Village-Proposals/${proposalId}.data`, "/suspended", "/appeal/1", "/drafts/23/preview/_.data",
     ]) {

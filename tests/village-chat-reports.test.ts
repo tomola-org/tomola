@@ -7,7 +7,7 @@ import { appeals, chatAccessLog, chatConsents, chatMessages, chatReportSnapshots
 import { ChatReportError, createChatReport, listChatAccessLog, moderateChatReport, pruneChatReportSnapshots, readChatEvidence } from "~/lib/village-chat-reports.server";
 import { acceptChatConsent, chatChanges, mutateChat } from "~/lib/village-chat.server";
 import { listPublicLog, listReportCards, suspendMember } from "~/lib/moderation.server";
-import { createAppeal, decideAppeal, getAppealableAction, listOpenAppeals } from "~/lib/appeals.server";
+import { createAppeal, decideAppeal, getAppealableAction, listModerationRecords, listOpenAppeals } from "~/lib/appeals.server";
 import { changeVillageMembership } from "~/lib/villages.server";
 import { listNotifications } from "~/lib/notifications.server";
 import { CHAT_CONSENT_VERSION } from "~/lib/village-chat-consent";
@@ -254,6 +254,8 @@ it("waits 180 days after all reports and appeals finish, then prunes only the bo
   expect(await pruneChatReportSnapshots(db, day(362))).toBe(1);
   expect((await db.select().from(chatReportSnapshots))[0]).toMatchObject({ body: null, lang: "en", authorId: "cr_writer", prunedAt: day(362) });
   expect(await pruneChatReportSnapshots(db, day(400))).toBe(0);
+  expect((await listModerationRecords(db, "cr_writer")).items).toMatchObject([{ actionId: hidden.actionId, action: "hide_chat", status: "upheld" }]);
+  expect((await listModerationRecords(db, "cr_reporter")).items).toEqual([]);
   expect(await db.select().from(appeals)).toHaveLength(1); expect(await db.select().from(reports)).toHaveLength(1);
 });
 

@@ -630,6 +630,8 @@
   "mod_error_operator": "运营者不能被封禁。",
   "admin_roles_suspended_until": "被封禁至 {until} (UTC)",
   "nav_moderation_log": "版务日志",
+  "moderation_records_title": "您收到的版务决定",
+  "appeal_status_none": "尚未提出申诉。",
   "moderation_log_title": "版务日志",
   "moderation_log_intro": "所有版务操作均已记录，供会员查看。每条记录仅显示所执行的操作、原因类别、帖子的原文语言和日期。不显示执行操作的版主、举报人、版主的说明、相关会员以及帖子内容。",
   "moderation_log_empty": "尚无版务记录。",

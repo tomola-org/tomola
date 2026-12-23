@@ -885,6 +885,8 @@
   "mod_error_operator": "운영자는 이용 정지할 수 없습니다.",
   "admin_roles_suspended_until": "{until} (UTC)까지 정지됨",
   "nav_moderation_log": "모더레이션 기록",
+  "moderation_records_title": "내가 받은 모더레이션 조치",
+  "appeal_status_none": "아직 이의가 제기되지 않았습니다.",
   "moderation_log_title": "모더레이션 기록",
   "moderation_log_intro": "모든 모더레이션은 회원이 볼 수 있도록 기록됩니다. 각 항목에는 수행된 조치, 사유 분류, 게시물의 원문 언어 및 날짜만 표시됩니다. 모더레이션을 수행한 사람, 신고한 사람, 모더레이터의 설명, 해당 회원 또는 게시물은 표시되지 않습니다.",
   "moderation_log_empty": "아직 기록된 운영 내역이 없습니다.",

@@ -50,3 +50,14 @@ export function Pagination({ page, hasNext, anchor, dropParams, lastPage, pagePa
     </nav>
   );
 }
+
+// An action timeline uses stable boundaries instead of numbered offsets.
+export function CursorPagination({ previous, next }: { previous: string | null; next: string | null }) {
+  if (!previous && !next) return null;
+  return (
+    <nav aria-label={m.page_nav()} className="flex gap-4 ui-meta">
+      {previous && <Link rel="prev" to={`?before=${previous}`} className="link-ui">{m.page_prev()}</Link>}
+      {next && <Link rel="next" to={`?after=${next}`} className="link-ui">{m.page_next()}</Link>}
+    </nav>
+  );
+}

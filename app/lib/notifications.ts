@@ -1,3 +1,5 @@
+import { isAppealable } from "./moderation";
+
 // Notification enums shared by UI/server and DB CHECK generation in app/lib/db/schema.ts.
 // reply_to_topic: reply to own topic; reply_to_reply: reply to own reply; moderation: action on own post/member (hide/delete/suspend,
 // without actor identity). appeal_decided: result of an appeal.
@@ -31,7 +33,7 @@ export function effectiveEmailMode(pref: EmailPref, kind: NotificationKind): "im
 }
 
 export function appealHref(n: { kind: NotificationKind; action: string | null; actionId: number | null }) {
-  return ((n.kind === "moderation" && ["clear_village_icon", "clear_avatar", "clear_display_name", "hide", "hide_chat", "delete", "suspend", "exclude_reactions", "fix_entry", "fix_village", "end_village"].includes(n.action ?? "")) || n.kind === "appeal_decided") && n.actionId !== null ? `/appeal/${n.actionId}` : null;
+  return ((n.kind === "moderation" && isAppealable(n.action ?? "")) || n.kind === "appeal_decided") && n.actionId !== null ? `/appeal/${n.actionId}` : null;
 }
 
 export const CHAT_NOTIFICATION_KINDS = ["chat_mention", "chat_reply", "chat_nushi_cited"] as const;

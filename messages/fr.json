@@ -924,6 +924,8 @@
   "mod_error_operator": "Les opérateurs ne peuvent pas être suspendus.",
   "admin_roles_suspended_until": "Suspendu jusqu'au {until} (UTC)",
   "nav_moderation_log": "Registre de modération",
+  "moderation_records_title": "Décisions de modération vous concernant",
+  "appeal_status_none": "Aucun recours déposé.",
   "moderation_log_title": "Registre de modération",
   "moderation_log_intro": "Toute modération est consignée pour que les membres puissent la consulter. Chaque entrée indique uniquement l’action effectuée, la catégorie du motif, la langue originale de la publication et la date. Elle n’indique pas qui a modéré, qui a signalé, l’explication du modérateur, le membre concerné ou la publication.",
   "moderation_log_empty": "Aucune modération consignée pour le moment.",

@@ -597,6 +597,7 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
         <h2 id="settings-records-heading" className="text-xl font-semibold">{m.settings_records_heading()}</h2>
         <ul className="space-y-1">
           <li><Link to={`/u/${handle}`} className="underline">{m.settings_records_page()}</Link></li>
+          <li><Link to="/settings/moderation" className="underline">{m.moderation_records_title()}</Link></li>
           <li><Link to="/settings/stances" className="underline">{m.settings_stances_link()}</Link></li>
           <li><Link to="/settings/media" className="underline">{m.settings_media_title()}</Link></li>
           {"chatOwn" in loaderData && <li><Link to="/settings/chat" className="underline">{m.village_chat_own_title()}</Link></li>}

@@ -884,6 +884,8 @@
   "mod_error_operator": "Pengelola tidak dapat ditangguhkan.",
   "admin_roles_suspended_until": "Ditangguhkan hingga {until} (UTC)",
   "nav_moderation_log": "Log moderasi",
+  "moderation_records_title": "Riwayat tindakan moderasi yang Anda terima",
+  "appeal_status_none": "Belum ada banding yang diajukan.",
   "moderation_log_title": "Log moderasi",
   "moderation_log_intro": "Semua moderasi dicatat agar dapat dilihat oleh anggota. Setiap entri hanya menampilkan tindakan yang diambil, kategori alasan, bahasa teks asli dari unggahan, dan tanggal. Ini tidak menampilkan siapa yang memoderasi, siapa yang melaporkan, penjelasan moderator, anggota yang bersangkutan, atau unggahannya.",
   "moderation_log_empty": "Belum ada moderasi yang dicatat.",

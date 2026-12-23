@@ -630,6 +630,8 @@
   "mod_error_operator": "營運者無法被停權。",
   "admin_roles_suspended_until": "停權至 {until} (UTC)",
   "nav_moderation_log": "審查紀錄",
+  "moderation_records_title": "您收到的審查處分",
+  "appeal_status_none": "尚未提出申訴。",
   "moderation_log_title": "審查紀錄",
   "moderation_log_intro": "所有版面管理記錄均公開供會員檢視。每條記錄僅顯示處理方式、原因類別、貼文的原文語言以及日期。不會顯示由誰管理、由誰舉報、版主的說明、當事會員或貼文內容。",
   "moderation_log_empty": "尚無版面管理記錄。",

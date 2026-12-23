@@ -50,6 +50,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
     items: await Promise.all(
       result.items.map(async (n) => ({
         ...n,
+        hasAppealLink: appealHref(n) !== null,
         createdAt: n.createdAt.toISOString(),
         until: n.until ? n.until.toISOString().slice(0, 10) : null,
         // Followed topics start at the first unread reply, with the same fallback as mail and cards.
@@ -85,6 +86,7 @@ export default function Notifications({ loaderData }: Route.ComponentProps) {
       <PageHeader
         title={m.notifications_title()}
         actions={<>
+          <Link to="/settings/moderation" className="ui-meta link-ui text-muted-foreground">{m.moderation_records_title()}</Link>
           <Link to="/settings#settings-email" className="ui-meta link-ui text-muted-foreground">{m.notifications_email_settings()}</Link>
           {unread && <Form method="post">
             <input type="hidden" name="intent" value="read-all" />
@@ -115,8 +117,7 @@ export default function Notifications({ loaderData }: Route.ComponentProps) {
             <div className="flex flex-wrap items-center gap-3 ui-meta font-normal text-muted-foreground">
               <LocalTime iso={n.createdAt} />
               {from && (grouped || (n.kind !== "reply_to_topic" && n.kind !== "reply_to_reply")) && <span>{from}</span>}
-              {/* Only appealable actions (hide, delete, suspend, or exclude stances and 「なるほど」) and appeal outcomes. */}
-              {appealHref(n) && <OpenNotification id={n.id} target="appeal">{n.kind === "moderation" ? m.notification_appeal() : m.notification_open()}</OpenNotification>}
+              {n.hasAppealLink && <OpenNotification id={n.id} target="appeal">{n.kind === "moderation" ? m.notification_appeal() : m.notification_open()}</OpenNotification>}
             </div>
           </li>;
         })}

@@ -2,14 +2,16 @@ import type { DisplayNames } from "./display-names.server";
 import { avatarAppealUrl } from "./avatar-moderation.server";
 import { finishChatVisibility, lockChatReportTarget, prepareChatReversal, type ChatVisibilityChange } from "./village-chat-reports.server";
 import { signalVillageChat } from "./village-chat-events.server";
-import { and, asc, eq, getTableColumns, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { withMarkdownRestore } from "./markdown-budget.server";
 import { isPrunedRevision } from "./retention";
 import type { Db, Tx } from "~/lib/db/client.server";
 import { appeals, entries, entryRevisions, moderationActions, profiles, reports, chatReportSnapshots, villageMembers, villageEvents, villages, type SavedMentionBinding } from "~/lib/db/schema";
 import { applyEntryEdit, hasNul, recomputeThreadActivity, renderEntryHtml } from "~/lib/entries.server";
 import { isSourceLang, type SourceLang } from "~/lib/languages";
-import { APPEALABLE_ACTIONS, isReason, type AppealStatus, type ModerationAction, type ReportReason } from "~/lib/moderation";
+import { cursorTime } from "./reading-page.server";
+import { decodeReadingCursor, encodeReadingCursor, READING_BATCH } from "./reading-page";
+import { APPEALABLE_ACTIONS, MEMBER_ACTIONS, isAppealable, isReason, type AppealStatus, type ModerationAction, type ReportReason } from "~/lib/moderation";
 import { readMentionBindings, resolveSourceMentions } from "~/lib/mentions.server";
 import { latestEntryAction, lockEntry, lockMember } from "~/lib/moderation.server";
 import { createAppealNotification } from "~/lib/notifications.server";
@@ -32,8 +34,6 @@ import { isVillageOwner, lockVillageActor, lockModeratedVillage, reverseVillageA
 
 export const MAX_APPEAL_TEXT = 2000;
 export const MAX_DECISION_NOTE = 1000;
-
-const isAppealable = (action: string): action is (typeof APPEALABLE_ACTIONS)[number] => (APPEALABLE_ACTIONS as readonly string[]).includes(action);
 
 // reversed: whether overturning actually reversed the action (false if its effect had already ended).
 export type AppealSummary = { id: number; status: AppealStatus; text: string; decisionNote: string | null; createdAt: Date; decidedAt: Date | null; reversed: boolean | null };
@@ -64,44 +64,76 @@ export type AppealableAction = {
 // Title and body as they were just before a fix_entry action.
 export type PreFixText = { title: string | null; body: string };
 
-// The action and its subject (entry author for hide/delete; the member for suspend/exclude_reactions).
+// A suspension may come from a chat report, but the suspended member
+// remains its subject even after the reported text has expired.
+const affectedMember = sql<string | null>`case
+  when ${inArray(moderationActions.action, MEMBER_ACTIONS)} then ${moderationActions.targetUserId}
+  when ${moderationActions.targetChatMessageId} is not null then ${chatReportSnapshots.authorId}
+  else ${entries.authorId} end`;
+
 async function loadAction(db: Db, actionId: number) {
+  const chatId = sql<string | null>`coalesce(${moderationActions.targetChatMessageId},
+    case when ${moderationActions.action} = 'suspend' then ${reports.chatMessageId} end)`;
   const [row] = await db
-    .select({
-      id: moderationActions.id,
-      action: moderationActions.action,
-      reason: moderationActions.reason,
-      note: moderationActions.note,
-      actorId: moderationActions.actorId,
-      automatic: moderationActions.automatic,
-      targetEntryId: moderationActions.targetEntryId,
-      targetUserId: moderationActions.targetUserId,
-      displayNamesBefore: moderationActions.displayNamesBefore,
-      avatarMediaIdBefore: moderationActions.avatarMediaIdBefore,
-      iconMediaIdBefore: moderationActions.iconMediaIdBefore,
-      targetVillageId: moderationActions.targetVillageId,
-      targetChatMessageId: moderationActions.targetChatMessageId,
-      villageEventId: moderationActions.villageEventId,
-      reportId: moderationActions.reportId,
-      until: moderationActions.until,
-      revisionId: moderationActions.revisionId,
-      createdAt: moderationActions.createdAt,
-      entryAuthorId: entries.authorId,
-    })
+    .select({ ...getTableColumns(moderationActions), affectedUserId: affectedMember, chatMessageId: chatId, chatLang: chatReportSnapshots.lang })
     .from(moderationActions)
     .leftJoin(entries, eq(entries.id, moderationActions.targetEntryId))
+    .leftJoin(reports, eq(reports.id, moderationActions.reportId))
+    .leftJoin(chatReportSnapshots, eq(chatReportSnapshots.messageId, chatId))
     .where(eq(moderationActions.id, actionId));
-  if (!row || !isAppealable(row.action)) return null;
-  let chatMessageId = row.targetChatMessageId;
-  if (!chatMessageId && row.action === "suspend" && row.reportId !== null) {
-    const [source] = await db.select({ id: reports.chatMessageId }).from(reports).where(eq(reports.id, row.reportId)); chatMessageId = source?.id ?? null;
-  }
-  const [chat] = chatMessageId ? await db.select({ authorId: chatReportSnapshots.authorId, lang: chatReportSnapshots.lang }).from(chatReportSnapshots).where(eq(chatReportSnapshots.messageId, chatMessageId)) : [];
-  const affected = row.action === "clear_avatar" || row.action === "clear_display_name" || row.action === "suspend" || row.action === "exclude_reactions" ? row.targetUserId : chatMessageId ? chat?.authorId ?? null : row.entryAuthorId;
-  return affected || row.targetVillageId ? { ...row, action: row.action, affectedUserId: affected, chatMessageId, chatLang: chat?.lang ?? null } : null;
+  if (!row || !isAppealable(row.action) || (!row.affectedUserId && !row.targetVillageId)) return null;
+  return { ...row, action: row.action };
 }
 
 type LoadedAction = NonNullable<Awaited<ReturnType<typeof loadAction>>>;
+
+// Both the member's list and the appeal page use this scope. Village appeals
+// are shared by current owners and remain available to the original appellant.
+// An individual post or member appeal needs no village lookup.
+function memberActions(db: Db, userId: string, options: { action?: LoadedAction; boundary?: SQL }) {
+  const village = isNotNull(moderationActions.targetVillageId);
+  const ownership = options.action?.targetVillageId === null ? undefined : and(village, or(
+    eq(appeals.appellantId, userId),
+    sql`exists (select 1 from ${villageMembers} where ${villageMembers.villageId} = ${moderationActions.targetVillageId}
+      and ${villageMembers.userId} = ${userId} and ${villageMembers.role} = 'owner')`,
+  ));
+  return db.select({
+    actionId: moderationActions.id, action: moderationActions.action, createdAt: moderationActions.createdAt,
+    stamp: cursorTime(moderationActions.createdAt), until: moderationActions.until, reason: moderationActions.reason,
+    note: sql<string>`case when ${moderationActions.automatic} then '' else ${moderationActions.note} end`,
+    appealId: appeals.id, status: appeals.status, reversed: appeals.reversed,
+  }).from(moderationActions)
+    .leftJoin(entries, eq(entries.id, moderationActions.targetEntryId))
+    .leftJoin(chatReportSnapshots, eq(chatReportSnapshots.messageId, moderationActions.targetChatMessageId))
+    .leftJoin(appeals, and(eq(appeals.actionId, moderationActions.id), or(village, eq(appeals.appellantId, userId))))
+    .where(and(inArray(moderationActions.action, APPEALABLE_ACTIONS),
+      or(and(isNull(moderationActions.targetVillageId), eq(affectedMember, userId)), ownership),
+      options.action && eq(moderationActions.id, options.action.id), options.boundary));
+}
+
+export async function listModerationRecords(db: Db, userId: string, options: { before?: string; after?: string } = {}) {
+  const newer = options.before !== undefined;
+  const raw = options.before ?? options.after;
+  const keys = raw === undefined ? null : decodeReadingCursor(raw, "moderation").keys;
+  const boundary = keys ? sql`(${moderationActions.createdAt}, ${moderationActions.id}) ${newer ? sql`>` : sql`<`} (${keys[0]}, ${keys[1]})` : undefined;
+  const order = newer ? asc : desc;
+  const rows = await memberActions(db, userId, { boundary })
+    .orderBy(order(moderationActions.createdAt), order(moderationActions.id)).limit(READING_BATCH + 1);
+  const visible = rows.slice(0, READING_BATCH);
+  if (newer) visible.reverse();
+  const cursor = (row: typeof rows[number]) => encodeReadingCursor({ order: "moderation", keys: [row.stamp, row.actionId] });
+  const more = rows.length > READING_BATCH;
+  return {
+    previous: visible.length && (newer ? more : keys) ? cursor(visible[0]) : null,
+    next: visible.length && (newer ? keys : more) ? cursor(visible.at(-1)!) : null,
+    items: visible.map(row => ({
+      actionId: row.actionId, action: row.action as AppealableAction["action"],
+      date: row.createdAt.toISOString().slice(0, 10), until: row.until?.toISOString().slice(0, 16).replace("T", " ") ?? null,
+      reason: isReason(row.reason) ? row.reason : "other" as const, note: row.note,
+      status: row.status as AppealStatus | null, reversed: row.reversed,
+    })),
+  };
+}
 
 // The appellant sees only the same surviving source as other history readers.
 // Distinguish an author's deletion from an irreversible retention purge.
@@ -124,9 +156,9 @@ const reviewText = {
 export async function getAppealableAction(db: Db, userId: string, actionId: number): Promise<AppealableAction | null> {
   const action = await loadAction(db, actionId);
   if (!action) return null;
-  if (action.targetVillageId === null && action.affectedUserId !== userId) return null;
-  const [appeal] = await db.select().from(appeals).where(and(eq(appeals.actionId, actionId), action.targetVillageId === null ? eq(appeals.appellantId, userId) : undefined));
-  if (action.targetVillageId !== null && appeal?.appellantId !== userId && !await isVillageOwner(db, action.targetVillageId, userId)) return null;
+  const [record] = await memberActions(db, userId, { action }).limit(1);
+  if (!record) return null;
+  const [appeal] = record.appealId === null ? [] : await db.select().from(appeals).where(eq(appeals.id, record.appealId));
   const previous = await loadPreFixText(db, action);
   let entry: AppealableAction["entry"] = null;
   if (action.targetEntryId !== null) {

@@ -183,6 +183,7 @@ export default [
       route("settings", "routes/settings.tsx"),
       route("settings/email", "routes/settings-email.tsx"),
       route("settings/delete-account", "routes/settings-delete-account.tsx"),
+      route("settings/moderation", "routes/settings-moderation.tsx"),
       route("settings/stances", "routes/settings-stances.tsx"),
       route("settings/tokens", "routes/settings-tokens.tsx"),
       route("settings/connections", "routes/settings-connections.tsx"),

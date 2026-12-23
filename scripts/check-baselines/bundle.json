@@ -67,6 +67,7 @@
   "routes/settings-delete-account": 257155,
   "routes/settings-email": 252404,
   "routes/settings-media": 248255,
+  "routes/settings-moderation": 253998,
   "routes/settings-stances": 266674,
   "routes/settings-tokens": 262503,
   "routes/stats": 275989,

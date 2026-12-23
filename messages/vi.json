@@ -884,6 +884,8 @@
   "mod_error_operator": "Bên vận hành không thể bị đình chỉ.",
   "admin_roles_suspended_until": "Đình chỉ cho đến {until} (UTC)",
   "nav_moderation_log": "Nhật ký kiểm duyệt",
+  "moderation_records_title": "Các quyết định kiểm duyệt liên quan đến bạn",
+  "appeal_status_none": "Chưa có kháng nghị.",
   "moderation_log_title": "Nhật ký kiểm duyệt",
   "moderation_log_intro": "Tất cả hoạt động kiểm duyệt đều được ghi lại để các thành viên theo dõi. Mỗi mục chỉ hiển thị hành động đã thực hiện, danh mục lý do, ngôn ngữ bản gốc của bài đăng và ngày tháng. Nhật ký không hiển thị người đã kiểm duyệt, người báo cáo, lời giải thích của kiểm duyệt viên, thành viên liên quan hoặc bài đăng.",
   "moderation_log_empty": "Chưa có hoạt động kiểm duyệt nào được ghi lại.",

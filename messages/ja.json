@@ -617,6 +617,8 @@
   "mod_error_operator": "運営者は、利用停止にできません。",
   "admin_roles_suspended_until": "{until}（UTC）まで利用停止中",
   "nav_moderation_log": "モデレーション記録",
+  "moderation_records_title": "モデレーションの記録",
+  "appeal_status_none": "異議はまだ申し立てられていません。",
   "moderation_log_title": "モデレーション記録",
   "moderation_log_intro": "モデレーションの記録を、すべて会員に公開しています。何をしたか、理由の区分、原文の言語、日付だけを示します。モデレーションをした人、通報した人、説明、モデレーションを受けた会員、投稿は示しません。",
   "moderation_log_empty": "モデレーションの記録はまだありません。",
