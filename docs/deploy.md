@@ -270,7 +270,7 @@ Only the empty values and generic examples in `.env.example` go to GitHub. The r
 | `TRANSLATION_SECONDARY_GEMINI_MODEL`, `DIVERGENCE_JUDGE_GEMINI_MODEL` | Models for explicitly enabled Gemini secondary and judge roles; both default to `gemini-3.6-flash`, distinct from the default primary model. When overriding the primary, select different secondary and judge models |
 | `ENABLED_LANGS` | Language tags to open. Only languages whose interface strings have no missing, stale or untranslated entries |
 | `PREVIEW_LANGS` | Languages opened as a preview with unchecked machine translations. Empty means no preview. A subset of `ENABLED_LANGS`; `ja` and `en` are not allowed |
-| `OPERATOR_EMAILS` | Accounts that can open the operator screens, such as usage |
+| `OPERATOR_EMAILS` | Comma-separated member addresses eligible for [operator access](#operator-access). Register and test a passkey or link Google before adding each address |
 | `OPERATOR_ONLY_INVITATIONS` | `1` limits invitation creation to operators listed in `OPERATOR_EMAILS`. Empty or unset also lets members create invitations. Any other value is a startup error. Existing unused invitations remain valid after switching; operators can revoke them from `/admin/invitations` |
 | `MODERATION_SPAM_ENABLED` | `1` enables deterministic spam/abuse hiding on new posts, replies and chat messages; default closed. Repetition requires at least 20 normalized characters within 10 minutes; symbol-only messages do not count. Chat repetition and rapid posting cannot hide messages without an additional link or promotion signal. Existing request rate limits remain in force. Enable only after publishing the privacy explanation |
 | `MODERATION_AI_SPAM_ENABLED` | `1` additionally enables queued AI classification of suspicious public writing. Requires `MODERATION_SPAM_ENABLED=1`; default closed. Chat bodies never enter this classifier. Only a strictly valid spam verdict with confidence at least 0.98 can trigger the deterministic hiding policy |
@@ -573,9 +573,21 @@ changing a tag without its digest does not update the pinned image. Changing
 
 Passkeys are bound to the host name where members registered them. Before enabling member access, check passkey login in a real browser with a certificate that matches the host name. Keep that host name across deployment changes. If it must change, plan how members will register replacement keys. Members with another sign-in method can use it on the new host. For passkey-only members without a usable key, follow [manual passkey recovery](runbooks/passkey-recovery.md).
 
+### Operator access
+
+For the first operator, run `pnpm invite member@example.org` against the intended site (or `docker compose exec app pnpm invite member@example.org`). Deliver the printed invitation privately. Follow the same order for every appointment.
+
+1. Have the person join as an ordinary member. Leave their address off `OPERATOR_EMAILS`.
+2. Have them register a passkey or link Google in Settings and sign in with that method on the site's actual host. Confirm independently that the member and the registered methods belong to the intended person. Google counts only on sites with Google sign-in enabled and for members who allow it.
+3. Add the verified tomola address to `OPERATOR_EMAILS` on every serving process. Apply the configuration, then have the operator check access in the browser. Keep a second usable method or another operator available for recovery.
+
+An email link or code opens a member session. To read operator data or perform an operator action, the current session must have verified a passkey or the linked Google account within 24 hours. A pending write must be submitted again after verification. Changes to these methods require verification within ten minutes, even for a listed member with no methods yet. Removing a method clears verification in all of that operator's sessions while keeping them signed in. The last usable method cannot be removed while the address is listed.
+
+Before upgrading or switching off Google, check that every operator will still have a usable method. Replace all serving processes together. Older processes grant operator access by address alone, and rolling back restores that behavior. If an operator loses all methods, [verify their identity separately and temporarily remove the appointment](runbooks/passkey-recovery.md#restoring-operator-access) before replacing credentials.
+
 ### Changing an operator's email address
 
-Remove the previous address from `OPERATOR_EMAILS` and apply the change to every serving process. Confirm that the member can open the email change form as an ordinary member. Have them complete the change in Settings, confirm the account now holds the intended address, then add the new address to `OPERATOR_EMAILS` and apply the configuration. Keep access to the server configuration throughout, including when changing the only operator's address.
+Remove the previous address from `OPERATOR_EMAILS` and apply the change to every serving process. Confirm that the member can open the email change form as an ordinary member. Have them complete the change in Settings, confirm the account now holds the intended address and a tested sign-in method belonging to the operator, then add the new address to `OPERATOR_EMAILS` and apply the configuration. Keep access to the server configuration throughout, including when changing the only operator's address.
 
 ### Reassigning a member's email address
 
@@ -1086,11 +1098,20 @@ domain. The server consumes the same invitation as email registration; browser
 signup flags cannot replace that check. Other accounts return to email-code
 registration. Existing members first sign in with email or a passkey, then
 explicitly connect Google in settings. Connecting and disconnecting require a
-session verified within the last 10 minutes. Re-verification uses email or a passkey.
+session verified within the last 10 minutes. Listed operators must use a
+passkey or a linked Google account. Other members may also use email
+unless they require passkey-only sign-in.
+
+Google sign-in must finish within ten minutes of starting. When the ID token's
+`sub` matches the linked account, tomola records the completion time as
+verification. For explicit verification tomola asks Google to show the account
+chooser. On a device already signed in to Google, selecting the account may be
+enough. Google may ask for no password or additional factor.
+
 Different Google and tomola email addresses are allowed only for that explicit
 connection. Subsequent sign-ins use Google's `sub`, leaving the tomola address
 and name unchanged. Settings show the connection date; the Google address is
-not saved separately. Disconnecting Google leaves email sign-in available.
+not saved separately. Disconnecting Google does not change the member’s email sign-in preference.
 
 The app uses Better Auth's authorization-code flow with state and S256 PKCE.
 The Google provider does not send a nonce in this flow. ID-token sign-in and

@@ -118,6 +118,8 @@ Use separate working trees and generated outputs for concurrent changes. Do not 
 
 ## Browser tests
 
+For a manual operator check, [join and register a method before adding the address](deploy.md#operator-access). Stop the development server before using `pnpm invite` with PGlite. Restart after changing the operator list. Check member access after email sign-in and operator access after passkey verification. Browser fixtures for operator pages seed a registered passkey and a verified session. The reauthentication scenario starts with an email link and uses a virtual authenticator to sign the challenge.
+
 Ordinary browser tests use private and public-reading configurations. Run the private suite with `pnpm test:e2e` and the public-reading suite with `pnpm exec playwright test -c playwright.public.config.ts`. The selection inventory is `e2e/reading-modes.ts`: public-only cases run on the public server, and shared media-delivery and deleted-parent checks run in both modes. Every run seeds all fixtures; no fixture switches are required. A disabled-language writing case runs in the production suite, whose enabled languages are Japanese and English.
 
 Use a dedicated member, invitation and owned topics for each independent scenario. Find owned rows by identity across pagination; do not assume a global topic count, first row or fixed page. Read interface text from the message catalogs, and take evidence screenshots only when `E2E_EVIDENCE_DIR` is set.

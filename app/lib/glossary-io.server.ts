@@ -314,7 +314,7 @@ export async function importGlossaryRows(db: Db, rows: readonly GlossaryRowData[
   return { ...summary, versionBefore, versionAfter: opts.dryRun ? versionBefore : await getGlossaryVersion(db) };
 }
 
-// Check whether the --as handle belongs to an operator (email in OPERATOR_EMAILS), using UI authorization rules. Return reasons for absent/non-operator members without writing.
+// The server import command identifies its --as actor by appointment. It has no browser session.
 export async function resolveImportOperator(
   db: Db,
   handle: string,

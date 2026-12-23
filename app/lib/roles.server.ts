@@ -8,7 +8,7 @@ import { isLang, type Lang } from "~/lib/languages";
 import { isOperatorEmail, operatorEmails } from "~/lib/operators.server";
 
 // Roles and their language scope.
-// - Operators: users in OPERATOR_EMAILS, checked against environment emails on every request; environment is canonical. roles.operator rows
+// - OPERATOR_EMAILS identifies appointed users. Browser authority also requires current session evidence. roles.operator rows
 //   support queries/history: insert on login/session load via requireMember; remove absent operators at startup via syncOperatorRoles.
 // - Moderators: appointed per original language; unopened source languages are shared by every moderator.
 
