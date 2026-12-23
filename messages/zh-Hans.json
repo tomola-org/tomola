@@ -697,6 +697,7 @@
   "appeal_fix_before": "修改前",
   "appeal_fix_pruned": "之前的文本已在保存期限过后删除。即使本次申诉成功，也无法恢复。",
   "appeal_fix_now": "现在",
+  "appeal_fix_republish": "如果您的申诉成功并且修改被撤销，修改前的文字将再次公开。",
   "appeal_help": "即使在被封禁期间，您也可以对每项决定申诉一次。作出决定以外的其他人将审核申诉。如果申诉成功，决定将自动撤销。",
   "appeal_text": "为什么应该撤销该决定",
   "appeal_submit": "提交申诉",

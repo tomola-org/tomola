@@ -1006,6 +1006,7 @@
   "appeal_fix_before": "Antes de la corrección",
   "appeal_fix_pruned": "El texto anterior se eliminó tras el período de retención. No se puede restaurar, incluso si esta apelación prospera.",
   "appeal_fix_now": "Ahora",
+  "appeal_fix_republish": "Si su apelación prospera y se revierte la corrección, el texto anterior a la corrección volverá a ser público.",
   "appeal_help": "Puede apelar una vez por cada decisión, incluso mientras esté suspendido. Una persona distinta del moderador que tomó la decisión revisará el caso. Si la apelación prospera, la decisión se revertirá automáticamente.",
   "appeal_text": "Por qué debería revertirse la decisión",
   "appeal_submit": "Enviar la apelación",

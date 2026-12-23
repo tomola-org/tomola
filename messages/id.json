@@ -964,6 +964,7 @@
   "appeal_fix_before": "Sebelum perbaikan",
   "appeal_fix_pruned": "Teks sebelumnya telah dihapus setelah masa retensi berakhir. Teks tersebut tidak dapat dipulihkan, meskipun banding ini berhasil.",
   "appeal_fix_now": "Sekarang",
+  "appeal_fix_republish": "Jika banding Anda diterima dan perbaikan dibatalkan, teks sebelum perbaikan akan dipublikasikan kembali.",
   "appeal_help": "Anda dapat mengajukan banding sekali untuk setiap keputusan, bahkan saat Anda ditangguhkan. Orang selain moderator yang memutuskannya akan meninjaunya. Jika banding berhasil, keputusan akan dibatalkan secara otomatis.",
   "appeal_text": "Mengapa keputusan ini harus dibatalkan",
   "appeal_submit": "Kirim banding",

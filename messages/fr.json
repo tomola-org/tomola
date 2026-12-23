@@ -1006,6 +1006,7 @@
   "appeal_fix_before": "Avant la correction",
   "appeal_fix_pruned": "Le texte antérieur a été effacé à l’issue de la durée de conservation. Il ne peut pas être restauré, même si cette contestation aboutit.",
   "appeal_fix_now": "Maintenant",
+  "appeal_fix_republish": "Si votre appel aboutit et que la correction est annulée, le texte d’origine sera de nouveau publié.",
   "appeal_help": "Vous pouvez faire appel une fois pour chaque décision, même pendant que vous êtes suspendu. Une personne autre que le modérateur ayant pris la décision examinera votre demande. Si l'appel aboutit, la décision est annulée automatiquement.",
   "appeal_text": "Pourquoi la décision devrait être annulée",
   "appeal_submit": "Envoyer le recours",

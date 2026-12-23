@@ -129,6 +129,9 @@ export default function Appeal({ loaderData, actionData }: Route.ComponentProps)
       ) : (
         <Form method="post" className="space-y-3">
           <FieldDescription className="ui-help text-muted-foreground">{m.appeal_help()}</FieldDescription>
+          {action === "fix_entry" && entry?.body && (before || loaderData.beforeDeleted) && (
+            <p className="ui-help">{m.appeal_fix_republish()}</p>
+          )}
           <Field className="min-w-0 w-auto"><FieldLabel className="block">
             {m.appeal_text()}
             <Textarea name="text" required rows={6} maxLength={maxLength} defaultValue={actionData?.text ?? ""} className="block w-full" />

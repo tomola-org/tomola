@@ -985,6 +985,7 @@
   "appeal_fix_before": "Before the fix",
   "appeal_fix_pruned": "The earlier text was erased after the retention period. It cannot be restored, even if this appeal succeeds.",
   "appeal_fix_now": "Now",
+  "appeal_fix_republish": "If your appeal succeeds and the correction is reversed, the text from before the correction will be public again.",
   "appeal_help": "You can appeal once for each decision, even while you are suspended. Someone other than the moderator who decided will review it. If the appeal succeeds, the decision is reversed automatically.",
   "appeal_text": "Why the decision should be reversed",
   "appeal_submit": "Send the appeal",

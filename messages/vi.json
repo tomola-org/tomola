@@ -964,6 +964,7 @@
   "appeal_fix_before": "Trước khi sửa",
   "appeal_fix_pruned": "Nội dung trước đó đã bị xóa sau thời hạn lưu trữ. Nội dung này không thể khôi phục, ngay cả khi kháng nghị thành công.",
   "appeal_fix_now": "Hiện tại",
+  "appeal_fix_republish": "Nếu kháng nghị của bạn được chấp nhận và phần chỉnh sửa bị hủy, nội dung trước khi sửa sẽ được công khai trở lại.",
   "appeal_help": "Bạn có thể kháng nghị một lần cho mỗi quyết định, ngay cả khi đang bị đình chỉ. Một người khác ngoài kiểm duyệt viên đã đưa ra quyết định sẽ xem xét kháng nghị. Nếu kháng nghị thành công, quyết định sẽ tự động được đảo ngược.",
   "appeal_text": "Lý do quyết định nên được đảo ngược",
   "appeal_submit": "Gửi kháng cáo",

@@ -62,18 +62,23 @@ they were handled, and records `pruned_at`; the rows and statuses remain. When t
 the member's own message list), every report about it is emptied at once, handled or not: open or queued ones are also closed, and the rows and the record of who
 closed them remain. Account deletion also erases the note a leaving member wrote on any report.
 
-Withdrawing a version immediately clears its public text. If a moderation
-action still needs that version, the post or its topic is hidden, or an appeal
-about the post is open, the private review copy survives post cleanup.
-Daily maintenance clears it under `revision_review_copies` once none of those
-conditions apply. A preservation hold also pauses this cleanup.
+Withdrawing a version immediately clears its public text. A private review copy
+is kept while the post or its topic is hidden, an appeal about the post is open,
+or a correction (`fix_entry`) references the version and has no decided appeal.
+A reversal (`unfix_entry`) alone does not protect a version. Daily maintenance
+clears the copy under `revision_review_copies` once all protection ends.
+A preservation hold pauses both this cleanup and the post purge below.
+
+During mixed-version operation or rollback, defer decisions on correction appeals because older code cannot read withdrawn copies and may close an appeal without restoring available text.
 
 Author-deleted posts keep their tree position. Once due, their source text,
-mention snapshots and signed payloads are purged. Translation report excerpts
-are cleared while their rows, reporter notes and statuses remain. Outside the review protection above, unreferenced revisions are deleted.
+mention snapshots and signed payloads are purged. The same 30-day purge clears
+remaining review copies, even for an unappealed correction or a deleted reply
+in a hidden topic. Translation report excerpts are cleared while their rows,
+reporter notes and statuses remain. Unreferenced revisions are deleted.
 Revisions referenced by moderation history keep only an empty marker
-(`body = ''`, `title IS NULL`). An appeal filed after that purge can still be
-reviewed, but cannot restore the erased text; both appeal screens explain this.
+(`body = ''`, `title IS NULL`, `review_copy IS NULL`). An appeal filed after
+that purge can still be reviewed, but cannot restore the erased text.
 Hidden posts, operator-deleted posts and posts with pending appeals are protected.
 The maintenance log reports `revisionsDeleted` and `revisionsPruned` separately.
 The source, revisions and copies share the transaction's 100-row budget, including

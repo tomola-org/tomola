@@ -561,7 +561,6 @@ async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, a
       before: { title: entry.title, body: entry.body, sourceHash: entry.sourceHash, lang: entry.lang, hiddenAt: entry.hiddenAt, deletedAt: entry.deletedAt },
       after: { title: revision.title, body: revision.body, bindings, ...(await renderEntryHtml("topic", entry.id, revision.body, entry.lang, mentions)) },
     });
-
     await record("unfix_entry", { entryId: entry.id }, revisionId);
     return true;
   }

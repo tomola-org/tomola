@@ -697,6 +697,7 @@
   "appeal_fix_before": "修改前",
   "appeal_fix_pruned": "先前的文字已在保存期限過後刪除。即使本次申訴成立，也無法還原。",
   "appeal_fix_now": "現在",
+  "appeal_fix_republish": "如果您的申訴成立且修改被撤銷，修改前的文字將再次公開。",
   "appeal_help": "您可針對每項處分提出一次申訴，即使處於停權狀態亦可。將由做出處分的版主以外的人員進行審核。若申訴成功，該處分將自動撤銷復原。",
   "appeal_text": "為何該處分應予撤銷",
   "appeal_submit": "傳送申訴",
