@@ -14,8 +14,9 @@ import { decodeReadingCursor, encodeReadingCursor, READING_BATCH } from "./readi
 import { APPEALABLE_ACTIONS, MEMBER_ACTIONS, isAppealable, isReason, type AppealStatus, type ModerationAction, type ReportReason } from "~/lib/moderation";
 import { readMentionBindings, resolveSourceMentions } from "~/lib/mentions.server";
 import { latestEntryAction, lockEntry, lockMember } from "~/lib/moderation.server";
+import { historyPath, revisionCounts } from "~/lib/entry-history.server";
 import { createAppealNotification } from "~/lib/notifications.server";
-import { inLanguageScope, isModerator, type ModScope } from "~/lib/roles.server";
+import { inLanguageScope, inScope, isModerator, type ModScope } from "~/lib/roles.server";
 import { enqueueEmbedding } from "~/lib/embeddings.server";
 import { touchAltOriginal } from "~/lib/questions.server";
 import { lockReferenceTopics, touchReferenceTopics } from "~/lib/related-discussions.server";
@@ -259,7 +260,7 @@ export type AppealCard = {
   actionDate: Date;
   until: Date | null;
   // The affected entry (hide/delete), with its content shown for review. For suspensions, the reported entry, if any.
-  entry: { id: number; threadId: number; kind: "topic" | "reply"; lang: SourceLang; title: string | null; body: string; hidden: boolean; deleted: boolean } | null;
+  entry: { id: number; threadId: number; kind: "topic" | "reply"; lang: SourceLang; title: string | null; body: string; hidden: boolean; deleted: boolean; history: string | null } | null;
   // For fix_entry, the title and body immediately before the edit (entry holds the current values). Null for other actions.
   before: PreFixText | null;
 };
@@ -316,13 +317,14 @@ export async function listOpenAppeals(db: Db, reviewer: { id: string; scope: Mod
   const eventIds = actions.flatMap(a => a.villageEventId === null ? [] : [a.villageEventId]);
   const chatIds = actions.flatMap(a => chatIdOf(a) === null ? [] : [chatIdOf(a)!]);
   const revisionIds = actions.flatMap(a => a.action === "fix_entry" && a.revisionId !== null ? [a.revisionId] : []);
-  const [entryRows, chatRows, ownedRows, villageRows, eventRows, revisionRows] = await Promise.all([
+  const [entryRows, chatRows, ownedRows, villageRows, eventRows, revisionRows, edited] = await Promise.all([
     entryIds.length ? db.select().from(entries).where(inArray(entries.id, entryIds)) : Promise.resolve([]),
     chatIds.length ? db.select({ id: chatReportSnapshots.messageId, authorId: chatReportSnapshots.authorId, lang: chatReportSnapshots.lang }).from(chatReportSnapshots).where(inArray(chatReportSnapshots.messageId, chatIds)) : Promise.resolve([]),
     villageIds.length ? db.select({ id: villageMembers.villageId }).from(villageMembers).where(and(inArray(villageMembers.villageId, villageIds), eq(villageMembers.userId, reviewer.id), eq(villageMembers.role, "owner"))) : Promise.resolve([]),
     villageIds.length ? db.select().from(villages).where(inArray(villages.id, villageIds)) : Promise.resolve([]),
     eventIds.length ? db.select().from(villageEvents).where(inArray(villageEvents.id, eventIds)) : Promise.resolve([]),
     revisionIds.length ? db.select({ id: entryRevisions.id, entryId: entryRevisions.entryId, ...reviewText }).from(entryRevisions).where(inArray(entryRevisions.id, revisionIds)) : Promise.resolve([]),
+    revisionCounts(db, entryIds),
   ]);
   const actionById = new Map(actions.map(a => [a.id, a]));
   const entryById = new Map(entryRows.map(e => [e.id, e]));
@@ -339,7 +341,9 @@ export async function listOpenAppeals(db: Db, reviewer: { id: string; scope: Mod
     const affected = action.action === "clear_avatar" || action.action === "clear_display_name" || action.action === "suspend" || action.action === "exclude_reactions" ? action.targetUserId : chatId ? chat?.authorId : action.entryAuthorId;
     if (!affected && !action.targetVillageId || action.targetVillageId !== null && owned.has(action.targetVillageId)) continue;
     const e = entryById.get(entryIdOf(action) ?? -1);
-    const entry: AppealCard["entry"] = e && isSourceLang(e.lang) ? { id: e.id, threadId: e.threadId ?? e.id, kind: e.kind as "topic" | "reply", lang: e.lang, title: e.title, body: e.body, hidden: e.hiddenAt !== null, deleted: e.deletedAt !== null } : null;
+    const entry: AppealCard["entry"] = e && isSourceLang(e.lang) ? { id: e.id, threadId: e.threadId ?? e.id, kind: e.kind as "topic" | "reply", lang: e.lang, title: e.title, body: e.body, hidden: e.hiddenAt !== null, deleted: e.deletedAt !== null,
+      // The body may have changed since the action. Only reviewers who can read withdrawn versions get the link.
+      history: e.deletedAt === null && edited.has(e.id) && inScope(reviewer.scope, e.lang) ? historyPath(e.kind, e.id) : null } : null;
     const v = action.targetVillageId === null ? undefined : villageById.get(action.targetVillageId);
     const event = action.villageEventId === null ? undefined : eventById.get(action.villageEventId);
     const detail = event?.villageId === action.targetVillageId ? event.detail : undefined;

@@ -2,7 +2,7 @@ import { LANGS } from "~/lib/languages";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAppeal, decideAppeal, getAppealableAction, listOpenAppeals } from "~/lib/appeals.server";
-import { appeals, entries, jobs, moderationActions, notifications, profiles, reports, segments } from "~/lib/db/schema";
+import { appeals, entries, entryRevisions, jobs, moderationActions, notifications, profiles, reports, segments } from "~/lib/db/schema";
 import { createReply, createTopic, getThread, softDeleteEntry } from "~/lib/entries.server";
 import { createTranslationHandlers } from "~/lib/jobs/translation-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
@@ -70,6 +70,19 @@ describe("who may appeal", () => {
 });
 
 describe("who may review", () => {
+  it("links an edited post to its history only for reviewers assigned to its language", async () => {
+    const { db, reply } = await setup();
+    const hid = await hideEntry(db, op("actor"), { entryId: reply, reason: "spam", note: "ad" });
+    if (!hid.ok) throw new Error("hide failed");
+    expect((await createAppeal(db, "author", hid.actionId, "not spam")).ok).toBe(true);
+    const link = async (scope: ModScope) => (await listOpenAppeals(db, { id: "reviewer", scope })).cards[0].entry?.history;
+    expect(await link(OP)).toBeNull();
+    await db.insert(entryRevisions).values({ entryId: reply, body: "before", editorId: "author", editedAt: new Date() });
+    expect(await link(OP)).toBe(`/c/${reply}/history`);
+    expect(await link({ operator: false, langs: ["ja"] })).toBe(`/c/${reply}/history`);
+    expect(await link({ operator: false, langs: ["en"] })).toBeNull();
+  });
+
   it("a moderator of any language or an operator, never the actor of the decision, never the appellant", async () => {
     const { db, reply } = await setup();
     const hid = await hideEntry(db, op("actor"), { entryId: reply, reason: "spam", note: "ad" });

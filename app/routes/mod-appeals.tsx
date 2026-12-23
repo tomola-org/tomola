@@ -145,6 +145,7 @@ export default function ModAppeals({ loaderData, actionData }: Route.ComponentPr
                   </pre>
                 </>
               )}
+              {c.entry.history && <p className="mt-2"><Link to={c.entry.history} className="underline">{m.history_title()}</Link></p>}
             </PersistentDetails>
           )}
           {c.chat && <Link className="underline" to={`/mod/chat/appeal/${c.id}`}>{m.chat_reports_open()}</Link>}
