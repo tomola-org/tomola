@@ -478,7 +478,7 @@ describe("the notices on a translation that has a report", () => {
   it("is in the Markdown twin as report: open, then retranslated, and not at all without a report", async () => {
     const { db, topicId } = await setup();
     const llm = llmWith(retryEngine([]));
-    const block = async () => parseBlocks((await buildThreadMarkdown(db, topicId, { page: 1, lang: "th", sentences: false, k: null }))!).find((b) => b.fm.type === "translation")!;
+    const block = async () => parseBlocks((await buildThreadMarkdown(db, topicId, { evidence: null, page: 1, lang: "th", sentences: false, k: null }))!).find((b) => b.fm.type === "translation")!;
     expect((await block()).fm).not.toHaveProperty("report");
     await report(db, llm, topicId);
     expect((await block()).fm).toMatchObject({ report: "open", status: "machine" });

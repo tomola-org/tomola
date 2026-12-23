@@ -55,7 +55,7 @@ it("typesets related titles only on screens and retains saved titles in both Mar
   const thread = await topicLoader(h.args(h.request(`/t/${hub}?lang=fr`, { as: "typeset_related_reader" }), { id: String(hub) }));
   expect(thread.related.rows[0].title.text).toBe(shown);
   for (const markdown of [
-    await buildThreadMarkdown(h.db, hub, { page: 1, lang: "fr", displayLang: "fr", k: null, sentences: false }),
+    await buildThreadMarkdown(h.db, hub, { evidence: null, page: 1, lang: "fr", displayLang: "fr", k: null, sentences: false }),
     await buildRelatedMarkdown(h.db, hub, { page: 1, lang: "fr", k: null }),
     await (await relatedMdLoader(h.args(h.request(`/t/${hub}/related.md?lang=fr`, { as: "typeset_related_reader" }), { id: String(hub) }))).text(),
     await (await serveThreadMd(h.request(`/t/${hub}.md?lang=fr`, { as: "typeset_related_reader" }), String(hub))).text(),
@@ -66,7 +66,7 @@ it("typesets related titles only on screens and retains saved titles in both Mar
   expect((await h.db.select().from(translations).where(eq(translations.entryId, referenced))).every(row => row.text === raw)).toBe(true);
 });
 const list = (id: number, inline = true, page = 1) => listRelatedDiscussions(h.db, id, { ...display, inline, page });
-const md = (id: number) => buildThreadMarkdown(h.db, id, { page: 1, lang: "ja", readLangs: ["en"], k: null, sentences: false });
+const md = (id: number) => buildThreadMarkdown(h.db, id, { evidence: null, page: 1, lang: "ja", readLangs: ["en"], k: null, sentences: false });
 const row = async (id: number) => (await h.db.select().from(entries).where(eq(entries.id, id)))[0];
 
 it("validates reply ownership and keeps source text unchanged, deduplicating real endpoints", async () => {
@@ -95,7 +95,7 @@ it("groups each topic once, keeps both directions and newest source posts, and r
   const firstPage = await md(a);
   expect(firstPage).toContain(`/t/${b}?lang=ja#c-${latest}`);
   expect(firstPage).toContain(`/t/${a}?page=2&lang=ja#c-${reverse}`);
-  expect(await buildThreadMarkdown(h.db, a, { page: 2, lang: "ja", k: null, sentences: false })).not.toContain("type: related");
+  expect(await buildThreadMarkdown(h.db, a, { evidence: null, page: 2, lang: "ja", k: null, sentences: false })).not.toContain("type: related");
 });
 
 it("uses the same one-per-author selection in the thread and its Markdown twin", async () => {
@@ -139,7 +139,7 @@ it("caps the inline list at five distinct reference authors and exposes every sk
   expect(await buildRelatedMarkdown(h.db, hub, { page: 3, lang: "en", k: null })).toBeNull();
   const firstPage = await md(hub);
   expect(firstPage).toContain(`/t/${hub}/related.md?lang=ja`);
-  const allThread = await buildThreadMarkdown(h.db, hub, { page: 1, lang: "all", displayLang: "ja", sentences: false, k: null, readLangs: ["en"] });
+  const allThread = await buildThreadMarkdown(h.db, hub, { evidence: null, page: 1, lang: "all", displayLang: "ja", sentences: false, k: null, readLangs: ["en"] });
   expect(allThread).toContain(`/t/${hub}/related.md?lang=all`);
   const allRelated = await relatedMdLoader(h.args(h.request(`/t/${hub}/related.md?lang=all`, { as: "related_reader" }), { id: String(hub) }));
   expect(allRelated.status).toBe(200);

@@ -78,7 +78,7 @@ describe("title-first translation", () => {
     expect((await loadTitleDisplays(db, [input], opts)).get(entry.id)).toMatchObject({ text: "[en] 原題", pending: true, kind: "primary" });
     expect((await loadEntryDisplays(db, [input], opts)).get(entry.id)).toEqual({ shown: "original", pending: true, translation: null });
     expect(await loadMdTranslations(db, [input], "en")).toMatchObject({ langs: new Map([[entry.id, []]]), shown: new Map() });
-    const md = await buildThreadMarkdown(db, entry.id, { page: 1, lang: "en", sentences: false, k: null });
+    const md = await buildThreadMarkdown(db, entry.id, { evidence: null, page: 1, lang: "en", sentences: false, k: null });
     const [post] = parseThreadBlocks(md!);
     expect(post.fm).toMatchObject({ title: entry.title, lang: "ja", translations_pending: expect.arrayContaining(["en"]) });
     expect(post.body).toContain(entry.body);

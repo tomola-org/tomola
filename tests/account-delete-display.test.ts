@@ -36,7 +36,7 @@ it("exposes no old or per-person author identity in retained views, twins or agg
   const views = await getEntryViews(db, ids);
   for (const id of ids) {
     expect(views.get(id)).toMatchObject({ authorId: DELETED_MEMBER_ID, authorHandle: DELETED_MEMBER_HANDLE });
-    const twin = await buildThreadMarkdown(db, id, { page: 1, lang: null, sentences: false, k: null });
+    const twin = await buildThreadMarkdown(db, id, { evidence: null, page: 1, lang: null, sentences: false, k: null });
     expect(twin).toContain(m.account_delete_member());
     expect(twin).not.toContain("quit_display_");
     expect(twin).not.toContain("quit-display-");
@@ -64,7 +64,7 @@ it("labels departed authors in alternative-question and objection panels, lists 
   }
   expect((await listAlternativeRefs(db, origin.id))[0].authorHandle).toBe(DELETED_MEMBER_HANDLE);
   expect((await listObjectionRefs(db, origin.id))[0].authorHandle).toBe(DELETED_MEMBER_HANDLE);
-  const md = await buildThreadMarkdown(db, origin.id, { page: 1, lang: null, sentences: false, k: null });
+  const md = await buildThreadMarkdown(db, origin.id, { evidence: null, page: 1, lang: null, sentences: false, k: null });
   expect(md).not.toContain('author: "@?"');
   expect(md).not.toContain("quit_objector");
 });

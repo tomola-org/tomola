@@ -210,7 +210,7 @@ it("exposes the original code in Markdown and gives the author a repair link", a
   const notices = (await listNotifications(db, "source_writer")).items;
   expect((await notificationHrefs(db, notices)).get(notices[0].id)).toBe(`/t/${id}/edit`);
   await db.update(entries).set({ lang: "other", langCode: "el" }).where(eq(entries.id, id));
-  const markdown = await buildThreadMarkdown(db, id, { page: 1, lang: null, k: null, sentences: false });
+  const markdown = await buildThreadMarkdown(db, id, { evidence: null, page: 1, lang: null, k: null, sentences: false });
   expect(markdown).toContain("lang: other");
   expect(markdown).toContain("lang_code: el");
 });

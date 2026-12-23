@@ -60,7 +60,7 @@ it("shows reservation waits per post and language, then displays the admitted tr
   const originalWork = await db.select().from(jobs);
   for (const request of [false, true]) expect(await requestBodyTranslations(db, inputs, "en", request)).toMatchObject({ paused: inputs.map(row => row.id), stopped: false, ready: [] });
   expect(await db.select().from(jobs)).toEqual(originalWork);
-  const blocks = parseThreadBlocks((await buildThreadMarkdown(db, made.id, { page: 1, lang: "all", sentences: false, k: null, readerId: "budget_writer" }))!);
+  const blocks = parseThreadBlocks((await buildThreadMarkdown(db, made.id, { evidence: null, page: 1, lang: "all", sentences: false, k: null, readerId: "budget_writer" }))!);
   for (const block of blocks.filter(block => ["post", "comment"].includes(String(block.fm.type)))) {
     expect(block.fm).toMatchObject({ translations_pending_reason: "unavailable" });
     expect(block.fm.translations_pending).toContain("en");

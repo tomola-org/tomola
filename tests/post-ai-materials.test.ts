@@ -84,7 +84,7 @@ it("passes only visible post, reply and supplement text in a bounded data envelo
 it("withdraws hidden or deleted supplements from Markdown, evidence and every historical reading path", async () => {
   const { db, id, save } = await fixture();
   await save("SUPPLEMENT_BODY a measured value.");
-  const twin = () => buildThreadMarkdown(db, id, { page: 1, lang: null, sentences: false, k: null });
+  const twin = () => buildThreadMarkdown(db, id, { evidence: null, page: 1, lang: null, sentences: false, k: null });
   expect(await twin()).toContain("type: ai_supplement");
   const actor = { userId: "supplement-reader", scope: { operator: true, langs: [] } };
   expect(await moderatePostAiMaterial(db, { ...actor, scope: { operator: false, langs: [] } }, id, true, "Review", 1)).toMatchObject({ error: "forbidden" });
@@ -187,7 +187,7 @@ it.each(["hide", "delete"] as const)("restores supplement content and history wh
   const result = await (action === "hide" ? hideEntry : deleteEntry)(db, actor, { entryId: id, reason: "spam", note: "Review" });
   if (!result.ok) throw new Error(result.error);
   expect(await readPostAiMaterial(db, id)).toBeNull();
-  expect(await buildThreadMarkdown(db, id, { page: 1, lang: null, sentences: false, k: null }) ?? "").not.toContain("Retained evidence");
+  expect(await buildThreadMarkdown(db, id, { evidence: null, page: 1, lang: null, sentences: false, k: null }) ?? "").not.toContain("Retained evidence");
   const appeal = await createAppeal(db, "supplement-writer", result.actionId, "Please review");
   if (!appeal.ok) throw new Error(appeal.error);
   expect(await decideAppeal(db, { ...actor, id: "supplement-reviewer" }, appeal.id, { decision: "overturned", note: "Evidence restored" })).toMatchObject({ ok: true, reversed: true });
@@ -207,7 +207,7 @@ it("omits costly saved supplements from reads, thread output and AI evidence and
     await db.update(postAiMaterialVersions).set({ body: SLOW_MARKDOWN }).where(eq(postAiMaterialVersions.topicId, id));
     expect(await readPostAiMaterial(db, id)).toBeNull();
     expect((await postQuestionMaterials(db, id, "en"))?.sources.some(source => source.kind === "material")).toBe(false);
-    expect(await buildThreadMarkdown(db, id, { page: 1, lang: null, sentences: false, k: null })).not.toContain("type: ai_supplement");
+    expect(await buildThreadMarkdown(db, id, { evidence: null, page: 1, lang: null, sentences: false, k: null })).not.toContain("type: ai_supplement");
     expect((await postAiMaterialHistory(db, id)).rows).toMatchObject([{ text: "", html: "" }]);
   } finally {
     await setMarkdownExecutorForTests(createMarkdownExecutor());

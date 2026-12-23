@@ -199,7 +199,7 @@ describe("bounded Markdown details", () => {
     const result = await createTopic(db, "details-writer", { lang: "en", body: source });
     if (!result.ok) throw new Error(result.error);
     expect((await db.select().from(entries).where(eq(entries.id, result.id)))[0].body).toBe(source);
-    expect(await buildThreadMarkdown(db, result.id, { page: 1, lang: null, sentences: false, k: null, readerId: "details-writer" })).toContain(source);
+    expect(await buildThreadMarkdown(db, result.id, { evidence: null, page: 1, lang: null, sentences: false, k: null, readerId: "details-writer" })).toContain(source);
     const invalid = ":::unsupported[Title]\nContent\n:::";
     const issues = await checkDraftIssues(db, { kind: "topic", lang: "en", body: invalid, authorId: "details-writer" });
     expect(issues.issues).toMatchObject([{ kind: "details_literal", detailsReason: "name" }]);

@@ -29,7 +29,7 @@ it("keeps chat text outside the public change feed, search and every site export
   expect(JSON.stringify(await exportOwnChat(db, "isolation"))).not.toContain(translatedMarker);
   const [topic] = await db.insert(entries).values({ authorId: "isolation", kind: "topic", lang: "en", title: "Public title", body: "Public text", villageId: village.id, sourceHash: "a".repeat(64) }).returning({ id: entries.id });
   for (const content of [
-    await buildThreadMarkdown(db, topic.id, { page: 1, lang: "all", sentences: true, k: null, readerId: "isolation" }),
+    await buildThreadMarkdown(db, topic.id, { evidence: null, page: 1, lang: "all", sentences: true, k: null, readerId: "isolation" }),
     JSON.stringify(await buildObservationExport(db, { model: null })),
     JSON.stringify(await buildMemberExport(db, "isolation")),
   ]) expect(content).not.toContain(translatedMarker);

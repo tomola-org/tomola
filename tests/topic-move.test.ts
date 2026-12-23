@@ -45,7 +45,7 @@ it("places the existing discussion in the destination listing without republishi
   const before = await topic();
   const activity = await stats();
   await db.insert(translations).values({ entryId: id, field: "body", lang: "ja", kind: "human", text: "庭の記録。", sourceHash: before.sourceHash });
-  const versions = (await readEntryHistory(db, id, null))!.versions;
+  const versions = (await readEntryHistory(db, id, null, null))!.versions;
   const following = await db.select().from(follows).orderBy(follows.userId);
   const initial = await options();
   expect(initial.choices.map(c => c.slug)).toEqual(["ja", "orchard"]);
@@ -55,12 +55,12 @@ it("places the existing discussion in the destination listing without republishi
   expect(current).toMatchObject({ villageId: club.id, metaChangedAt: expect.any(Date), createdAt: before.createdAt,
     lastActivityAt: before.lastActivityAt, publishedAt: before.publishedAt, editedAt: before.editedAt, sourceHash: before.sourceHash });
   expect(await db.select().from(follows).orderBy(follows.userId)).toEqual(following);
-  const md = await buildThreadMarkdown(db, id, { page: 1, lang: "ja", sentences: false, k: null });
+  const md = await buildThreadMarkdown(db, id, { evidence: null, page: 1, lang: "ja", sentences: false, k: null });
   const blocks = parseThreadBlocks(md!);
   expect(blocks[0].fm).toMatchObject({ village: "orchard", id: `p-${id}`, insightful: 1 });
   expect(md).toContain("庭の記録。");
   expect(blocks.find(b => b.fm.id === `c-${reply.id}`)?.body).toContain("A public reply.");
-  expect((await readEntryHistory(db, id, null))?.versions).toEqual(versions);
+  expect((await readEntryHistory(db, id, null, null))?.versions).toEqual(versions);
 
   // The author retains control after leaving, including returning to their personal village.
   await changeVillageMembership(db, writer, "orchard", "leave");
@@ -72,7 +72,7 @@ it("places the existing discussion in the destination listing without republishi
     { from: "orchard", to: null, timestamp: expect.any(String) },
   ]);
   expect(history).not.toContain(writer);
-  expect((await readEntryHistory(db, reply.id, null))?.moves).toEqual([]);
+  expect((await readEntryHistory(db, reply.id, null, null))?.moves).toEqual([]);
   vi.stubEnv("VILLAGES", "");
   expect(await buildHistoryMarkdown(db, id, undefined, null, null)).not.toContain("orchard");
 });
@@ -113,7 +113,7 @@ it("adds move history to existing discussions and permits writers from the previ
   const original = await db.select().from(entries);
   for (const statement of migrationStatements("topic_moves")) await db.execute(statement);
   expect(await db.select().from(entries)).toEqual(original);
-  expect((await readEntryHistory(db, id, null))?.moves).toEqual([]);
+  expect((await readEntryHistory(db, id, null, null))?.moves).toEqual([]);
   expect(await move("ja")).toEqual({ ok: true });
   expect(await createReply(db, reader, id, { body: "After upgrade", lang: "en" })).toMatchObject({ ok: true });
 });

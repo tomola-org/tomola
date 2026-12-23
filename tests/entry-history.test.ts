@@ -58,13 +58,13 @@ describe("published edit history", () => {
     const textQueries = () => queries.filter(query => /^select\b/i.test(query) && /"(?:title|body)"/.test(query));
 
     queries.length = 0;
-    expect((await readEntryHistory(db, entry.id, null))?.versions).toHaveLength(25);
+    expect((await readEntryHistory(db, entry.id, null, null))?.versions).toHaveLength(25);
     expect(await buildHistoryMarkdown(db, entry.id, undefined, null, null)).toContain("revision_index");
     expect(textQueries()).toEqual([]);
 
     const version = String(versions[12].id);
     queries.length = 0;
-    expect((await readEntryHistory(db, entry.id, null, version))?.selected).toMatchObject({
+    expect((await readEntryHistory(db, entry.id, null, null, version))?.selected).toMatchObject({
       title: "Title 12", body: "Version 12.", previous: { title: "Title 11", body: "Version 11." },
     });
     expect(textQueries()).toHaveLength(2);
@@ -86,7 +86,7 @@ describe("published edit history", () => {
     expect((await h.db.select().from(jobs)).some(j => (j.payload as { entryId?: number }).entryId === id)).toBe(true);
     await edit(id, "At the boundary.", at(EDIT_GRACE_MS));
     expect((await revisions(id)).map(r => r.body)).toEqual(["Second correction. @history_reader"]);
-    const history = await readEntryHistory(h.db, id, null, "current");
+    const history = await readEntryHistory(h.db, id, null, null, "current");
     expect(history?.versions.map(v => v.at)).toEqual([start.toISOString(), at(EDIT_GRACE_MS).toISOString()]);
     expect(history?.selected?.previous?.body).toBe("Second correction. @history_reader");
   });
@@ -124,7 +124,7 @@ describe("published edit history", () => {
     const child = await createReply(h.db, reader, id, { body: "Child response.", lang: "en", parentId: reply.id }, { now: minute(2) });
     expect(child.ok).toBe(true);
     await edit(reply.id, "Reply after engagement.", minute(3), "reply");
-    const history = await readEntryHistory(h.db, reply.id, null, "current");
+    const history = await readEntryHistory(h.db, reply.id, null, null, "current");
     expect(history?.path).toBe(`/c/${reply.id}/history`);
     expect(history?.selected?.previous?.body).toBe("Corrected reply.");
   });
@@ -135,11 +135,11 @@ describe("published edit history", () => {
     const [first, middle] = await revisions(id);
     expect(await deleteEntryRevision(h.db, reader, id, middle.id)).toEqual({ ok: false, error: "forbidden" });
     expect(await deleteEntryRevision(h.db, author, id, middle.id)).toEqual({ ok: true });
-    const index = await readEntryHistory(h.db, id, null);
+    const index = await readEntryHistory(h.db, id, null, null);
     expect(index?.versions.find(v => v.id === String(middle.id))?.deleted).toBe(true);
     expect(JSON.stringify(index)).not.toContain("Middle secret");
-    expect((await readEntryHistory(h.db, id, null, String(middle.id)))?.selected).toBeNull();
-    expect((await readEntryHistory(h.db, id, null, "current"))?.selected?.previous?.body).toBe(body);
+    expect((await readEntryHistory(h.db, id, null, null, String(middle.id)))?.selected).toBeNull();
+    expect((await readEntryHistory(h.db, id, null, null, "current"))?.selected?.previous?.body).toBe(body);
     const stored = (await revisions(id)).find(r => r.id === middle.id)!;
     expect(stored).toMatchObject({ title: null, body: "" }); expect(stored.deletedAt).not.toBeNull();
     expect(await h.db.select().from(entryMentionSnapshots).where(and(eq(entryMentionSnapshots.entryId, id), eq(entryMentionSnapshots.revision, middle.mentionRevision)))).toEqual([]);
@@ -179,7 +179,7 @@ describe("published edit history", () => {
     const [current] = await h.db.select().from(entries).where(eq(entries.id, id));
     await h.db.insert(translations).values({ entryId: id, field: "body", lang: "fr", kind: "human", text: "Current human translation", sourceHash: current.sourceHash });
     await h.db.insert(translationRevisions).values({ entryId: id, field: "body", lang: "fr", kind: "human", text: "Current translation history", sourceHash: current.sourceHash, createdAt: minute(31), reason: "human_edit" });
-    const options = { page: 1, lang: "ja" as const, sentences: true, k: null };
+    const options = { evidence: null, page: 1, lang: "ja" as const, sentences: true, k: null };
     expect(await buildThreadMarkdown(h.db, id, options)).toContain(retired[1]);
     const [revision] = await revisions(id);
     expect(await deleteEntryRevision(h.db, author, id, revision.id)).toEqual({ ok: true });
@@ -188,8 +188,8 @@ describe("published edit history", () => {
     const route = await import("~/routes/topic");
     const outputs = [
       ...await Promise.all(["?lang=ja", "?lang=ja&old=ja"].map(query => route.loader(h.args(h.request(`/t/${id}${query}`, { as: "history_reader" }), { id: String(id) })))),
-      await readEntryHistory(h.db, id, reader, String(revision.id), true),
-      await readEntryHistory(h.db, id, reader, "current", true),
+      await readEntryHistory(h.db, id, reader, null, String(revision.id), true),
+      await readEntryHistory(h.db, id, reader, null, "current", true),
       await buildThreadMarkdown(h.db, id, options), // MCP uses this same builder.
       await buildHistoryMarkdown(h.db, id, String(revision.id), reader, null),
       await buildHistoryMarkdown(h.db, id, "current", reader, null),
@@ -248,7 +248,7 @@ describe("published edit history", () => {
     await edit(target, "Edited during hiding.", minute(2), hidden === "topic" ? "topic" : "reply");
     const [revision] = await revisions(target);
     expect(revision.body).toBe(hidden === "topic" ? body : "Hidden reply source.");
-    expect((await readEntryHistory(h.db, target, author, String(revision.id), true))?.selected?.protected).toBe(true);
+    expect((await readEntryHistory(h.db, target, author, null, String(revision.id), true))?.selected?.protected).toBe(true);
     expect(await deleteEntryRevision(h.db, author, target, revision.id)).toEqual({ ok: false, error: "protected" });
     await h.db.update(entries).set({ hiddenAt: null }).where(eq(entries.id, hidden === "reply" ? target : id));
     expect(await deleteEntryRevision(h.db, author, target, revision.id)).toEqual({ ok: true });
@@ -263,7 +263,7 @@ describe("published edit history", () => {
     await edit(target, "Edited after a report.", minute(2), kind);
     const [revision] = await revisions(target);
     expect(revision).toBeDefined();
-    expect((await readEntryHistory(h.db, target, author, String(revision.id), true))?.selected?.protected).toBe(false);
+    expect((await readEntryHistory(h.db, target, author, null, String(revision.id), true))?.selected?.protected).toBe(false);
     expect(await deleteEntryRevision(h.db, author, target, revision.id)).toEqual({ ok: true });
   });
 
@@ -274,7 +274,7 @@ describe("published edit history", () => {
     const [appeal] = await h.db.insert(appeals).values({ actionId: action.id, appellantId: author, text: "Review the hide." }).returning();
     await edit(id, "After another edit.", minute(32));
     for (const revision of await revisions(id)) {
-      expect((await readEntryHistory(h.db, id, author, String(revision.id), true))?.selected?.protected).toBe(true);
+      expect((await readEntryHistory(h.db, id, author, null, String(revision.id), true))?.selected?.protected).toBe(true);
       expect(await deleteEntryRevision(h.db, author, id, revision.id)).toEqual({ ok: false, error: "protected" });
     }
     await h.db.update(appeals).set({ status: "upheld", decidedBy: reader, decidedAt: minute(33), decisionNote: "Reviewed." }).where(eq(appeals.id, appeal.id));
@@ -283,21 +283,21 @@ describe("published edit history", () => {
 
   it("withholds histories of hidden/deleted posts, deleted roots and closed villages", async () => {
     const id = await topic(); await edit(id, "Updated.");
-    expect(await readEntryHistory(h.db, id, null)).not.toBeNull();
+    expect(await readEntryHistory(h.db, id, null, null)).not.toBeNull();
     await h.db.update(entries).set({ hiddenAt: minute(33) }).where(eq(entries.id, id));
-    expect(await readEntryHistory(h.db, id, null)).toBeNull();
-    expect(await readEntryHistory(h.db, id, reader, undefined, true)).toBeNull();
-    expect(await readEntryHistory(h.db, id, author, undefined, true)).not.toBeNull();
+    expect(await readEntryHistory(h.db, id, null, null)).toBeNull();
+    expect(await readEntryHistory(h.db, id, reader, null, undefined, true)).toBeNull();
+    expect(await readEntryHistory(h.db, id, author, null, undefined, true)).not.toBeNull();
     await h.db.update(entries).set({ hiddenAt: null }).where(eq(entries.id, id));
     const [closed] = await h.db.insert(villages).values({ slug: `history-closed-${id}`, name: "Closed", kind: "closed", createdBy: author }).returning();
     await h.db.update(entries).set({ villageId: closed.id }).where(eq(entries.id, id));
-    expect(await readEntryHistory(h.db, id, author)).toBeNull();
+    expect(await readEntryHistory(h.db, id, author, null)).toBeNull();
     await h.db.update(entries).set({ villageId: null }).where(eq(entries.id, id));
     const reply = await createReply(h.db, author, id, { body: "Reply.", lang: "en" }, { now: start });
     if (!reply.ok) throw new Error(reply.error);
     await softDeleteEntry(h.db, id);
-    expect(await readEntryHistory(h.db, id, author)).toBeNull();
-    expect(await readEntryHistory(h.db, reply.id, author)).toBeNull();
+    expect(await readEntryHistory(h.db, id, author, null)).toBeNull();
+    expect(await readEntryHistory(h.db, reply.id, author, null)).toBeNull();
     expect(await buildHistoryMarkdown(h.db, id, "current", author, null)).toBeNull();
   });
 

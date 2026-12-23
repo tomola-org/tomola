@@ -165,7 +165,7 @@ describe("village foundations", () => {
     expect(markdown).toContain(`p-${jaTopic.id}`);
     expect(markdown).not.toContain(`p-${enTopic.id}`);
     expect(markdown).not.toContain(ja.id);
-    const thread = await buildThreadMarkdown(db, jaTopic.id, { page: 1, lang: null, sentences: false, k: null });
+    const thread = await buildThreadMarkdown(db, jaTopic.id, { evidence: null, page: 1, lang: null, sentences: false, k: null });
     expect(thread).toMatch(/village: ["']?ja/);
     expect(thread).not.toContain(ja.id);
     const directory = await buildListMarkdown(db, null, { kind: "villages" }, { page: 1, lang: null, k: null });
@@ -195,7 +195,7 @@ describe("village foundations", () => {
     const topic = await createTopic(db, "alice", input);
     if (!topic.ok) throw new Error(topic.error);
     expect((await db.select().from(entries).where(eq(entries.id, topic.id)))[0].villageId).toBeNull();
-    expect(await buildThreadMarkdown(db, topic.id, { page: 1, lang: null, sentences: false, k: null })).not.toContain("village:");
+    expect(await buildThreadMarkdown(db, topic.id, { evidence: null, page: 1, lang: null, sentences: false, k: null })).not.toContain("village:");
     expect(from.mock.calls.some(([table]) => table === villages || table === villageMembers)).toBe(false);
     expect(from.mock.calls.some(([table, inTransaction]) => table === profiles && inTransaction)).toBe(true);
     await expect(assertVillagesReady(db, env)).resolves.toBeUndefined();
@@ -259,7 +259,7 @@ describe("operator preparation and startup readiness", () => {
       expect(markdown).not.toContain(input.title);
     }
     vi.stubEnv("VILLAGES", "");
-    expect(await buildThreadMarkdown(db, topic.id, { page: 1, lang: null, sentences: false, k: null, readerId: "alice" })).not.toContain("village:");
+    expect(await buildThreadMarkdown(db, topic.id, { evidence: null, page: 1, lang: null, sentences: false, k: null, readerId: "alice" })).not.toContain("village:");
   });
   it.runIf(PG_MODE)("takes the author profile lock before the introduction topic lock", { tags: ["postgres"] }, async () => {
     const db = await setup();

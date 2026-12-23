@@ -568,7 +568,7 @@ describe("the number of followers is shown nowhere", () => {
       const twin = await ((await md.loader(h.args(h.request("/following.md", { as: "alice" })))) as Response).text();
       expect(twin).not.toMatch(/follower|follow_count/i);
       const { buildThreadMarkdown } = await import("~/lib/md/thread.server");
-      expect(await buildThreadMarkdown(h.db, t.id, { page: 1, lang: null, sentences: false, k: null, asks: false } as never)).not.toMatch(/follower|follow_count/i);
+      expect(await buildThreadMarkdown(h.db, t.id, { evidence: null, page: 1, lang: null, sentences: false, k: null, asks: false } as never)).not.toMatch(/follower|follow_count/i);
       for (const lang of ["en", "ja"]) {
         const messages = (await import(`../messages/${lang}.json`)) as Record<string, string>;
         const own = Object.entries(messages).filter(([key]) => key.startsWith("follow") || key.startsWith("notification_followed") || key.startsWith("mail_item_followed"));

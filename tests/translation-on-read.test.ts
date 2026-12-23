@@ -419,7 +419,7 @@ describe("browser-only route", () => {
     const page = await import("~/routes/topic");
     const { buildThreadMarkdown } = await import("~/lib/md/thread.server");
     expect(await h.outcome(() => page.loader(h.args(h.request(`/t/${id}?lang=fr`, { as: "hana" }), { id: String(id) })))).toMatchObject({ status: 200 });
-    expect(await buildThreadMarkdown(h.db, id, { page: 1, lang: "all", sentences: false, k: null, readerId: h.ids.hana })).not.toBeNull();
+    expect(await buildThreadMarkdown(h.db, id, { evidence: null, page: 1, lang: "all", sentences: false, k: null, readerId: h.ids.hana })).not.toBeNull();
     expect(await queued(h.db, TRANSLATE_JOB)).toHaveLength(0);
   });
   it("rejects GET and non-browser/cross-origin/bot requests without queueing", async () => {

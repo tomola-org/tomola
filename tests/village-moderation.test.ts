@@ -1,3 +1,4 @@
+import { memberViewer } from "~/lib/roles.server";
 import { operatorViewer } from "./helpers/reauth";
 import { RETENTION } from "~/lib/retention";
 import { moderateWithCurrentVersion as moderateVillage } from "./helpers/village-moderation";
@@ -74,7 +75,7 @@ describe("village reports and operator actions", () => {
     const { db } = await setup();
     const id = await report(db);
     expect(await createVillageReport(db, "reporter", { slug: "reviewed-place", reason: "spam" })).toEqual({ ok: false, error: "duplicate" });
-    await editVillage(db, "owner", "reviewed-place", { name: "Changed by owner", description: "Changed after reporting" });
+    await editVillage(db, memberViewer("owner"), "reviewed-place", { name: "Changed by owner", description: "Changed after reporting" });
     expect(await db.select().from(villageReportSnapshots)).toMatchObject([{ reportId: id, name: "Original village", description: "Original description", slug: "reviewed-place" }]);
     await report(db, "co-owner");
     const page = await listReportCards(db, op.scope);
@@ -173,7 +174,7 @@ describe("village reports and operator actions", () => {
     const { db } = await setup();
     const actionId = await fix(db, await report(db));
     const appealId = await appeal(db, actionId);
-    await editVillage(db, "owner", "reviewed-place", { name: "Owner's new name", description: "Owner's description" });
+    await editVillage(db, memberViewer("owner"), "reviewed-place", { name: "Owner's new name", description: "Owner's description" });
     expect(await overturn(db, appealId)).toEqual({ ok: true, status: "overturned", reversed: false });
     expect(await villageBySlug(db, "reviewed-place")).toMatchObject({ name: "Owner's new name", description: "Owner's description" });
     expect((await db.select().from(appeals))[0]).toMatchObject({ status: "overturned", reversed: false });
@@ -397,7 +398,7 @@ describe("village moderation boundaries", () => {
     const reportId = await report(db);
     const c = (await listReportCards(db, op.scope)).cards[0];
     if (c.kind !== "village") throw new Error("wrong target");
-    await editVillage(db, "owner", "reviewed-place", { name: "Owner's newer name", description: "Owner's newer description" });
+    await editVillage(db, memberViewer("owner"), "reviewed-place", { name: "Owner's newer name", description: "Owner's newer description" });
     expect(await moderateVillage(db, op, { reportId, version: c.version, intent: "fix", name: c.village.name, description: c.village.description, slug: "changed-slug", reason: "spam", note: "Only the address was intended" })).toEqual({ ok: false, error: "stale" });
     expect(await villageBySlug(db, "reviewed-place")).toMatchObject({ name: "Owner's newer name", description: "Owner's newer description" });
     expect(await db.select().from(moderationActions)).toEqual([]);

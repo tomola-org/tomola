@@ -28,7 +28,7 @@ it("distinguishes hidden output and exhausted work from pending and requeued wor
   expect(await state()).toBe("unavailable");
   const display = (await loadEntryDisplays(db, [{ ...input, kind: "topic" }], { readLangs: ["en"], displayLang: "en" })).get(row.id);
   expect(display).toMatchObject({ pending: false, unavailable: true, translation: null });
-  const md = parseThreadBlocks((await buildThreadMarkdown(db, row.id, { page: 1, lang: "all", sentences: false, k: null, readerId: "availability" }))!);
+  const md = parseThreadBlocks((await buildThreadMarkdown(db, row.id, { evidence: null, page: 1, lang: "all", sentences: false, k: null, readerId: "availability" }))!);
   expect(md[0].fm.translations_unavailable).toContain("en");
   expect(md[0].fm.translations_pending).not.toContain("en");
   await db.update(jobs).set({ status: "queued" });

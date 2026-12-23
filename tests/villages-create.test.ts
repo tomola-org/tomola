@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { addMember, createTestDb } from "./helpers/db";
 import { entries, notifications, profiles, user, villageEvents, villageInvites, villageMembers, villages } from "~/lib/db/schema";
 import { createReply, createTopic, deleteOwnEntry, getThread, listTopics } from "~/lib/entries.server";
-import { getViewer } from "~/lib/roles.server";
+import { getViewer, memberViewer } from "~/lib/roles.server";
 import { hideEntry } from "~/lib/moderation.server";
 import { createDraft, publishDraft } from "~/lib/drafts.server";
 import { countUnreadNotifications, listNotifications } from "~/lib/notifications.server";
@@ -130,24 +130,24 @@ describe("member-created villages", () => {
   });
   it("keeps owner operations server-authorized and refuses unrecorded operator changes", async () => {
     const db = await setup();
-    for (const action of [editVillage(db, "guest", "club", { name: "Changed", description: "" }), endVillage(db, "guest", "club"), inviteToVillage(db, "guest", "club", "vc_second", "join"), cancelVillageInvite(db, "guest", "club", "absent"), removeVillageMember(db, "guest", "club", "vc_second", "Reason")])
+    for (const action of [editVillage(db, memberViewer("guest"), "club", { name: "Changed", description: "" }), endVillage(db, "guest", "club"), inviteToVillage(db, "guest", "club", "vc_second", "join"), cancelVillageInvite(db, "guest", "club", "absent"), removeVillageMember(db, "guest", "club", "vc_second", "Reason")])
       expect(await action).toMatchObject({ ok: false, error: "forbidden" });
-    expect(await editVillage(db, "owner", "club", { name: "New name", description: "<script>plain</script>" })).toMatchObject({ ok: true });
+    expect(await editVillage(db, memberViewer("owner"), "club", { name: "New name", description: "<script>plain</script>" })).toMatchObject({ ok: true });
     vi.stubEnv("OPERATOR_EMAILS", "second@example.com");
-    expect(await editVillage(db, "second", "club", { name: "Operator edit", description: "" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await editVillage(db, memberViewer("second"), "club", { name: "Operator edit", description: "" })).toEqual({ ok: false, error: "forbidden" });
     expect(await endVillage(db, "second", "en")).toEqual({ ok: false, error: "forbidden" });
     expect(await endVillage(db, "second", "club")).toEqual({ ok: false, error: "forbidden" });
     const history = await db.select().from(villageEvents).where(eq(villageEvents.actorId, "second"));
     expect(history).toEqual([]);
     expect(await endVillage(db, "owner", "club")).toMatchObject({ ok: true });
-    expect(await editVillage(db, "second", "club", { name: "Ended village correction", description: "Corrected after ending" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await editVillage(db, memberViewer("second"), "club", { name: "Ended village correction", description: "Corrected after ending" })).toEqual({ ok: false, error: "forbidden" });
     // Operators can inspect a non-language village without joining.
     expect((await villageManagement(db, (await villageBySlug(db, "club"))!.id, "second")).roster).toMatchObject([{ handle: "vc_owner" }]);
   });
   it("refuses nonmembers and suspended members on creation and owner mutations", async () => {
     const db = await setup();
     await db.update(profiles).set({ suspendedUntil: new Date("2100-01-01") }).where(eq(profiles.userId, "owner"));
-    expect(await editVillage(db, "owner", "club", { name: "Denied", description: "" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await editVillage(db, memberViewer("owner"), "club", { name: "Denied", description: "" })).toEqual({ ok: false, error: "forbidden" });
     for (const id of ["owner", "absent"]) expect(await createVillage(db, id, { slug: "denied", kind: "open", name: "Denied", description: "" })).toEqual({ ok: false, error: "forbidden" });
   });
   it("permits public reads while forbidding uninvited joins, post-here and topics", async () => {
@@ -189,10 +189,10 @@ describe("member-created villages", () => {
     expect(await inviteToVillage(db, "owner", "club", "vc_guest", "owner")).toEqual({ ok: false, error: "invalid" });
     await changeVillageMembership(db, "guest", "club", "join");
     const pending = await invite(db, "guest", "owner");
-    expect(await editVillage(db, "guest", "club", { name: "Early", description: "" })).toMatchObject({ ok: false });
+    expect(await editVillage(db, memberViewer("guest"), "club", { name: "Early", description: "" })).toMatchObject({ ok: false });
     expect(await changeVillageMembership(db, "owner", "club", "leave")).toBe(false);
     expect(await respondToVillageInvite(db, "guest", "club", pending, "accepted")).toMatchObject({ ok: true });
-    expect(await editVillage(db, "guest", "club", { name: "Consented", description: "" })).toMatchObject({ ok: true });
+    expect(await editVillage(db, memberViewer("guest"), "club", { name: "Consented", description: "" })).toMatchObject({ ok: true });
     expect(await changeVillageMembership(db, "owner", "club", "leave")).toBe(true);
     expect(await changeVillageMembership(db, "guest", "club", "leave")).toBe(false);
   });
@@ -293,7 +293,7 @@ describe("member-created villages", () => {
     expect((await createReply(db, "guest", topic.id, { body: "After ending.", lang: "en" })).ok).toBe(true);
     expect((await setVote(db, "guest", topic.id, true)).ok).toBe(true);
     expect((await setCurrentStance(db, "guest", { questionId: topic.id, position: "agree", expectedVersion: 0 })).ok).toBe(true);
-    expect(await buildThreadMarkdown(db, topic.id, { lang: "en", k: null, page: 1, sentences: false })).toMatch(/village: ["']?club/);
+    expect(await buildThreadMarkdown(db, topic.id, { evidence: null, lang: "en", k: null, page: 1, sentences: false })).toMatch(/village: ["']?club/);
   });
   it("retains a village when its creator withdraws and preserves management attribution", async () => {
     const db = await setup();
@@ -323,7 +323,7 @@ describe("member-created villages", () => {
     vi.stubEnv("VILLAGES", "");
     const spy = vi.spyOn(db, "select");
     expect(await createVillage(db, "owner", { slug: "no", kind: "open", name: "No", description: "" })).toEqual({ ok: false, error: "disabled" });
-    expect(await editVillage(db, "owner", "club", { name: "No", description: "" })).toMatchObject({ error: "disabled" });
+    expect(await editVillage(db, memberViewer("owner"), "club", { name: "No", description: "" })).toMatchObject({ error: "disabled" });
     expect(await endVillage(db, "owner", "club")).toMatchObject({ error: "disabled" });
     expect(await inviteToVillage(db, "owner", "club", "vc_second", "join")).toMatchObject({ error: "disabled" });
     expect(await incomingVillageInvites(db, "guest")).toEqual([]);

@@ -333,7 +333,7 @@ it("serves just the marker in JSON and Markdown while its topic remains readable
   expect(await json.json()).toEqual({ id: answer.id, entryId: topic.id, threadId: topic.id, hidden: true, reason: "source_changed", supersededById: null });
   const markdown = await read(h.args(h.request(`/nushi/${answer.id}.md?lang=en`), { id: String(answer.id) }));
   expect(await markdown.text()).not.toContain(answer.answer.readings[0].text);
-  const mcpThread = () => buildThreadMarkdown(h.db, topic.id, { page: 1, lang: "en", displayLang: "en", sentences: true, k: null, readingMethod: "mcp" });
+  const mcpThread = () => buildThreadMarkdown(h.db, topic.id, { evidence: null, page: 1, lang: "en", displayLang: "en", sentences: true, k: null, readingMethod: "mcp" });
   expect(await mcpThread()).toContain(`id: nushi-${answer.id}\n`);
   for (const settings of [{ nushiDisabled: true }, { nushiDisabled: false, hiddenAt: new Date() }]) {
     await h.db.update(entries).set(settings).where(eq(entries.id, topic.id));

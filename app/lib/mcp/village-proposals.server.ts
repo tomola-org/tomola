@@ -9,6 +9,7 @@ import { rewriteMedia, withMediaSlot } from "~/lib/media-processing.server";
 import { getWriter } from "~/lib/members.server";
 import { drainRetentionRows, type RetentionResults } from "~/lib/retention-batch.server";
 import { setVillageIcon, VILLAGE_ICON, villageIconUrl } from "~/lib/village-icon.server";
+import { memberViewer } from "~/lib/roles.server";
 import { editVillage } from "~/lib/village-management.server";
 import { validVillageSlug, villageDescriptionText, villageNameText } from "~/lib/villages";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
@@ -215,7 +216,7 @@ export async function applyVillageProposal(db: Db, userId: string, id: string, v
       if (!proposal || proposal.expiresAt <= new Date()) return failure("not_found");
       if (proposalVersion(proposal) !== version || proposal.sourceVersion !== sourceVersion(village, lastChangeId)) return failure("stale");
       if (proposal.name !== null || proposal.description !== null) {
-        const edited = await editVillage(tx, userId, village.slug!, { name: proposal.name ?? village.name, description: proposal.description ?? village.description },
+        const edited = await editVillage(tx, memberViewer(userId), village.slug!, { name: proposal.name ?? village.name, description: proposal.description ?? village.description },
           inner => enforceMemberLimit(inner, "edit", userId));
         if (!edited.ok) return failure("not_found");
       }

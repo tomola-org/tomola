@@ -1,3 +1,4 @@
+import { memberViewer } from "~/lib/roles.server";
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { parse } from "yaml";
@@ -93,20 +94,20 @@ describe("the language of a village and the jobs it queues", () => {
     expect((await rows(db, id)).map(row => row.state)).toEqual(["ready", "ready"]);
     const before = (await db.select().from(jobs).where(eq(jobs.kind, "translate_village"))).length;
     // Saving the same texts again changes nothing.
-    expect(await editVillage(db, "vt_author", "kyoto", { name: "京都の会", description: "京都で集まります。\n毎月第一土曜日です。" })).toMatchObject({ ok: true });
+    expect(await editVillage(db, memberViewer("vt_author"), "kyoto", { name: "京都の会", description: "京都で集まります。\n毎月第一土曜日です。" })).toMatchObject({ ok: true });
     expect(await db.select().from(jobs).where(eq(jobs.kind, "translate_village"))).toHaveLength(before);
     expect((await rows(db, id)).map(row => row.state)).toEqual(["ready", "ready"]);
     // A new name: the old translations are gone at once (no old text is shown), and new ones are pending.
-    await editVillage(db, "vt_author", "kyoto", { name: "京都の集い", description: "京都で集まります。\n毎月第一土曜日です。" });
+    await editVillage(db, memberViewer("vt_author"), "kyoto", { name: "京都の集い", description: "京都で集まります。\n毎月第一土曜日です。" });
     expect((await rows(db, id)).map(row => [row.state, row.name])).toEqual([["pending", null], ["pending", null]]);
     // A new language: translated into the other languages, and not into the new original.
-    await editVillage(db, "vt_author", "kyoto", { name: "京都の集い", description: "京都で集まります。\n毎月第一土曜日です。", sourceLang: "en" });
+    await editVillage(db, memberViewer("vt_author"), "kyoto", { name: "京都の集い", description: "京都で集まります。\n毎月第一土曜日です。", sourceLang: "en" });
     expect((await rows(db, id)).map(row => row.lang)).toEqual(["fr", "ja"]);
     expect((await village(db, "kyoto")).sourceLang).toBe("en");
     // Unstarted jobs of earlier texts are removed; only the current ones are left.
     const current = villageSourceHash(await village(db, "kyoto"));
     expect((await db.select().from(jobs).where(and(eq(jobs.kind, "translate_village"), eq(jobs.status, "queued")))).every(job => (job.payload as { sourceHash: string }).sourceHash === current)).toBe(true);
-    expect(await editVillage(db, "vt_author", "kyoto", { name: "x", description: "", sourceLang: "ko" })).toEqual({ ok: false, error: "invalid" });
+    expect(await editVillage(db, memberViewer("vt_author"), "kyoto", { name: "x", description: "", sourceLang: "ko" })).toEqual({ ok: false, error: "invalid" });
   });
 
   it("does not translate a language village's name, only a description an operator wrote; nothing for a village without texts or a closed one", async () => {
@@ -238,12 +239,12 @@ describe("the translation job", () => {
     expect((await prepareVillages(db)).translations).toBe(0);
     expect(await requestVillageTranslations(db, id, { retryFailed: true })).toBe(0);
     // A description is added: the texts changed, the rows are made again.
-    await editVillage(db, "vt_author", "klm2", { name, description: "京都で集まります。" });
+    await editVillage(db, memberViewer("vt_author"), "klm2", { name, description: "京都で集まります。" });
     expect((await rows(db, id)).map(row => row.state)).toEqual(["pending", "pending"]);
     await run(db, sameName);
     expect((await rows(db, id)).map(row => [row.state, row.name, row.description])).toEqual([["ready", null, "[en] 京都で集まります。"], ["ready", null, "[fr] 京都で集まります。"]]);
     // The language of the texts changes.
-    await editVillage(db, "vt_author", "klm2", { name, description: "京都で集まります。", sourceLang: "en" });
+    await editVillage(db, memberViewer("vt_author"), "klm2", { name, description: "京都で集まります。", sourceLang: "en" });
     expect((await rows(db, id)).map(row => [row.lang, row.state])).toEqual([["fr", "pending"], ["ja", "pending"]]);
   });
 
@@ -254,14 +255,14 @@ describe("the translation job", () => {
     await db.update(villageMembers).set({ role: "owner" }).where(eq(villageMembers.userId, "vt_reader"));
     const v = await village(db, "kyoto");
     expect(await decideVillageLangOf(db, v)).toEqual({ lang: "ja", by: "author" });
-    expect(await editVillage(db, "vt_reader", "kyoto", { name: "京都の新しい会", description: v.description })).toMatchObject({ ok: true });
+    expect(await editVillage(db, memberViewer("vt_reader"), "kyoto", { name: "京都の新しい会", description: v.description })).toMatchObject({ ok: true });
     expect((await village(db, "kyoto")).sourceLang).toBe("ja");
   });
 
   it("drops a result for texts that were edited while it ran", async () => {
     const { db, id } = await world();
     const racing: TranslationEngine = { ...createFakeEngine(), async translate(req) {
-      await editVillage(db, "vt_author", "kyoto", { name: "京都の新しい会", description: "新しい説明" });
+      await editVillage(db, memberViewer("vt_author"), "kyoto", { name: "京都の新しい会", description: "新しい説明" });
       return createFakeEngine().translate(req);
     } };
     await runDueJobs(db, createVillageTranslationHandlers({ llm: { engines: engines(racing) } }), { now: t0, logger: quietLogger, limit: 1 });
@@ -297,7 +298,7 @@ describe("what a reader sees", () => {
     expect((await localizeVillage(db, row, { displayLang: "en", readLangs: ["ja"] })).translation).toBeUndefined();
     expect((await localizeVillage(db, row, null)).translation).toBeUndefined();
     // An edit hides the old translation at once, before any new one exists.
-    await editVillage(db, "vt_author", "kyoto", { name: "京都の集い", description: row.description });
+    await editVillage(db, memberViewer("vt_author"), "kyoto", { name: "京都の集い", description: row.description });
     expect((await localizeVillage(db, { ...row, name: "京都の集い" }, en)).translation).toBeUndefined();
     // A language village's name is not translated; the label of the screen makes it.
     const [english] = await localizeVillages(db, [{ slug: "en", name: "", description: "", language: "en" }], { displayLang: "ja", readLangs: [] });

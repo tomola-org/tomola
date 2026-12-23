@@ -1,3 +1,4 @@
+import { memberViewer } from "~/lib/roles.server";
 import { afterEach, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { addMember, createTestDb } from "./helpers/db";
@@ -187,7 +188,7 @@ it("refuses shared-village management, chat, reports, and translations for a per
   const { db, village } = await world();
   expect(await changeVillageMembership(db, "pv-reader", "@pv_owner", "join")).toBe(false);
   expect(await changeVillageMembership(db, "pv-owner", "@pv_owner", "leave")).toBe(false);
-  for (const result of [await endVillage(db, "pv-owner", "@pv_owner"), await editVillage(db, "pv-owner", "@pv_owner", { name: "Named", description: "" }), await inviteToVillage(db, "pv-owner", "@pv_owner", "pv_reader", "owner")]) expect(result.ok).toBe(false);
+  for (const result of [await endVillage(db, "pv-owner", "@pv_owner"), await editVillage(db, memberViewer("pv-owner"), "@pv_owner", { name: "Named", description: "" }), await inviteToVillage(db, "pv-owner", "@pv_owner", "pv_reader", "owner")]) expect(result.ok).toBe(false);
   expect(await chatAccess(db, "@pv_owner", "pv-owner")).toBeNull();
   await expect(acceptChatConsent(db, "pv-owner", "@pv_owner")).rejects.toBeDefined();
   await expect(mutateChat(db, "pv-owner", "@pv_owner", "send", { body: "No chat" })).rejects.toBeDefined();

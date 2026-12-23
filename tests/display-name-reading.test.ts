@@ -122,7 +122,7 @@ it("emits both forms with handles in Markdown, list and changes APIs, including 
   for (const locale of ["en", "ja"] as const) {
     setTestLocale(locale);
     const docs = [
-      await buildThreadMarkdown(h.db, topicId, { page: 1, lang: locale, sentences: false, k: null }),
+      await buildThreadMarkdown(h.db, topicId, { evidence: null, page: 1, lang: locale, sentences: false, k: null }),
       await buildListMarkdown(h.db, null, { kind: "latest" }, { page: 1, lang: locale, k: null }),
       await buildChangesMarkdown(h.db, { since: null, k: null }),
     ];
@@ -141,7 +141,7 @@ it("emits both forms with handles in Markdown, list and changes APIs, including 
 
 it("withholds names along with hidden reply content in machine reads", async () => {
   await h.db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, replyId));
-  const doc = await buildThreadMarkdown(h.db, topicId, { page: 1, lang: "en", sentences: false, k: null });
+  const doc = await buildThreadMarkdown(h.db, topicId, { evidence: null, page: 1, lang: "en", sentences: false, k: null });
   expect(doc).not.toContain("River Writer"); expect(doc).not.toContain("R. Writer");
 });
 

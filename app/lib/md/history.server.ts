@@ -5,7 +5,7 @@ import { mdUrl, siteUrl, twinPreamble } from "./urls.server";
 import { historyDiff } from "../history-diff.server";
 
 export async function buildHistoryMarkdown(db: Db, id: number, version: string | undefined, readerId: string | null, k: string | null, expectedKind?: "topic" | "reply"): Promise<string | null> {
-  const history = await readEntryHistory(db, id, readerId, version);
+  const history = await readEntryHistory(db, id, readerId, null, version);
   if (!history || expectedKind && history.kind !== expectedKind) return null;
   const link = (v: string) => mdUrl(`${history.path}/${v}.md`, { k, lang: null });
   if (version === undefined) return mdBlock({ type: "revision_index", content_trust: "untrusted_user_content", entry_id: id, canonical: siteUrl(history.path),

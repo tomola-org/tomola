@@ -1,3 +1,4 @@
+import { memberViewer } from "~/lib/roles.server";
 import { moderateWithCurrentVersion as moderateVillage } from "./helpers/village-moderation";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
@@ -32,7 +33,7 @@ describe.skipIf(!REAL_PG_URL)("village moderation concurrency on PostgreSQL", { 
   }
   it("rejects all stale browser fields after waiting for an owner edit", async () => {
     const w = await world(), ownerDb = await scratch.open("owner-edit"), modDb = await scratch.open("mod-waiter");
-    const held = holdTx(ownerDb, tx => editVillage(tx, w.owner, w.slug, { name: "Owner's committed name", description: "Owner's committed description" }));
+    const held = holdTx(ownerDb, tx => editVillage(tx, memberViewer(w.owner), w.slug, { name: "Owner's committed name", description: "Owner's committed description" }));
     await held.ready;
     const fixing = moderateVillage(modDb, w.actor, { reportId: w.reportId, intent: "fix", name: "Original village", slug: w.slug, description: "Operator correction", reason: "spam", note: "Correction after owner's edit" });
     try { await waitForLockWait(admin, "mod-waiter"); } finally { await held.commit(); }
@@ -44,7 +45,7 @@ describe.skipIf(!REAL_PG_URL)("village moderation concurrency on PostgreSQL", { 
     const held = holdTx(modDb, tx => moderateVillage(tx, w.actor, { reportId: w.reportId, intent: "fix", name: "Operator name", reason: "spam", note: "Correction" }));
     const action = await held.ready;
     if (!action.ok) throw new Error(action.error);
-    const editing = editVillage(ownerDb, w.owner, w.slug, { name: "Later owner name", description: "Later owner description" });
+    const editing = editVillage(ownerDb, memberViewer(w.owner), w.slug, { name: "Later owner name", description: "Later owner description" });
     try { await waitForLockWait(admin, "owner-waiter"); } finally { await held.commit(); }
     expect(await expectSettlesWithin(editing, 10000, "owner edit after moderation")).toMatchObject({ ok: true });
     const appealed = await createAppeal(w.db, w.owner, action.actionId, "Independent appeal");

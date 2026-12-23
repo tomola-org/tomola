@@ -1,3 +1,4 @@
+import { memberViewer } from "~/lib/roles.server";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { and, count, eq, inArray } from "drizzle-orm";
 import sharp from "sharp";
@@ -131,9 +132,9 @@ it("rejects a stale base or a departed owner and allows text proposals for an en
   const slug = "proposal-stale";
   await addVillage(slug);
   const original = await propose({ slug, name: "Proposal" });
-  expect(await editVillage(h.db, coowner(), slug, { name: "Old name", description: "Original description", sourceLang: "ja" })).toMatchObject({ ok: true });
+  expect(await editVillage(h.db, memberViewer(coowner()), slug, { name: "Old name", description: "Original description", sourceLang: "ja" })).toMatchObject({ ok: true });
   expect(await getClientVillageProposal(h.db, owner(), original.id)).toMatchObject({ ok: true, proposal: { status: "stale" } });
-  expect(await editVillage(h.db, coowner(), slug, { name: "Old name", description: "Original description", sourceLang: "en" })).toMatchObject({ ok: true });
+  expect(await editVillage(h.db, memberViewer(coowner()), slug, { name: "Old name", description: "Original description", sourceLang: "en" })).toMatchObject({ ok: true });
   expect(await applyVillageProposal(h.db, owner(), original.id, original.version)).toEqual({ ok: false, error: "stale" });
   const path = villageProposalPath(original.id);
   const discard = h.request(path, { as: "proposal_owner", form: { version: original.version, intent: "discard" } });

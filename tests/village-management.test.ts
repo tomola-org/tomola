@@ -1,3 +1,4 @@
+import { memberViewer } from "~/lib/roles.server";
 import { operatorViewer } from "./helpers/reauth";
 import { afterEach, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
@@ -140,14 +141,14 @@ it("bounds pending invitation pages with stable ordering and keeps them owner-on
 it("validates one-line names, multiline descriptions, directional controls and ID-shaped slugs", async () => {
   const { db } = await world();
   for (const value of ["a\nb", "a\rb", "a\tb", "a\u0085b", "a\u2028b", "a\u2029b", "a\u0000b", "a\u007fb", "a\u061cb", "a\u200eb", "a\u200fb", "a\u202ab", "a\u202eb", "a\u2066b", "a\u2069b"]) {
-    expect(await editVillage(db, "owner", "club", { name: value, description: "" })).toMatchObject({ error: "invalid" });
+    expect(await editVillage(db, memberViewer("owner"), "club", { name: value, description: "" })).toMatchObject({ error: "invalid" });
     expect(await createVillage(db, "guest", { slug: "invalid-text", name: value, description: "", kind: "open" })).toMatchObject({ error: "invalid" });
   }
   for (const description of ["a\tb", "a\u0007b", "a\u0085b", "a\u202eb", "a\u2066b"]) {
-    expect(await editVillage(db, "owner", "club", { name: "Valid", description })).toMatchObject({ error: "invalid" });
+    expect(await editVillage(db, memberViewer("owner"), "club", { name: "Valid", description })).toMatchObject({ error: "invalid" });
     expect(await createVillage(db, "guest", { slug: "invalid-text", name: "Valid", description, kind: "open" })).toMatchObject({ error: "invalid" });
   }
-  expect(await editVillage(db, "owner", "club", { name: "  Plain 村  ", description: "  first\r\nsecond\nthird  " })).toMatchObject({ ok: true });
+  expect(await editVillage(db, memberViewer("owner"), "club", { name: "  Plain 村  ", description: "  first\r\nsecond\nthird  " })).toMatchObject({ ok: true });
   expect(await villageBySlug(db, "club")).toMatchObject({ name: "Plain 村", description: "first\r\nsecond\nthird" });
   for (const slug of ["0123456789abcdef0123456789abcdef", "a".repeat(32), "1".repeat(32)]) {
     expect(validVillageSlug(slug)).toBe(false);
@@ -171,7 +172,7 @@ it("rejects invisible village names and names without a letter or number on crea
   const names = [...formats, ...formats.map(char => `Visible${char}name`), ...fillers, ...fillers.map(char => `Visible${char}name`), "!!!", "😀", "👩\u200d💻", "\u0301", "\u200c", "\u200d"];
   for (const name of names) {
     expect(await createVillage(db, "guest", { slug: "invisible-name", name, description: "", kind: "open" })).toEqual({ ok: false, error: "invalid" });
-    expect(await editVillage(db, "owner", "club", { name, description: "" })).toEqual({ ok: false, error: "invalid" });
+    expect(await editVillage(db, memberViewer("owner"), "club", { name, description: "" })).toEqual({ ok: false, error: "invalid" });
   }
   expect(await villageBySlug(db, "invisible-name")).toBeNull();
   expect((await villageBySlug(db, "club"))?.name).toBe("Club");
@@ -182,13 +183,13 @@ it("preserves script-shaping joiners and rejects other format characters in desc
   const description = "دهکده\u200cها\nक्\u200dष";
   for (const [index, name] of ["دهکده\u200cها", "क्\u200dष गाँव", "Village 👩\u200d💻", "١٢٣"].entries()) {
     expect(await createVillage(db, "guest", { slug: `visible-${index}`, name, description, kind: "open" })).toMatchObject({ ok: true });
-    expect(await editVillage(db, "owner", "club", { name, description })).toMatchObject({ ok: true });
+    expect(await editVillage(db, memberViewer("owner"), "club", { name, description })).toMatchObject({ ok: true });
     expect(await villageBySlug(db, "club")).toMatchObject({ name, description });
   }
   for (const char of ["\u200b", "\u2060", "\ufeff", "\u00ad"]) {
     expect(await createVillage(db, "second", { slug: "invalid-description", name: "Visible", description: `First${char}second`, kind: "open" })).toEqual({ ok: false, error: "invalid" });
-    expect(await editVillage(db, "owner", "club", { name: "Visible", description: `First${char}second` })).toEqual({ ok: false, error: "invalid" });
+    expect(await editVillage(db, memberViewer("owner"), "club", { name: "Visible", description: `First${char}second` })).toEqual({ ok: false, error: "invalid" });
   }
   // Descriptions do not acquire the name-only letter/number or filler rules.
-  expect(await editVillage(db, "owner", "club", { name: "Visible", description: "😀\n\u3164" })).toMatchObject({ ok: true });
+  expect(await editVillage(db, memberViewer("owner"), "club", { name: "Visible", description: "😀\n\u3164" })).toMatchObject({ ok: true });
 });

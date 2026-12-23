@@ -19,7 +19,7 @@ export const middleware: Route.MiddlewareFunction[] = [async ({ request, params 
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { db, user } = await getReader(request);
-  const history = await readEntryHistory(db, parseId(params.id), user?.id ?? null, params.version, true, await getOperatorEvidence(request));
+  const history = await readEntryHistory(db, parseId(params.id), user?.id ?? null, await getOperatorEvidence(request), params.version, true);
   if (!history || (new URL(request.url).pathname.startsWith("/c/") !== (history.kind === "reply"))) throw data("Not found", { status: 404 });
   const back = history.kind === "topic" ? `/t/${history.id}` : await replyLocation(db, history.threadId, history.id);
   const selected = history.selected;

@@ -94,10 +94,9 @@ export async function createVillage(db: Db, userId: string, input: { slug: unkno
   });
 }
 
-export async function editVillage(db: Db, viewer: Viewer | string, slug: string, input: { name: unknown; description: unknown; sourceLang?: unknown; resolveReportId?: number }, beforeEdit?: (tx: Tx) => Promise<void>): Promise<VillageResult> {
+export async function editVillage(db: Db, viewer: Viewer, slug: string, input: { name: unknown; description: unknown; sourceLang?: unknown; resolveReportId?: number }, beforeEdit?: (tx: Tx) => Promise<void>): Promise<VillageResult> {
   if (!villagesEnabled()) return fail("disabled");
-  const userId = typeof viewer === "string" ? viewer : viewer.userId;
-  const operator = typeof viewer !== "string" && viewer.scope.operator;
+  const { userId, scope: { operator } } = viewer;
   const description = villageDescriptionText(input.description);
   if (description === null) return fail("invalid");
   return db.transaction(async tx => {

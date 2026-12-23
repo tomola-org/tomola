@@ -67,7 +67,7 @@ it("says in the Markdown twin that translating is stopped, in one general word a
   const db = await createTestDb(); await addMember(db, "waiter", "waiter");
   const made = await createTopic(db, "waiter", { lang: "ja", body: "元の本文。" });
   if (!made.ok) throw new Error(made.error);
-  const post = async () => parseThreadBlocks((await buildThreadMarkdown(db, made.id, { page: 1, lang: "all", sentences: false, k: null, readerId: "waiter" }))!).find(b => b.fm.type === "post")!.fm;
+  const post = async () => parseThreadBlocks((await buildThreadMarkdown(db, made.id, { evidence: null, page: 1, lang: "all", sentences: false, k: null, readerId: "waiter" }))!).find(b => b.fm.type === "post")!.fm;
   const waiting = await post();
   expect(waiting.translations_pending).toContain("en");
   expect(waiting).not.toHaveProperty("translations_pending_reason");

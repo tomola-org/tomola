@@ -29,6 +29,10 @@ export const inScope = (scope: ModScope, lang: string): boolean => inLanguageSco
 // Viewer user/scope for deciding whether hidden post content may be shown (app/lib/moderation-view.ts).
 export type Viewer = { userId: string; scope: ModScope };
 
+export function memberViewer(userId: string): Viewer {
+  return { userId, scope: NO_SCOPE };
+}
+
 // Operator access belongs to the verified session. Moderator assignments belong to the member.
 export async function getModScope(db: Db, account: { id: string; email: string }, evidence: SessionEvidence, env: Record<string, string | undefined> = process.env): Promise<ModScope> {
   const operator = hasOperatorAccess(account.id, evidence, env);

@@ -89,7 +89,7 @@ function createTomolaMcpServer(db: Db, principal: McpPrincipal | null, onBusy?: 
   server.registerTool("tomola_thread", { description: "Read a thread, originals and selected translations, with source/translation version IDs. Omit lang for the reader's language, or set lang to all for all available translations in enabled-language order. Originals list translations_pending for enabled target languages without a displayable translation. Hidden/deleted text is withheld." + contentWarning, inputSchema: z.object({ id, ...paging, lang: z.union([lang, z.literal("all")]).optional() }), annotations: readOnly, ...readScope },
     async (args) => read("tomola_thread", () => {
       const selectedLang = displayLang(args.lang === "all" ? undefined : args.lang);
-      return buildThreadMarkdown(db, args.id, { readingMethod: "mcp", page: args.page, lang: args.lang === "all" ? "all" : selectedLang, displayLang: selectedLang, sentences: true, k: null, readerId: principal?.userId });
+      return buildThreadMarkdown(db, args.id, { evidence: null, readingMethod: "mcp", page: args.page, lang: args.lang === "all" ? "all" : selectedLang, displayLang: selectedLang, sentences: true, k: null, readerId: principal?.userId });
     }));
   server.registerTool("tomola_latest", { description: "Recent topics, optionally a source-language feed; filters and activity/new-post/Insightful ordering match the screen." + contentWarning, inputSchema: z.object({ ...paging, sourceLang: lang.optional(), asks: z.boolean().optional(), long: z.boolean().optional(), order: z.enum(["created", "activity", "insightful"]).optional() }), annotations: readOnly, ...readScope },
     async (args) => read("tomola_latest", () => buildListMarkdown(db, principal?.profile ?? null, args.sourceLang ? { kind: "area", lang: args.sourceLang } : { kind: "latest" }, { ...args, lang: displayLang(args.lang), k: null })));
@@ -122,7 +122,7 @@ function createTomolaMcpServer(db: Db, principal: McpPrincipal | null, onBusy?: 
       return buildChangesMarkdown(db, { since, cursor, k: null });
     }));
     server.registerTool("tomola_stance_counts", { description: "Current aggregate stance counts and daily reason lottery, identical to the screen for every reader. No per-language counts or the member's own stance." + contentWarning, inputSchema: z.object({ id, lang: lang.optional() }), annotations: readOnly, ...readScope }, async (args) => read("tomola_stance_counts", async () => {
-      const counts = await buildStancesMarkdown(db, args.id, { kind: "member", userId: principal.userId });
+      const counts = await buildStancesMarkdown(db, args.id, { kind: "member", userId: principal.userId }, { evidence: null });
       if (counts === null || counts.includes("hidden: true")) return counts;
       const selectedLang = displayLang(args.lang);
       const panel = await loadReasonsPanel(db, args.id, { viewer: { userId: principal.userId, scope: NO_SCOPE }, lang: selectedLang });

@@ -229,10 +229,10 @@ describe("fallback to the secondary engine", () => {
     expect(titles.get(id)).toMatchObject({ kind: "primary", engine: "claude", fallback: true });
     const fr = await loadTitleDisplays(db, [topic], { readLangs: ["fr"], displayLang: "fr" });
     expect(fr.get(id)).toMatchObject({ kind: "primary", engine: "gemini", fallback: false });
-    const md = (await buildThreadMarkdown(db, id, { page: 1, lang: "en", sentences: false, k: null }))!;
+    const md = (await buildThreadMarkdown(db, id, { evidence: null, page: 1, lang: "en", sentences: false, k: null }))!;
     const translation = parseBlocks(md).find((b) => b.fm.type === "translation")!;
     expect(translation.fm).toMatchObject({ lang: "en", status: "machine", engine: "claude", model: "c-model", fallback: true });
-    const frMd = parseBlocks((await buildThreadMarkdown(db, id, { page: 1, lang: "fr", sentences: false, k: null }))!).find((b) => b.fm.type === "translation")!;
+    const frMd = parseBlocks((await buildThreadMarkdown(db, id, { evidence: null, page: 1, lang: "fr", sentences: false, k: null }))!).find((b) => b.fm.type === "translation")!;
     expect(frMd.fm).not.toHaveProperty("fallback");
   });
 });

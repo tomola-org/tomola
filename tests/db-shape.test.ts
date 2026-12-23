@@ -64,7 +64,7 @@ it("excludes closed-village topics, replies and translations from every public r
   await db.insert(entryReferences).values({ sourceEntryId: open.id, targetEntryId: reply.id });
   expect((await listTopics(db)).topics.map(row => row.id)).toEqual([open.id]);
   expect(await getThread(db, closed.id, { viewer: { userId: "place_writer", scope: { operator: true, langs: [] } } })).toBeNull();
-  expect(await buildThreadMarkdown(db, closed.id, { page: 1, lang: "en", sentences: false, k: null, readerId: "place_writer" })).toBeNull();
+  expect(await buildThreadMarkdown(db, closed.id, { evidence: null, page: 1, lang: "en", sentences: false, k: null, readerId: "place_writer" })).toBeNull();
   expect((await listRelatedDiscussions(db, open.id, { readLangs: ["en"], displayLang: "en" })).rows).toEqual([]);
   expect(await listAlternativeRefs(db, open.id)).toEqual([]);
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), "closed-place-export-"));

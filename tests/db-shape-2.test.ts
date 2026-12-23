@@ -58,7 +58,7 @@ it("does not reveal private topics through follows or standalone stance and rela
   const w = await world();
   for (const topic of [w.secret, w.noSlug]) {
     expect(await setFollow(w.db, w.owner, topic.id, true, { viewer: { userId: w.owner, scope: { operator: true, langs: [] } } })).toEqual({ ok: false, error: "not_found" });
-    expect(await buildStancesMarkdown(w.db, topic.id, { kind: "member", userId: w.owner })).toBeNull();
+    expect(await buildStancesMarkdown(w.db, topic.id, { kind: "member", userId: w.owner }, { evidence: null })).toBeNull();
     expect(await buildRelatedMarkdown(w.db, topic.id, { page: 1, lang: "ja", k: null })).toBeNull();
   }
 });

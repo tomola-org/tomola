@@ -25,7 +25,7 @@ const must = (result: { ok: true; id: number } | { ok: false; error: string }) =
 const topic = async () => must(await createTopic(db, "writer", { lang: "ja", title: "返信の跡", body: "本文" }));
 const reply = async (threadId: number, parentId?: number) => must(await createReply(db, "writer", threadId, { lang: "ja", body: "PRIVATE-REPLY-BODY", parentId }));
 async function markdown(threadId: number, page = 1) {
-  const text = await buildThreadMarkdown(db, threadId, { page, lang: "all", sentences: true, k: null });
+  const text = await buildThreadMarkdown(db, threadId, { evidence: null, page, lang: "all", sentences: true, k: null });
   if (text === null) throw new Error("missing Markdown thread");
   return parseThreadBlocks(text);
 }
@@ -51,7 +51,7 @@ describe("deleted reply placeholders", () => {
     expect(saved.body).toBe("PRIVATE-REPLY-BODY");
     await softDeleteEntry(db, t);
     expect(await getThread(db, t)).toBeNull();
-    expect(await buildThreadMarkdown(db, t, { page: 1, lang: null, sentences: false, k: null })).toBeNull();
+    expect(await buildThreadMarkdown(db, t, { evidence: null, page: 1, lang: null, sentences: false, k: null })).toBeNull();
   });
 
   it.each([false, true])("retains a redacted parent while its child is undeleted (hidden child: %s)", async hidden => {

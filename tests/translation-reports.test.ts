@@ -197,7 +197,7 @@ describe("resolving a report with a human translation", () => {
     expect(saved.html).toContain("TRANSLATION END");
     expect(saved.cardHtml).not.toContain("TRANSLATION END");
     expect((await shown(db, topicId, "th")).translation?.html).toContain("TRANSLATION END");
-    const twin = await buildThreadMarkdown(db, topicId, { page: 1, lang: "th", sentences: false, k: null, readerId: "u2" });
+    const twin = await buildThreadMarkdown(db, topicId, { evidence: null, page: 1, lang: "th", sentences: false, k: null, readerId: "u2" });
     expect(twin).toContain(text);
     const exported = await offlineMarkdown(text, { page: "article.md", lang: "th", extension: "md", posts: new Map(), documents: new Set() });
     expect(exported).toContain("TRANSLATION END");

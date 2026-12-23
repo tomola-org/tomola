@@ -71,7 +71,7 @@ export type EntryHistory = {
 
 // Only the selected surviving version and its surviving predecessor leave the
 // server. Tombstones and the index never carry original text or mention data.
-export function readEntryHistory(db: Db, id: number, viewerId: string | null, version?: string, screen = false, evidence: SessionEvidence = null): Promise<EntryHistory | null> {
+export function readEntryHistory(db: Db, id: number, viewerId: string | null, evidence: SessionEvidence, version?: string, screen = false): Promise<EntryHistory | null> {
   // One snapshot keeps current text, revision times and tombstones consistent
   // without introducing reader locks into the topic → reply write order.
   return db.transaction(tx => readHistory(tx, id, viewerId, version, screen, evidence), { isolationLevel: "repeatable read", accessMode: "read only" });
