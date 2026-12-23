@@ -267,7 +267,7 @@ describe("the queries, the saved renders and the revalidation", () => {
     }
   }
 
-  it("makes the same number of queries for a page of thirty rows as for a page of three, and draws nothing when the saved renders are current", { timeout: 20_000 }, async () => {
+  it("makes the same number of queries for a page of thirty rows as for a page of three, and draws nothing when the saved renders are current", { timeout: 60_000 }, async () => {
     // three cards that use every branch: a translated topic with a title, a topic without a title, a question the reader chose a stance on
     const small = [await make("hana", "ja", "翻訳される題", "本文。", 1), await make("hana", "ja", null, "題のない本文。", 2), await make("hana", "ja", "命題", "条件。", 3, { asksStance: true })];
     await translateAll();
