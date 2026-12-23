@@ -3422,7 +3422,6 @@
   "nushi_workshop_return": "Revenez à l’éditeur et expliquez vos hypothèses avec vos propres mots.",
   "nushi_private_report_consent": "J’accepte d’envoyer cette question ou ce brouillon ainsi que sa réponse et sa destination aux opérateurs pour examen et conservation pendant {days} jours.",
   "nushi_back_village": "Retour au village",
-  "nav_open_operator": "Ouvrir les pages de gestion",
   "invites_use_operator": "Utiliser les fonctions de gestion",
   "reauth_for_operator": "Confirmez votre identité en tant que {who} pour accéder aux fonctions de gestion.",
   "operator_contact_admin": "Aucune méthode de vérification n’est disponible. Contactez la personne qui administre le serveur.",

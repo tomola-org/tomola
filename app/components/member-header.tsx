@@ -95,7 +95,7 @@ export function MemberHeader({ data, sideNavigation = false, whyLink = false }: 
           <DropdownMenuItem render={<Link to="/settings/stances" />}>{labels.nav_stances}</DropdownMenuItem>
           <DropdownMenuItem render={<Link to={withSettingsReturn("/settings", settingsReturnTo)} />}>{labels.nav_settings}</DropdownMenuItem>
           {data.canInvite && <DropdownMenuItem render={<Link to="/invites/new" />}>{labels.nav_invite}</DropdownMenuItem>}
-          {data.canVerifyOperator && <DropdownMenuItem render={<Link to={reauthenticationPath("/mod", "operator")} />}>{labels.nav_open_operator}</DropdownMenuItem>}
+          {data.canVerifyOperator && <DropdownMenuItem render={<Link to={reauthenticationPath("/mod", "operator")} />}>{labels.nav_admin}</DropdownMenuItem>}
           <LocaleMenu />
           <Form method="post" action="/logout"><DropdownMenuItem nativeButton render={<button type="submit" />}>{labels.nav_logout}</DropdownMenuItem></Form>
           {data.isModerator && <DropdownMenuGroup className="sm:hidden" data-mobile-admin>

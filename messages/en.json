@@ -3366,7 +3366,6 @@
   "nushi_workshop_return": "Return to the editor and explain your assumptions in your own words.",
   "nushi_private_report_consent": "I agree to send this question or draft and its answer and destination to the operators for review and storage for {days} days.",
   "nushi_back_village": "Back to the village",
-  "nav_open_operator": "Open operator pages",
   "invites_use_operator": "Use operator features",
   "reauth_for_operator": "Verify your identity as {who} to use operator features.",
   "operator_contact_admin": "No verification method is available. Contact the server administrator.",

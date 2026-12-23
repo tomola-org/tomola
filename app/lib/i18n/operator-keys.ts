@@ -139,7 +139,6 @@ export const OPERATOR_ONLY_KEYS: ReadonlySet<string> = new Set([
   "nav_connection",
   "nav_invitations",
   "nav_metrics",
-  "nav_open_operator",
   "invites_use_operator",
   "reauth_for_operator",
   "operator_contact_admin",

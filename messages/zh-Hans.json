@@ -2706,7 +2706,6 @@
   "nushi_workshop_return": "返回编辑器，用你自己的话解释你的前提假设。",
   "nushi_private_report_consent": "我同意将此问题或草稿连同其回答和发布位置发送给运营方供其审核，并保存 {days} 天。",
   "nushi_back_village": "返回该村",
-  "nav_open_operator": "打开运营管理页面",
   "invites_use_operator": "使用运营管理功能",
   "reauth_for_operator": "请验证您是 {who}，以使用运营管理功能。",
   "operator_contact_admin": "没有可用的身份验证方式。请联系服务器管理员。",

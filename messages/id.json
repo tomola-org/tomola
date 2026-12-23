@@ -3310,7 +3310,6 @@
   "nushi_workshop_return": "Kembali ke editor dan jelaskan asumsi Anda dengan kata-kata Anda sendiri.",
   "nushi_private_report_consent": "Saya setuju untuk mengirim pertanyaan atau draf ini beserta jawaban dan tujuannya kepada pengelola untuk ditinjau dan disimpan selama {days} hari.",
   "nushi_back_village": "Kembali ke desa",
-  "nav_open_operator": "Buka halaman pengelola",
   "invites_use_operator": "Gunakan fitur pengelola",
   "reauth_for_operator": "Verifikasi identitas Anda sebagai {who} untuk menggunakan fitur pengelola.",
   "operator_contact_admin": "Tidak ada metode verifikasi yang tersedia. Hubungi administrator server.",

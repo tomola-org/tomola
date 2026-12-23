@@ -42,7 +42,7 @@ test("an email login needs a passkey to open operator pages and resume pending a
     await loginWithMagicLink(page, email);
     await expect(page.locator('[data-member-menu-trigger][title="@reauth_operator"]')).toBeVisible();
     await openUserMenu(page);
-    await page.getByRole("menuitem", { name: m.nav_open_operator, exact: true }).click();
+    await page.getByRole("menuitem", { name: m.nav_admin, exact: true }).click();
     await expect(page).toHaveURL("/login?reauth=operator&next=%2Fmod");
     await installPasskey(page, email);
     await verifyIdentity(page);

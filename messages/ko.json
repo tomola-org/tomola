@@ -3237,7 +3237,6 @@
   "nushi_workshop_return": "에디터로 돌아가 전제를 자신의 말로 설명하세요.",
   "nushi_private_report_consent": "이 질문 또는 초안과 해당 답변 및 게시 대상을 검토를 위해 운영자에게 전송하고 {days}일 동안 보관하는 데 동의합니다.",
   "nushi_back_village": "빌리지로 돌아가기",
-  "nav_open_operator": "운영 화면 열기",
   "invites_use_operator": "운영자 기능 사용",
   "reauth_for_operator": "운영자 기능을 사용하려면 {who} 님의 본인 확인이 필요합니다.",
   "operator_contact_admin": "사용할 수 있는 본인 확인 수단이 없습니다. 서버 관리자에게 문의하세요.",
