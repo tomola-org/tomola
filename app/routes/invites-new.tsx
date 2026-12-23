@@ -25,7 +25,7 @@ import { invitationNoteText, INVITATION_NOTE_MAX } from "~/lib/invitation-note";
 import { canCreateInvitations } from "~/lib/invitation-permissions.server";
 import { reauthenticationPath } from "~/lib/reauth";
 import { isOperatorEmail } from "~/lib/operators.server";
-import { createOperatorInvitations, OPERATOR_INVITATION_BATCH_MAX, parseInvitationEmails, type OperatorInvitationStatus } from "~/lib/operator-invitations.server";
+import { createOperatorInvitations, INVITATION_INPUT_KIB, parseInvitationEmails, type OperatorInvitationStatus } from "~/lib/operator-invitations.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { LANG_LABELS } from "~/lib/languages";
 import { getLocale } from "~/paraglide/runtime.js";
@@ -40,7 +40,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   if (!canCreateInvitations(operator)) await requireOperatorAccess(request);
   const rows = await listInvitations(db, { createdBy: user.id, includeUnresolved: operator });
   // Account identities linked to recipient addresses are operator-only data.
-  return { operator, canVerifyOperator: !operator && isOperatorEmail(user.email), mailLanguages: operator ? enabledLangs() : [], locale: getLocale(), batchMax: OPERATOR_INVITATION_BATCH_MAX,
+  return { operator, canVerifyOperator: !operator && isOperatorEmail(user.email), mailLanguages: operator ? enabledLangs() : [], locale: getLocale(), inputKiB: INVITATION_INPUT_KIB,
     villages: await signupVillageChoices(db, user.id), ttlDays: INVITATION_TTL_DAYS, invitations: rows.map(({ id, email, status, deliveryStatus, createdAt, expiresAt }) => ({
       id, email, status, deliveryStatus: operator ? deliveryStatus : null, createdAt: createdAt.toISOString(), expiresAt: expiresAt.toISOString() })) };
 }
@@ -56,8 +56,7 @@ export async function action({ request }: Route.ActionArgs) {
     return redirect("/invites/shared", { status: 303, headers: headers() });
   }
   const emailValues = form.getAll("email").map(String);
-  const multipleEmails = emailValues.length > 1 || emailValues.some(value => value.split(/[\s,;]+/u).filter(Boolean).length > 1);
-  const emails = parseInvitationEmails(emailValues);
+  const multipleEmails = !operator && (emailValues.length > 1 || emailValues.some(value => value.split(/[\s,;]+/u).filter(Boolean).length > 1));
   // Reject forged operator fields before the ordinary invitation-visibility gate.
   if (!operator && (intent === "reissue" || multipleEmails || form.has("sendEmail") || form.has("mailLocale"))) {
     await redirectUnverifiedOperator(request);
@@ -78,6 +77,8 @@ export async function action({ request }: Route.ActionArgs) {
     } else {
       const note = invitationNoteText(form.get("note") ?? "");
       if (note === null) return { url: null, error: "invalid_note" as const };
+      const emails = parseInvitationEmails(emailValues);
+      if (!emails) return data({ url: null, error: "input_too_large" as const }, { status: 413 });
       if (!emails.length) return { url: null, error: "invalid_email" as const };
       const locale = mailLocale(form.get("mailLocale") ?? getLocale());
       if (!locale) return data({ url: null, error: "invalid_mail_locale" as const }, { status: 400 });
@@ -131,7 +132,7 @@ export default function InvitesNew({ actionData, loaderData }: Route.ComponentPr
           {loaderData.operator ? <Textarea name="email" required rows={5} className="block w-full" aria-describedby="bulk-email-help" /> : <Input name="email" type="email" required className="block w-full" />}
         </FieldLabel></Field>
         {loaderData.operator && <>
-          <p id="bulk-email-help" className="ui-help text-muted-foreground">{m.invites_bulk_help({ max: loaderData.batchMax })}</p>
+          <p id="bulk-email-help" className="ui-help text-muted-foreground">{m.invites_bulk_help({ max: loaderData.inputKiB })}</p>
           <FieldSet className="peer gap-2">
             <FieldLegend>{m.invites_bulk_delivery()}</FieldLegend>
             <div className="flex items-start gap-2">
@@ -173,7 +174,7 @@ export default function InvitesNew({ actionData, loaderData }: Route.ComponentPr
       {actionData?.error === "invalid_village" && <p role="alert" className="text-destructive">{m.error_generic()}</p>}
       {actionData?.error === "rate_limited" && <p className="text-destructive">{m.invites_rate_limited()}</p>}
       {actionData?.error === "bulk_rate_limited" && <p role="alert" className="text-destructive">{m.invites_bulk_remaining({ remaining: "remaining" in actionData ? actionData.remaining : 0 })}</p>}
-      {actionData?.error === "too_many" && <p role="alert" className="text-destructive">{m.invites_bulk_too_many({ max: loaderData.batchMax })}</p>}
+      {actionData?.error === "input_too_large" && <p role="alert" className="text-destructive">{m.invites_bulk_too_many({ max: loaderData.inputKiB })}</p>}
       {(actionData?.error === "invalid_mail_locale" || actionData?.error === "invalid_operator_request") && <p role="alert" className="text-destructive">{m.error_generic()}</p>}
       {results && <section aria-label={m.invites_bulk_results()} className="space-y-2">
         <h2 className="text-xl font-semibold">{m.invites_bulk_results()}</h2>

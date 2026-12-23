@@ -95,9 +95,29 @@ it("splits whitespace, commas and semicolons, normalizes case, and deduplicates"
     .toEqual(["a@example.com", "b@example.com", "c@example.com"]);
 });
 
-it("rejects 21 distinct recipients before creating or charging anything", async () => {
+it("applies the daily allowance only to new invitations in a longer list", async () => {
+  const existing = "already_invited@example.com";
+  await createInvitation(h.db, { email: existing, createdBy: h.ids.bulk_operator });
+  const fresh = Array.from({ length: 20 }, (_, i) => `new_${i}@example.com`);
+  const email = ["bulk_registered@example.com", existing, ...fresh].join("\n");
+  expect(await post({ email, sendEmail: "1", mailLocale: "en" })).toMatchObject({ error: null });
+  expect(box.sent.map(mail => mail.to)).toEqual(fresh);
+  expect(await allowance()).toBe(20);
+  expect(await post({ email, sendEmail: "1", mailLocale: "en" })).toMatchObject({ error: null });
+  expect(box.sent).toHaveLength(20);
+});
+
+it("bounds the pasted bytes across fields before removing duplicates", async () => {
+  const field = "a@example.com " + "　".repeat(1400);
+  expect(await post({ email: [field, field], sendEmail: "1", mailLocale: "en" }))
+    .toMatchObject({ data: { error: "input_too_large" }, init: { status: 413 } });
+  expect(await allowance()).toBe(0);
+  expect(box.sent).toEqual([]);
+});
+
+it("reports all available slots without partly issuing an oversized batch", async () => {
   expect(await post({ email: Array.from({ length: 21 }, (_, i) => `batch_${i}@example.com`).join("\n"), sendEmail: "1", mailLocale: "en" }))
-    .toMatchObject({ error: "too_many" });
+    .toMatchObject({ data: { error: "bulk_rate_limited", remaining: 20 }, init: { status: 429 } });
   expect(await pending()).toEqual([]);
   expect(await allowance()).toBe(0);
   expect(box.sent).toEqual([]);

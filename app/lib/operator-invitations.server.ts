@@ -1,11 +1,11 @@
-import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Db } from "./db/client.server";
-import { invitations, profiles, user, villages } from "./db/schema";
+import { invitations, profiles, suspendedEmailHashes, user, villages } from "./db/schema";
 import { isDeletedIdentity } from "./deleted-member";
 import { parseEmail } from "./email";
 import { createSignupInvitation } from "./signup-village.server";
 import { normalizeEmail } from "./invitations.server";
-import { isSuspendedDeletedAddress } from "./suspended-email.server";
+import { suspendedEmailHash } from "./suspended-email.server";
 import { hitRateLimit, MEMBER_RATE_LIMITS, type RateLimitResult } from "./rate-limit.server";
 import { inviteUrl } from "./site-url";
 import { lockEmailAddresses } from "./auth/email-address.server";
@@ -14,14 +14,16 @@ import { sendMail } from "./mail/mail.server";
 import { signupInvitationMail } from "./mail/signup-invitation.server";
 import type { Locale } from "~/paraglide/runtime.js";
 
-export const OPERATOR_INVITATION_BATCH_MAX = 20;
-export function parseInvitationEmails(values: readonly string[]): string[] {
+// Bound address locks and lookup parameters independently of the daily issuance budget.
+export const INVITATION_INPUT_KIB = 8;
+export function parseInvitationEmails(values: readonly string[]): string[] | null {
+  if (Buffer.byteLength(values.join("\n")) > INVITATION_INPUT_KIB * 1024) return null;
   return [...new Set(values.flatMap(value => value.split(/[\s,;]+/u)).filter(Boolean).map(normalizeEmail))];
 }
 
 export type OperatorInvitationStatus = "sent" | "created" | "member" | "existing" | "ineligible" | "invalid" | "self" | "send_failed" | "unknown" | "changed";
 export type OperatorInvitationResult = { email: string; status: OperatorInvitationStatus; url?: string };
-type BatchError = "changed" | "too_many" | "invalid_village" | "rate_limited";
+type BatchError = "changed" | "invalid_village" | "rate_limited";
 type BatchOutcome = { error: null; results: OperatorInvitationResult[] } | { error: BatchError; rate?: RateLimitResult };
 class BatchRejected extends Error {
   constructor(readonly reason: BatchError, readonly rate?: RateLimitResult) { super(reason); }
@@ -67,7 +69,6 @@ const pending = (id: string, actorId: string, email: string) => and(
 );
 
 export async function createOperatorInvitations(db: Db, actor: { id: string; email: string }, request: Batch | { reissueId: string }): Promise<BatchOutcome> {
-  if ("emails" in request && request.emails.length > OPERATOR_INVITATION_BATCH_MAX) return { error: "too_many" };
   let batch;
   try {
     batch = await db.transaction(async tx => {
@@ -77,25 +78,29 @@ export async function createOperatorInvitations(db: Db, actor: { id: string; ema
       const emails = [...new Set(input.emails.map(normalizeEmail))];
       // Profile -> sorted address keys -> village, as in account deletion.
       // Classify only after competing operators have committed.
-      await lockEmailAddresses(tx, emails);
+      const valid = new Set(emails.filter(parseEmail));
+      const addresses = [...valid];
+      await lockEmailAddresses(tx, addresses);
       const now = new Date();
+      const held = await tx.select({ hash: suspendedEmailHashes.hash }).from(suspendedEmailHashes)
+        .where(and(inArray(suspendedEmailHashes.hash, addresses.map(suspendedEmailHash)), gt(suspendedEmailHashes.expiresAt, now)));
+      const members = await tx.select({ email: sql<string>`lower(${user.email})` }).from(user)
+        .where(inArray(sql`lower(${user.email})`, addresses));
+      const existing = await tx.select({ email: invitations.email }).from(invitations).where(and(
+        inArray(invitations.email, addresses), active(now), "reissueId" in request ? ne(invitations.id, request.reissueId) : undefined,
+      ));
+      const heldHashes = new Set(held.map(row => row.hash));
+      const registered = new Set(members.map(row => row.email));
+      const invited = new Set(existing.map(row => row.email));
       const results: OperatorInvitationResult[] = [];
       const eligible: string[] = [];
       for (const email of emails) {
         let status: OperatorInvitationStatus | null = null;
         if (email === normalizeEmail(actor.email)) status = "self";
-        else if (isDeletedIdentity(undefined, email) || await isSuspendedDeletedAddress(tx, email, now)) status = "ineligible";
-        else if (!parseEmail(email)) status = "invalid";
-        else {
-          const [member] = await tx.select({ id: user.id }).from(user).where(sql`lower(${user.email}) = ${email}`).limit(1);
-          if (member) status = "member";
-          else {
-            const [existing] = await tx.select({ id: invitations.id }).from(invitations).where(and(
-              eq(invitations.email, email), active(now), "reissueId" in request ? ne(invitations.id, request.reissueId) : undefined,
-            )).limit(1);
-            if (existing) status = "existing";
-          }
-        }
+        else if (isDeletedIdentity(undefined, email) || heldHashes.has(suspendedEmailHash(email))) status = "ineligible";
+        else if (!valid.has(email)) status = "invalid";
+        else if (registered.has(email)) status = "member";
+        else if (invited.has(email)) status = "existing";
         if (status) results.push({ email, status });
         else eligible.push(email);
       }
@@ -157,5 +162,6 @@ export async function createOperatorInvitations(db: Db, actor: { id: string; ema
       batch.results.push({ email: invitation.email, status: "sent" });
     }
   }
-  return { error: null, results: batch.emails.map(email => batch.results.find(result => result.email === email)!) };
+  const byEmail = new Map(batch.results.map(result => [result.email, result]));
+  return { error: null, results: batch.emails.map(email => byEmail.get(email)!) };
 }
