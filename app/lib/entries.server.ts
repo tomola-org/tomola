@@ -5,7 +5,6 @@ import { readNushiAnswer } from "./nushi.server";
 import { resolvePostLanguage } from "./lang-detect";
 import { retainedAuthorColumn } from "./deleted-member.server";
 import { DELETED_MEMBER_ID } from "./deleted-member";
-import { withinEditGrace } from "./entry-history.server";
 import { inspectEntrySpam, lockAbuseWriter } from "./moderation-automation.server";
 import { safeErrorText } from "~/lib/error-text.server";
 import { syncMediaReferences } from "~/lib/media-references.server";
@@ -69,7 +68,7 @@ export type EntryView = {
   // The value from frontmatter or the API; null when none was stated (posts written on screen carry none).
   aiAssistance: AiAssistance | null;
   createdAt: Date;
-  // Last versioned edit; null during the initial correction window.
+  // Last edit, or null if the post has never been edited.
   editedAt: Date | null;
   // Current source revision (title/body/language), used to identify translations of the current source.
   sourceHash: string | null;
@@ -502,13 +501,9 @@ async function createReplyImplementation<E extends string>(
       .update(entries)
       .set({
         replyCount: sql`${entries.replyCount} + 1`,
-        historyStartedAt: sql`coalesce(${entries.historyStartedAt}, ${now.toISOString()}::timestamptz)`,
         lastActivityAt: sql`greatest(${entries.lastActivityAt}, ${now.toISOString()}::timestamptz)`,
       })
       .where(eq(entries.id, threadId));
-    if (parentId !== null) await tx.update(entries)
-      .set({ historyStartedAt: sql`coalesce(${entries.historyStartedAt}, ${now.toISOString()}::timestamptz)` })
-      .where(eq(entries.id, parentId));
     // The replier follows the topic they replied to (unless they took it off). Then the notifications, in the same transaction: the author of the topic and of the replied-to reply,
     // then the followers of the topic (notifyForNewEntry: a reply notification is sent instead of followed_thread, never both; the author is never notified).
     const followed = await autoFollow(tx, authorId, threadId, now);
@@ -715,9 +710,8 @@ export async function applyEntryEdit(
     // cardHtml: the card version of a topic body (null for a reply, or when the body was not cut).
     after: { title: string | null; body: string; lang?: string; langCode?: string | null; langSource?: LangSource; html: string; cardHtml?: string | null; bindings?: SavedMentionBinding[]; preparedRender?: PreparedEntryRender };
     tagChange?: { to: StanceTag | null };
-    coalesceHistory?: boolean;
   },
-): Promise<{ revisionId: number | null; sourceHash: string; mentions: MentionTargets }> {
+): Promise<{ revisionId: number; sourceHash: string; mentions: MentionTargets }> {
   const { entryId, editorId, now, before, after } = input;
   const lang = after.lang ?? before.lang;
   const languageChanged = lang !== before.lang;
@@ -731,7 +725,7 @@ export async function applyEntryEdit(
   const rendered = after.preparedRender
     ? await renderEntryForWrite(after.preparedRender, { id: entryId, kind: entry.kind as "topic" | "reply", body: after.body, lang }, bindings, mentions)
     : await renderEntryHtml(entry.kind as "topic" | "reply", entryId, after.body, lang, mentions);
-  const [revision] = input.coalesceHistory ? [] : await tx
+  const [revision] = await tx
     .insert(entryRevisions)
     .values({ entryId, title: before.title, body: before.body, mentionRevision: entry.mentionRevision, editedAt: now, editorId })
     .returning({ id: entryRevisions.id });
@@ -752,8 +746,7 @@ export async function applyEntryEdit(
       html: rendered.cacheable === false ? null : rendered.html,
       cardHtml: rendered.cacheable === false ? null : rendered.cardHtml,
       htmlVersion: RENDER_VERSION,
-      editedAt: input.coalesceHistory ? null : now,
-      // Even a coalesced edit changes the Markdown feed and manifest.
+      editedAt: now,
       metaChangedAt: sql`greatest(coalesce(${entries.metaChangedAt}, ${now.toISOString()}::timestamptz), ${now.toISOString()}::timestamptz)`,
       updatedAt: now,
       ...(input.tagChange ? { stanceTag: input.tagChange.to, metaChangedAt: sql`greatest(coalesce(${entries.metaChangedAt}, ${now.toISOString()}::timestamptz), ${now.toISOString()}::timestamptz)` } : {}),
@@ -762,7 +755,7 @@ export async function applyEntryEdit(
   await syncEntryReferences(tx, entryId, now);
   await syncMediaReferences(tx, entryId, after.body, rendered.html);
   await syncYoutubeReferences(tx, entryId, videoIdsInHtml(rendered.html), now);
-  if (before.deletedAt) return { revisionId: revision?.id ?? null, sourceHash: hash, mentions };
+  if (before.deletedAt) return { revisionId: revision.id, sourceHash: hash, mentions };
   // Rebuild sentence boundaries. Carry unchanged-field translations into the new source revision for title-only/body-only edits without retranslation or marking stale.
   // If the body changed, remove its disagreements. Keep remaining human translations and mark them stale;
   // retranslate primary/secondary for the new revision. Hide primary translations with a different source_hash until retranslated.
@@ -785,7 +778,7 @@ export async function applyEntryEdit(
   }
   // An alternative framing's title change alters the original's Markdown list. Hidden alternatives are absent from that list, so they do not change the original.
   if ((before.title !== after.title || languageChanged) && !before.hiddenAt) await touchAltOriginal(tx, entryId, now);
-  return { revisionId: revision?.id ?? null, sourceHash: hash, mentions };
+  return { revisionId: revision.id, sourceHash: hash, mentions };
 }
 
 // Validate title/body for moderator fixes (fixEntry), using editEntry topic rules: lengths, single-line title, no NUL. Callers check renderability after locking the row.
@@ -915,7 +908,6 @@ async function editEntryImplementation(
       before: { title: current.title, body: current.body, sourceHash: current.sourceHash, lang: current.lang, hiddenAt: current.hiddenAt },
       after: { title, body, lang, ...(language && lang !== current.lang ? { langCode: language.langCode, langSource: "explicit" as const } : {}), html: "", preparedRender },
       tagChange: tagChanged ? { to: nextTag } : undefined,
-      coalesceHistory: await withinEditGrace(tx, entryId, now),
     });
     const spamHidden = await inspectEntrySpam(tx, { id: entryId, authorId: editorId, body, sourceHash: sourceHash(title, body, lang) }, now);
     // The author's edit of the body: a member who is named now and was not told before is told (a member told before is not told again, even if the mention was removed

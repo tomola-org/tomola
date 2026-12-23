@@ -24,15 +24,15 @@ async function fixture(options: Parameters<typeof nushiFixture>[0] = {}) {
   const [answer] = await f.db.select().from(nushiAnswers);
   return { ...f, answer };
 }
-async function edit(f: Awaited<ReturnType<typeof fixture>>, id = f.source, coalesce = false) {
+async function edit(f: Awaited<ReturnType<typeof fixture>>, id = f.source, immediate = false) {
   const [entry] = await f.db.select().from(entries).where(eq(entries.id, id));
   expect(await editEntry(f.db, entry.authorId, id, { title: entry.title, body: entry.body + " Updated timing.", lang: entry.lang },
-    { now: new Date(entry.createdAt.getTime() + (coalesce ? 1000 : 3_600_000)) })).toMatchObject({ ok: true, changed: true });
+    { now: new Date(entry.createdAt.getTime() + (immediate ? 1000 : 3_600_000)) })).toMatchObject({ ok: true, changed: true });
 }
-it.each(["source", "topic", "caller"])("retains the original answer with a warning after a public %s edit", async kind => {
+it.each(["source", "immediate", "topic", "caller"])("retains the original answer with a warning after a public %s edit", async kind => {
   const f = await fixture();
   let id = f.source, answerId = f.answer.id;
-  if (kind !== "source") {
+  if (kind === "topic" || kind === "caller") {
     const call = await createReply(f.db, "nushi-caller", f.topic, { body: "@nushi orchard", lang: "en" });
     if (!call.ok) throw new Error(call.error);
     const [request] = await f.db.select().from(nushiRequests).where(eq(nushiRequests.entryId, call.id));
@@ -41,7 +41,7 @@ it.each(["source", "topic", "caller"])("retains the original answer with a warni
     answerId = answer.id; id = kind === "topic" ? f.topic : call.id;
   }
   const original = await readNushiAnswer(f.db, answerId);
-  await edit(f, id);
+  await edit(f, id, kind === "immediate");
   const view = await readNushiAnswer(f.db, answerId);
   expect(view).toMatchObject({ hidden: false, sourcesChanged: true });
   if (!view || view.hidden || !original || original.hidden) throw new Error("Answer hidden");
@@ -115,8 +115,11 @@ it.each(["deleted", "hidden", "private", "moved", "author", "history", "coalesce
   if (kind === "history") {
     await edit(f);
     await f.db.update(entryRevisions).set({ deletedAt: new Date() }).where(eq(entryRevisions.entryId, f.source));
-  } else if (kind === "coalesced") await edit(f, f.source, true);
-  else if (kind === "private") await f.db.update(villages).set({ kind: "closed" }).where(eq(villages.id, f.village.id));
+  } else if (kind === "coalesced") {
+    // Older edits may have replaced the source without saving a revision.
+    await edit(f);
+    await f.db.delete(entryRevisions).where(eq(entryRevisions.entryId, f.source));
+  } else if (kind === "private") await f.db.update(villages).set({ kind: "closed" }).where(eq(villages.id, f.village.id));
   else if (kind === "moved") {
     const [village] = await f.db.insert(villages).values({ kind: "open", slug: "other-stale-village" }).returning();
     await f.db.update(entries).set({ villageId: village.id }).where(eq(entries.id, f.source));

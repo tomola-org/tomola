@@ -321,9 +321,8 @@ describe("editing the title of a topic", () => {
     const removed = await topicRow(db, id);
     expect(removed.title).toBeNull();
     expect(removed.sourceHash).toBe(hash0);
-    // Both corrections are inside the initial grace window; translations still update.
     const revisions = await db.select().from(entryRevisions).where(eq(entryRevisions.entryId, id)).orderBy(entryRevisions.id);
-    expect(revisions).toEqual([]);
+    expect(revisions.map(r => r.title)).toEqual([null, added.title]);
   });
 
   it("does not show the translation of an old title (even a human one) after the title is removed", async () => {

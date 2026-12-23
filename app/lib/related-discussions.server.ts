@@ -44,9 +44,7 @@ export async function lockReferenceTopics(db: Tx, opts: { entryId?: number; thre
   const own = opts.threadId ?? (entry ? entry.threadId ?? entry.id : null);
   const pairs = opts.entryId ? await referencePairs(db, opts.entryId) : [];
   const links = opts.body === undefined ? [] : await resolvedTargets(db, opts.body, own);
-  // Always lock the owning topic before a reply. Reply creation also updates
-  // its parent's history latch, so deletion must not hold that parent while
-  // waiting for the topic, even when neither post contains a reference.
+  // Lock the owning topic before the reply even when neither post contains a reference.
   const ids = [...new Set([...(own === null ? [] : [own]), ...pairs.flatMap(pair => [pair.sourceTopicId, pair.targetTopicId]), ...links.map(link => link.topicId)])].sort((a, b) => a - b);
   if (ids.length) await db.select({ id: entries.id }).from(entries).where(inArray(entries.id, ids)).orderBy(asc(entries.id)).for("no key update");
 }

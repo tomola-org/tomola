@@ -3,9 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { appeals, entries, entryMentionSnapshots, entryRevisions, jobs, memberSignatures, moderationActions, reports, translationRevisions, translations, villages, votes } from "~/lib/db/schema";
+import { appeals, entries, entryMentionSnapshots, entryRevisions, jobs, memberSignatures, moderationActions, reports, translationRevisions, translations, villages } from "~/lib/db/schema";
 import { createReply, createTopic, editEntry, softDeleteEntry } from "~/lib/entries.server";
-import { deleteEntryRevision, EDIT_GRACE_MS, readEntryHistory } from "~/lib/entry-history.server";
+import { deleteEntryRevision, readEntryHistory } from "~/lib/entry-history.server";
 import { historyDiff } from "~/lib/history-diff.server";
 import { buildHistoryMarkdown } from "~/lib/md/history.server";
 import { buildMemberExport } from "~/lib/exports.server";
@@ -35,7 +35,7 @@ async function edit(id: number, text: string, now = minute(31), kind: "topic" | 
   const result = await editEntry(h.db, author, id, { title: kind === "topic" ? "Revised title" : null, body: text }, { now, kind });
   expect(result).toMatchObject({ ok: true, changed: true });
 }
-const revisions = (id: number) => h.db.select().from(entryRevisions).where(eq(entryRevisions.entryId, id));
+const revisions = (id: number) => h.db.select().from(entryRevisions).where(eq(entryRevisions.entryId, id)).orderBy(entryRevisions.id);
 
 beforeAll(async () => {
   h = await setupRouteHarness();
@@ -76,22 +76,24 @@ describe("published edit history", () => {
     expect(markdown).not.toContain("Current text.");
   });
 
-  it("coalesces edits strictly before 30 minutes while retaining source jobs and mention updates", async () => {
+  it("keeps the published source from the first correction and skips unchanged saves", async () => {
     const id = await topic();
-    await edit(id, "First correction. @history_reader", minute(10));
-    await edit(id, "Second correction. @history_reader", at(EDIT_GRACE_MS - 1));
-    expect(await revisions(id)).toEqual([]);
+    const first = "First correction. @history_reader";
+    await edit(id, first, at(1));
+    expect(await editEntry(h.db, author, id, { title: "Revised title", body: first }, { now: at(2) }))
+      .toMatchObject({ ok: true, changed: false });
+    await edit(id, "Second correction. @history_reader", at(3));
+    expect((await revisions(id)).map(r => r.body)).toEqual([body, first]);
     const [row] = await h.db.select().from(entries).where(eq(entries.id, id));
-    expect(row.editedAt).toBeNull(); expect(row.mentionRevision).toBe(2); expect(row.sourceHash).toBeTruthy();
+    expect(row).toMatchObject({ editedAt: at(3), mentionRevision: 2 });
+    expect(row.sourceHash).toBeTruthy();
     expect((await h.db.select().from(jobs)).some(j => (j.payload as { entryId?: number }).entryId === id)).toBe(true);
-    await edit(id, "At the boundary.", at(EDIT_GRACE_MS));
-    expect((await revisions(id)).map(r => r.body)).toEqual(["Second correction. @history_reader"]);
     const history = await readEntryHistory(h.db, id, null, null, "current");
-    expect(history?.versions.map(v => v.at)).toEqual([start.toISOString(), at(EDIT_GRACE_MS).toISOString()]);
-    expect(history?.selected?.previous?.body).toBe("Second correction. @history_reader");
+    expect(history?.versions.map(v => v.at)).toEqual([start, at(1), at(3)].map(t => t.toISOString()));
+    expect(history?.selected?.previous?.body).toBe(first);
   });
 
-  it.each(["reply", "vote"])("ends grace irreversibly after the first %s, including its removal", async reaction => {
+  it.each(["reply", "vote"])("keeps the original after a %s is removed", async reaction => {
     const id = await topic();
     if (reaction === "reply") {
       const reply = await createReply(h.db, reader, id, { body: "A response.", lang: "en" }, { now: minute(1) });
@@ -105,22 +107,12 @@ describe("published edit history", () => {
     expect(await revisions(id)).toHaveLength(1);
   });
 
-  it("preserves a reaction recorded before the history latch when it is removed", async () => {
-    const id = await topic();
-    await h.db.insert(votes).values({ entryId: id, voterId: reader, voterArea: "ja", createdAt: minute(1) });
-    expect(await setVote(h.db, reader, id, false, { now: minute(2) })).toMatchObject({ ok: true, changed: true });
-    const [row] = await h.db.select().from(entries).where(eq(entries.id, id));
-    expect(row.historyStartedAt).toEqual(minute(1));
-    await edit(id, "After removing an existing reaction.", minute(3));
-    expect(await revisions(id)).toHaveLength(1);
-  });
-
   it("uses the same rules on replies, including replies to replies", async () => {
     const id = await topic();
     const reply = await createReply(h.db, author, id, { body: "Initial reply.", lang: "en" }, { now: start });
     if (!reply.ok) throw new Error(reply.error);
     await edit(reply.id, "Corrected reply.", minute(1), "reply");
-    expect(await revisions(reply.id)).toEqual([]);
+    expect((await revisions(reply.id)).map(r => r.body)).toEqual(["Initial reply."]);
     const child = await createReply(h.db, reader, id, { body: "Child response.", lang: "en", parentId: reply.id }, { now: minute(2) });
     expect(child.ok).toBe(true);
     await edit(reply.id, "Reply after engagement.", minute(3), "reply");
@@ -239,7 +231,7 @@ describe("published edit history", () => {
     }
   });
 
-  it.each(["topic", "reply", "root"])("preserves edits during grace and prevents deletion while the %s is hidden", async hidden => {
+  it.each(["topic", "reply", "root"])("preserves edits and prevents deletion while the %s is hidden", async hidden => {
     const id = await topic();
     const reply = hidden === "topic" ? null : await createReply(h.db, author, id, { body: "Hidden reply source.", lang: "en" }, { now: start });
     if (reply && !reply.ok) throw new Error(reply.error);
@@ -254,7 +246,7 @@ describe("published edit history", () => {
     expect(await deleteEntryRevision(h.db, author, target, revision.id)).toEqual({ ok: true });
   });
 
-  it.each(["topic", "reply"] as const)("preserves a reported %s during grace without exposing the report through deletion controls", async kind => {
+  it.each(["topic", "reply"] as const)("preserves a reported %s without exposing the report through deletion controls", async kind => {
     const id = await topic();
     const reply = kind === "reply" ? await createReply(h.db, author, id, { body: "Reported reply.", lang: "en" }, { now: start }) : null;
     if (reply && !reply.ok) throw new Error(reply.error);

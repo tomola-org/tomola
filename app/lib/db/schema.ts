@@ -596,9 +596,9 @@ export const entries = pgTable(
     // The database records local publication independently of the original date supplied on import.
     // Older entries have no known publication time. Edits leave this unchanged.
     publishedAt: timestamp("published_at", { withTimezone: true }).default(sql`statement_timestamp()`),
-    // Time of the last versioned body or title edit. Initial grace-window corrections leave this null.
+    // Time of the last versioned body or title edit.
     editedAt: timestamp("edited_at", { withTimezone: true }),
-    // First reply or Insightful mark. Never cleared when the reaction is removed.
+    // Unused. Retained for older deployments that track the first reaction.
     historyStartedAt: timestamp("history_started_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     // Time moderation hid the entry (reset to null when unhidden). Show hidden content only to its author, assigned moderators, and operators
@@ -847,7 +847,7 @@ export const topicMoves = pgTable("topic_moves", {
   check("topic_moves_distinct", sql`${t.fromVillageId} <> ${t.toVillageId}`),
 ]);
 
-// Pre-edit revisions. Outside the initial grace window, preserve the previous title and body before replacing them.
+// Pre-edit revisions. Preserve the previous title and body before replacing them.
 // editedAt and editorId identify the time and actor of the edit that replaced this revision.
 export const entryRevisions = pgTable(
   "entry_revisions",

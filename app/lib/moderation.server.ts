@@ -546,7 +546,7 @@ async function fixEntryImplementation(
       before: { title: entry.title, body: entry.body, sourceHash: entry.sourceHash, lang: entry.lang, hiddenAt: entry.hiddenAt },
       after: { title: text.title, body: text.body, html: rendered.html, cardHtml: rendered.cardHtml },
     });
-    if (revisionId === null) throw new Error("Moderator corrections must preserve a revision");
+
     const [action] = await tx
       .insert(moderationActions)
       .values({ action: "fix_entry", targetEntryId: entry.id, reason: "other", note: checked.note, actorId: actor.id, actedAsOperator: actor.scope.operator, revisionId, createdAt: now })

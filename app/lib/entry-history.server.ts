@@ -9,21 +9,6 @@ import { sourceHash } from "./source-hash.server";
 import { canSeeHidden, getViewer } from "./roles.server";
 import { publicTopicPlace, rootTopic, rootTopicOn } from "./visibility.server";
 
-export const EDIT_GRACE_MS = 30 * 60_000;
-
-// The caller holds the entry's write lock. Existing reactions also close the
-// window on upgraded databases; the latch survives subsequent removals.
-export async function withinEditGrace(db: Db, id: number, now: Date): Promise<boolean> {
-  const [row] = await db.select({ createdAt: entries.createdAt, editedAt: entries.editedAt, started: entries.historyStartedAt,
-    hidden: sql<boolean>`${entries.hiddenAt} is not null or ${rootTopic.hiddenAt} is not null`,
-    reported: sql<boolean>`exists (select 1 from reports where reports.entry_id = entries.id and reports.status = 'open')`,
-    engaged: sql<boolean>`exists (select 1 from votes where votes.entry_id = entries.id) or exists (select 1 from entries reply where reply.thread_id = entries.id or reply.parent_id = entries.id)`,
-    revised: sql<boolean>`exists (select 1 from entry_revisions where entry_revisions.entry_id = entries.id)`,
-  }).from(entries).innerJoin(rootTopic, rootTopicOn()).where(eq(entries.id, id));
-  return !!row && !row.hidden && !row.reported && !row.started && !row.engaged && !row.revised && !row.editedAt
-    && now.getTime() >= row.createdAt.getTime() && now.getTime() - row.createdAt.getTime() < EDIT_GRACE_MS;
-}
-
 export function historyPath(kind: string, id: number): string { return `/${kind === "topic" ? "t" : "c"}/${id}/history`; }
 
 // A completed appeal releases its evidence; unresolved actions and pending

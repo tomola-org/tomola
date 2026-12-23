@@ -21,13 +21,9 @@ describe.skipIf(!REAL_PG_URL)("vote visibility serialization", { tags: ["postgre
     const reply = await createReply(first, "concurrent-owner", topic.id, { body: "Concurrent reply votes", lang: "en" });
     if (!reply.ok) throw new Error(reply.error);
     // Topic votes already serialize on the listing counter. A reply has no
-    // counter row, isolating the entry visibility/history lock from that wait.
+    // counter row, isolating the entry visibility lock from that wait.
     const entryId = reply.id;
-    // Concurrent first reactions establish the latch before later votes share
-    // their locks. Neither adding nor removing may rewrite an existing latch.
     expect(await Promise.all([setVote(first, "concurrent-first", entryId, true), setVote(second, "concurrent-second", entryId, true)])).toMatchObject([{ ok: true }, { ok: true }]);
-    const [before] = await first.select({ started: entries.historyStartedAt }).from(entries).where(eq(entries.id, entryId));
-    expect(before.started).not.toBeNull();
     for (const on of [false, true]) {
       const held = holdTx(first, tx => setVote(tx, "concurrent-first", entryId, on));
       await held.ready;
@@ -36,8 +32,6 @@ describe.skipIf(!REAL_PG_URL)("vote visibility serialization", { tags: ["postgre
       } finally { await held.rollback(); }
       expect(await setVote(first, "concurrent-first", entryId, on)).toEqual({ ok: true, voted: on, changed: true });
     }
-    const [after] = await first.select({ started: entries.historyStartedAt }).from(entries).where(eq(entries.id, entryId));
-    expect(after.started).toEqual(before.started);
     for (const on of [true, false]) {
       expect(await Promise.all([setVote(first, "concurrent-first", topic.id, on), setVote(second, "concurrent-second", topic.id, on)])).toMatchObject([
         { ok: true, voted: on, changed: true }, { ok: true, voted: on, changed: true },

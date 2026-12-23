@@ -49,14 +49,11 @@ export async function setVote(
   for (let attempt = 0; ; attempt++) {
     try {
       return await db.transaction(async (tx) => {
-        const [history] = await tx.select({ started: entries.historyStartedAt }).from(entries).where(eq(entries.id, entryId));
         const [entry] = await visibilityRead(entryId, () => tx
-          .select({ authorId: entries.authorId, threadId: entries.threadId, hiddenAt: entries.hiddenAt, historyStartedAt: entries.historyStartedAt })
+          .select({ authorId: entries.authorId, threadId: entries.threadId, hiddenAt: entries.hiddenAt })
           .from(entries)
           .where(and(eq(entries.id, entryId), isNull(entries.deletedAt), on ? or(isNotNull(entries.threadId), publicTopicPlace()) : undefined))
-          // Only the first reaction writes the history latch. Later voters
-          // share the visibility lock without serializing with one another.
-          .for(history?.started ? "share" : "no key update", { noWait: true }));
+          .for("share", { noWait: true }));
         if (!entry) return { ok: false as const, error: "not_found" as const };
         // Hidden posts cannot receive new votes, though existing votes may be removed.
         if (on && entry.hiddenAt) return { ok: false as const, error: "not_found" as const };
@@ -71,12 +68,7 @@ export async function setVote(
           const removed = await tx
             .delete(votes)
             .where(and(eq(votes.entryId, entryId), eq(votes.voterId, voterId)))
-            .returning({ entryId: votes.entryId, createdAt: votes.createdAt });
-          // Preserve reactions that predate the history latch, too. Their
-          // timestamps would otherwise disappear when the old row is removed.
-          if (removed.length && !entry.historyStartedAt) await tx.update(entries)
-            .set({ historyStartedAt: removed[0].createdAt })
-            .where(and(eq(entries.id, entryId), isNull(entries.historyStartedAt)));
+            .returning({ entryId: votes.entryId });
           return { ok: true as const, voted: false, changed: removed.length > 0 };
         }
         const [profile] = await tx.select({ homeArea: profiles.homeArea }).from(profiles).where(eq(profiles.userId, voterId));
@@ -86,9 +78,6 @@ export async function setVote(
           .values({ entryId, voterId, voterArea: profile.homeArea, createdAt: opts.now ?? new Date() })
           .onConflictDoNothing()
           .returning({ entryId: votes.entryId });
-        if (added.length && !entry.historyStartedAt) await tx.update(entries)
-          .set({ historyStartedAt: opts.now ?? new Date() })
-          .where(and(eq(entries.id, entryId), isNull(entries.historyStartedAt)));
         return { ok: true as const, voted: true, changed: added.length > 0 };
       });
     } catch (error) {

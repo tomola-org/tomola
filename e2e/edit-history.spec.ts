@@ -90,17 +90,15 @@ test("anonymous history follows public reading and provides Markdown without wri
   } finally { await context.close(); }
 });
 
-test("initial corrections stay in one version until time or a reader reaction closes grace", async ({ page, browser }) => {
+test("the first edit links to history even before any reader reaction", async ({ page, browser }) => {
   const other = await browser.newContext();
   const reader = await other.newPage();
-  const clock = path.join(state().dir, "server-clock.txt");
-  const previous = fs.readFileSync(clock, "utf8");
   const headers = { origin: state().baseURL };
   try {
     await useMember(page, "history_screen_grace_author@example.com");
     await useMember(reader, "history_screen_grace_reader@example.com");
     const create = async () => {
-      const response = await page.request.post("/t/new", { headers, form: { title: "猶予の確認", body: "最初の本文。", lang: "ja" }, maxRedirects: 0 });
+      const response = await page.request.post("/t/new", { headers, form: { title: "公開時の版", body: "最初の本文。", lang: "ja" }, maxRedirects: 0 });
       expect(response.status()).toBe(302);
       const match = /\/t\/(\d+)/.exec(response.headers().location ?? "");
       expect(match).toBeTruthy(); return match![1];
@@ -113,12 +111,10 @@ test("initial corrections stay in one version until time or a reader reaction cl
       await expect(page).toHaveURL(new RegExp(`/t/${id}\\?edited=`));
     };
     const first = await create();
-    await edit(first, "猶予内の本文。");
-    await expect(page.locator(`a[href='/t/${first}/history']`)).toHaveCount(0);
-    fs.writeFileSync(clock, String(Number(previous) + 31 * 60_000));
-    await edit(first, "猶予後の本文。");
-    await expect(page.locator("[data-article-details]").locator(`a[href='/t/${first}/history']`)).toBeVisible();
-    fs.writeFileSync(clock, previous);
+    await edit(first, "最初の修正。");
+    await page.locator(`[data-article-details] a[href='/t/${first}/history']`).click();
+    await page.locator(`ol a[href^='/t/${first}/history/']`).first().click();
+    await expect(page.locator("[data-history-original]")).toContainText("最初の本文。");
     const second = await create();
     await edit(second, "反応前の修正。");
     for (const on of ["1", "0"]) {
@@ -127,5 +123,5 @@ test("initial corrections stay in one version until time or a reader reaction cl
     }
     await edit(second, "取り消された反応の後の修正。");
     await expect(page.locator("[data-article-details]").locator(`a[href='/t/${second}/history']`)).toBeVisible();
-  } finally { fs.writeFileSync(clock, previous); await other.close(); }
+  } finally { await other.close(); }
 });

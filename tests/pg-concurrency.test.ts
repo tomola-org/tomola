@@ -105,9 +105,7 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
   const liveReplies = async (db: Db, topic: number) => Number((await db.select({ c: count() }).from(entries).where(and(eq(entries.threadId, topic), eq(entries.kind, "reply"), isNull(entries.deletedAt))))[0].c);
 
   describe("a reply that is deleted while someone replies to it", () => {
-    // Both operations lock the topic before the reply target. The first waiting
-    // reply finishes before deletion, including its write to the parent's
-    // irreversible edit-history latch.
+    // Both operations lock the topic before the reply target.
     it.each([
       ["the author deletes it", "own"],
       ["the operator deletes it", "operator"],
