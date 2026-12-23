@@ -162,6 +162,87 @@ it("finds late corrections in either language and rechecks the chosen replies wi
   expect(await privateSourcesCurrent(f.db, target, bundle, "ja")).toBe(false);
 });
 
+it.each([
+  { lang: "ja", query: "温度補正についてどのような反論がありますか？", answer: "温度補正は誤り。二重に引いている。", other: "これについてどのような反論がありますか？" },
+  { lang: "en", query: "What do people think about the tax?", answer: "Tax is too high.", other: "What do people think about the plan?" },
+] as const)("finds the only topical reply among common question words in $lang", async ({ lang, query, answer, other }) => {
+  const f = await fixture();
+  await f.db.insert(entries).values(Array.from({ length: 80 }, (_, i) => ({
+    kind: "reply", threadId: f.id, authorId: f.userId, lang, body: i === 30 ? answer : other, sourceHash: `hash-${i}`,
+  })));
+  const bundle = (await postQuestionMaterials(f.db, f.id, lang, { query }))!;
+  expect(bundle.sources.map(s => s.original)).toContain(answer);
+});
+
+it("prefers a short answer to newer long replies that mention the same term repeatedly", async () => {
+  const f = await fixture();
+  const answer = "Tax is too high.";
+  const minutes = "Agenda: tax. ".repeat(10) + "The committee discussed alterations to the park. ".repeat(100);
+  await f.db.insert(entries).values(Array.from({ length: 80 }, (_, i) => ({
+    kind: "reply", threadId: f.id, authorId: f.userId, lang: "en", sourceHash: `hash-${i}`,
+    body: i === 30 ? answer : i >= 40 && i < 60 ? minutes : "A separate issue.",
+  })));
+  const bundle = (await postQuestionMaterials(f.db, f.id, "en", { query: "tax" }))!;
+  expect(bundle.sources.map(s => s.original)).toContain(answer);
+});
+
+it("gives a translated match more space while keeping the opening, recent and fallback replies", async () => {
+  const f = await fixture();
+  const cap = AI_QUESTION_LIMITS.materialChars / 2;
+  const body = "🌏".repeat(4_000);
+  const replies = await f.db.insert(entries).values(Array.from({ length: 41 }, (_, i) => ({
+    kind: "reply", threadId: f.id, authorId: f.userId, lang: "en", body, sourceHash: `hash-${i}`,
+  }))).returning();
+  const match = replies[8];
+  await f.db.insert(translations).values({ entryId: match.id, field: "body", kind: "primary", lang: "ja", text: "温度補正" + body, sourceHash: match.sourceHash });
+  const bundle = (await postQuestionMaterials(f.db, f.id, "ja", { cap, query: "温度補正" }))!;
+  const selected = bundle.sources.filter(s => s.kind === "reply");
+  expect(selected).toHaveLength(AI_QUESTION_LIMITS.replies);
+  const hit = selected.find(s => s.id === `e-${match.id}-body`)!;
+  expect(hit.translation?.text).toContain("温度補正");
+  const size = hit.original.length + hit.translation!.text.length;
+  for (const reply of selected) {
+    expect(reply.original.length).toBeGreaterThan(0);
+    if (reply !== hit) expect(Math.abs(size - 2 * reply.original.length)).toBeLessThanOrEqual(4);
+  }
+  const texts = bundle.sources.flatMap(s => [s.original, s.translation?.text ?? ""]);
+  expect(texts.reduce((sum, text) => sum + text.length, 0)).toBeLessThanOrEqual(cap);
+  for (const text of texts) {
+    expect(text.length).toBeLessThanOrEqual(AI_QUESTION_LIMITS.sourceChars);
+    expect(Buffer.from(text).toString()).toBe(text);
+  }
+});
+
+it("keeps every reply when there is only room for one emoji per reply", async () => {
+  const f = await fixture();
+  const body = "🌏".repeat(100);
+  await f.db.update(entries).set({ body }).where(eq(entries.id, f.id));
+  await f.db.insert(entries).values(Array.from({ length: 41 }, (_, i) => ({
+    kind: "reply", threadId: f.id, authorId: f.userId, lang: "en", body: i === 8 ? body + " tax" : body, sourceHash: `hash-${i}`,
+  })));
+  const cap = 2 * AI_QUESTION_LIMITS.replies * "🌏".length;
+  const bundle = (await postQuestionMaterials(f.db, f.id, "en", { cap, query: "tax" }))!;
+  expect(bundle.sources.filter(s => s.kind === "reply").map(s => s.original)).toEqual(Array(AI_QUESTION_LIMITS.replies).fill("🌏"));
+});
+
+it("stops reading a long thread when the request is aborted during a batch", async () => {
+  const controller = new AbortController();
+  let replyIds: number[] = [];
+  let readsAfterAbort = 0;
+  const f = await fixture({ logQuery(_sql, params) {
+    if (controller.signal.aborted) readsAfterAbort++;
+    else if (replyIds.some(id => params.includes(id))) controller.abort();
+  } });
+  const replies = await f.db.insert(entries).values(Array.from({ length: 80 }, (_, i) => ({
+    kind: "reply", threadId: f.id, authorId: f.userId, lang: "en", body: `Note ${i}`, sourceHash: `hash-${i}`,
+  }))).returning();
+  replyIds = replies.map(r => r.id);
+  const now = new Date();
+  await expect(privateQuestionMaterials(f.db, { kind: "post", id: f.id }, "en", "tax",
+    { env, now, clock: () => now, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  expect(readsAfterAbort).toBe(0);
+});
+
 it("shares a tight text budget across the post and replies, preserving paired translations and Unicode", async () => {
   const f = await fixture();
   const cap = AI_QUESTION_LIMITS.materialChars / 2;

@@ -94,7 +94,7 @@ function limitSources(inputs: readonly AiQuestionSource[], moreReplies: boolean,
 // Only redistribute when the selected discussion would overflow. Reserve half
 // for the post and supplement and half for replies. Either can use the other's
 // spare space. Within each group short sources release their unused share first.
-function threadShares(sources: AiQuestionSource[], cap: number) {
+function threadShares(sources: AiQuestionSource[], cap: number, matched: ReadonlySet<string>) {
   const length = (s: AiQuestionSource) => Math.min(s.original.length, AI_QUESTION_LIMITS.sourceChars)
     + Math.min(s.translation?.text.length ?? 0, AI_QUESTION_LIMITS.sourceChars);
   const post = sources.filter(s => s.kind !== "reply");
@@ -103,16 +103,24 @@ function threadShares(sources: AiQuestionSource[], cap: number) {
   const postChars = total(post), replyChars = total(replies);
   if (!replies.length || postChars + replyChars <= cap) return;
   const shares = new Map<AiQuestionSource, number>();
-  function divide(group: AiQuestionSource[], budget: number) {
-    group.sort((a, b) => length(a) - length(b)).forEach((source, index) => {
-      const share = Math.min(length(source), Math.floor(budget / (group.length - index)));
+  function divide(group: AiQuestionSource[], budget: number, matches?: ReadonlySet<string>) {
+    // A matched reply gets two shares. Keep the even split if weighting
+    // could leave a field without room for one full Unicode character.
+    const weighted = matches?.size && budget >= (group.length + matches.size) * (group.some(s => s.translation) ? 4 : 2);
+    const weight = (source: AiQuestionSource) => weighted && matches.has(source.id) ? 2 : 1;
+    let units = weighted ? group.length + matches.size : group.length;
+    // Satisfy the smallest demand per share first to release spare space.
+    group.sort((a, b) => length(a) / weight(a) - length(b) / weight(b));
+    for (const source of group) {
+      const share = Math.min(length(source), Math.floor(budget * weight(source) / units));
       shares.set(source, share);
       budget -= share;
-    });
+      units -= weight(source);
+    }
   }
   const postBudget = Math.min(postChars, Math.max(Math.ceil(cap / 2), cap - replyChars));
   divide(post, postBudget);
-  divide(replies, cap - postBudget);
+  divide(replies, cap - postBudget, matched);
   return shares;
 }
 
@@ -120,8 +128,9 @@ const readableThread = (topicId: number) => and(eq(rootTopic.id, topicId), eq(ro
 
 // Reserve the opening and the latest replies before ranking the middle. Keep
 // private words in memory, including when matching a displayed translation.
-// Read text in batches so that only IDs and scores grow with thread length.
-async function selectThreadReplies(db: Db, topicId: number, language: Lang, query: string) {
+// Keep match references across batches so we can compute document frequencies
+// over the whole middle without retaining the text or reading it again.
+async function selectThreadReplies(db: Db, topicId: number, language: Lang, query: string, signal?: AbortSignal) {
   const limit = AI_QUESTION_LIMITS.replies;
   const filter = and(readableThread(topicId), eq(entries.threadId, topicId), eq(entries.kind, "reply"));
   const rows = await db.select({ id: entries.id }).from(entries).innerJoin(rootTopic, rootTopicOn())
@@ -134,32 +143,49 @@ async function selectThreadReplies(db: Db, topicId: number, language: Lang, quer
   const middle = ids.slice(first, -recent).reverse();
   const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
   const words = new Intl.Segmenter(language, { granularity: "word" }).segment(normalize(query));
-  const terms = [...new Set(Array.from(words).filter(word => word.isWordLike).map(word => word.segment))];
-  const scores = new Map<number, number>();
-  if (terms.length) {
+  type Candidate = { score: number; norm: number };
+  const hits = new Map<string, Candidate[]>();
+  for (const word of words) if (word.isWordLike) hits.set(word.segment, []);
+  const candidates = new Map<number, Candidate>();
+  const score = (id: number) => candidates.get(id)?.score ?? 0;
+  if (hits.size) {
     for (let i = 0; i < middle.length; i += limit) {
+      signal?.throwIfAborted();
       const batch = await db.select({ id: entries.id, body: entries.body, lang: entries.lang, sourceHash: entries.sourceHash })
         .from(entries).innerJoin(rootTopic, rootTopicOn()).where(and(filter, inArray(entries.id, middle.slice(i, i + limit))));
+      signal?.throwIfAborted();
       const translations = await loadMdTranslations(db, batch.map(row => ({ id: row.id, lang: row.lang as SourceLang, sourceHash: row.sourceHash })), language);
+      signal?.throwIfAborted();
       for (const row of batch) {
         const text = normalize([row.body, translations.shown.get(row.id)?.[0]?.text].join("\n"));
-        scores.set(row.id, terms.reduce((score, term) => score + (text.includes(term) ? term.length : 0), 0));
+        const candidate = { score: 0, norm: Math.sqrt(text.length) };
+        candidates.set(row.id, candidate);
+        for (const [term, matches] of hits) if (text.includes(term)) matches.push(candidate);
       }
     }
+    // Count a term once per reply across both languages. Normalize by the
+    // square root of text length to discount incidental matches in long replies.
+    for (const matches of hits.values()) {
+      if (!matches.length) continue;
+      const idf = Math.log(candidates.size / matches.length);
+      for (const candidate of matches) candidate.score += idf / candidate.norm;
+    }
     // A stable sort lets recent replies take tied and unclaimed places.
-    middle.sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0));
+    middle.sort((a, b) => score(b) - score(a));
   }
-  return { ids: [...ids.slice(0, first), ...middle.slice(0, limit - first - recent), ...ids.slice(-recent)], more: true };
+  const chosen = middle.slice(0, limit - first - recent);
+  const matched = new Set(chosen.filter(id => score(id) > 0));
+  return { ids: [...ids.slice(0, first), ...chosen, ...ids.slice(-recent)], more: true, matched };
 }
 
-type PostOptions = { topicOnly?: boolean; cap?: number; replyIds?: number[]; query?: string };
+type PostOptions = { topicOnly?: boolean; cap?: number; replyIds?: number[]; query?: string; signal?: AbortSignal };
 
 async function readPostSources(db: Db, topicId: number, language: Lang, options: PostOptions) {
   if (!await readableQuestionPost(db, topicId)) return null;
   const selectedIds = options.topicOnly ? [] : options.replyIds;
-  const { ids, more } = selectedIds === undefined
-    ? await selectThreadReplies(db, topicId, language, options.query ?? "")
-    : { ids: selectedIds.slice(0, AI_QUESTION_LIMITS.replies), more: selectedIds.length > AI_QUESTION_LIMITS.replies };
+  const { ids, more, matched } = selectedIds === undefined
+    ? await selectThreadReplies(db, topicId, language, options.query ?? "", options.signal)
+    : { ids: selectedIds.slice(0, AI_QUESTION_LIMITS.replies), more: selectedIds.length > AI_QUESTION_LIMITS.replies, matched: undefined };
   // Read the final post and replies from one statement snapshot, rechecking
   // visibility and restoring chronological order independently of ranking.
   const rows = await db.select(columns).from(entries).innerJoin(rootTopic, rootTopicOn())
@@ -174,6 +200,7 @@ async function readPostSources(db: Db, topicId: number, language: Lang, options:
     loadReplyLocations(db, [topicId], selected.map(row => row.id)),
   ]);
   const sources: AiQuestionSource[] = [];
+  const matchedSources = new Set<string>();
   for (const row of rows) {
     const location = row.kind === "topic" ? { state: "visible" as const, href: `/t/${topicId}` } : locations.get(row.id);
     if (location?.state !== "visible") continue;
@@ -182,8 +209,10 @@ async function readPostSources(db: Db, topicId: number, language: Lang, options:
       const original = row[field];
       if (!original?.trim()) continue;
       const translated = field === "title" ? tr?.title : tr?.text;
+      const id = `e-${row.id}-${field}`;
+      if (matched?.has(row.id)) matchedSources.add(id);
       sources.push({
-        id: `e-${row.id}-${field}`, kind: row.kind === "topic" ? "post" : "reply", field,
+        id, kind: row.kind === "topic" ? "post" : "reply", field,
         author: authorLabel(row.handle), lang: row.langCode ?? row.lang, sourceHash: row.sourceHash,
         original, href: location.href, placement: row.placement, authorId: row.authorId,
         ...(tr && translated?.trim() ? { translation: { text: translated, lang: language, stale: tr.stale } } : {}),
@@ -193,14 +222,14 @@ async function readPostSources(db: Db, topicId: number, language: Lang, options:
   const material = await readPostAiMaterial(db, topicId);
   if (material) sources.splice(topic.title ? 2 : 1, 0, { id: `m-${topicId}-${material.version}`, kind: "material", field: "body",
     placement: topic.placement, authorId: topic.authorId, author: material.author, lang: material.lang, original: material.body, href: `/t/${topicId}/ai-materials`, sourceHash: `${material.instanceId}:${material.version}`, ...(material.lang !== language ? { quoteLanguage: language } : {}) });
-  return { sources: await projectSources(sources), more, targetPlacement: topic.placement };
+  return { sources: await projectSources(sources), more, matchedSources, targetPlacement: topic.placement };
 }
 
 export async function postQuestionMaterials(db: Db, topicId: number, language: Lang, options: PostOptions = {}): Promise<AiQuestionMaterials | null> {
   const post = await readPostSources(db, topicId, language, options);
   if (!post) return null;
   const cap = options.cap ?? AI_QUESTION_LIMITS.materialChars;
-  const shares = options.replyIds ? undefined : threadShares(post.sources, cap);
+  const shares = options.replyIds ? undefined : threadShares(post.sources, cap, post.matchedSources);
   return { ...limitSources(post.sources, post.more, cap, shares), targetPlacement: post.targetPlacement };
 }
 
@@ -238,7 +267,7 @@ export async function privateQuestionMaterials(db: Db, target: import("./ai-ques
   const village = villageId ? await questionVillage(db, villageId) : null;
   if (target.kind === "village" && !village) return options.workshop ? { sources: [], scope: { sources: 0, replies: 0, truncated: false }, targetPlacement: target.id } : null;
   const thread = target.kind === "post" ? await postQuestionMaterials(db, target.id, language,
-    { query, cap: village ? AI_QUESTION_LIMITS.materialChars / 2 : undefined }) : null;
+    { query, signal: options.signal, cap: village ? AI_QUESTION_LIMITS.materialChars / 2 : undefined }) : null;
   if (!village) return thread;
   const queryText = clipQuestionText(query, 200);
   const ids = new Set<number>();
