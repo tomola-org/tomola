@@ -595,6 +595,7 @@
   "mod_tab_handled": "已处理",
   "mod_tab_review": "需确认的字符",
   "mod_review_intro": "最近 {days} 天内更新过、含有屏幕上不可见的格式字符（例如文字方向控制符）的帖子。这些是需要人来确认的候选，并非已认定的问题，也不会被自动隐藏。此列表不会保存，因此无法得知哪些已确认过。",
+  "mod_review_older": "上次更新在 {days} 天以前且包含不可见格式字符的帖子。请逐条检查。系统不会自动隐藏内容，也不会保存列表。",
   "mod_review_empty": "已检查的帖子中，没有含此类字符的帖子。",
   "mod_review_reason_bidi_control": "文字方向控制符：{count}",
   "mod_review_reason_tag_characters": "标签字符：{count}",

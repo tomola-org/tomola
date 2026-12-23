@@ -63,7 +63,17 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   const tab = params.get("tab") === "handled" ? "handled" : params.get("tab") === "review" ? "review" : "open";
   // Posts with format characters to check: a read-only list that is not saved. It stands apart from the report cards.
   if (tab === "review") {
-    const review = await listUnicodeReviewCandidates(db, scope, { viewerId: user.id, cursor: parseUnicodeReviewCursor(params.get("cursor")) });
+    // Keep the same cutoff when crossing from recent updates to older ones.
+    const start = Date.parse(params.get("reviewAt") ?? "");
+    const now = Number.isFinite(start) && start > 0 && start <= Date.now() ? new Date(start) : new Date();
+    const older = params.get("older") === "1";
+    const page = await listUnicodeReviewCandidates(db, scope, {
+      viewerId: user.id, cursor: parseUnicodeReviewCursor(params.get("cursor")), now, older,
+    });
+    const next = new URLSearchParams({ tab: "review", reviewAt: now.toISOString() });
+    if (older || !page.cursor) next.set("older", "1");
+    if (page.cursor) next.set("cursor", page.cursor);
+    const review = { ...page, older, next: page.cursor || !older ? `/mod?${next}` : null };
     return { nushi, tab, operator: scope.operator, maxDays: 0, cards: [], page: 1, hasNext: false, review, inspectedMedia, inspectedId };
   }
   // Hide reports against the viewer's own posts, which they may not moderate.
@@ -237,7 +247,7 @@ export default function Mod({ loaderData, actionData }: Route.ComponentProps) {
       )}
       {review && <section aria-labelledby="mod-review-heading" className="space-y-3">
         <h2 id="mod-review-heading" className="sr-only">{m.mod_tab_review()}</h2>
-        <p className="ui-help text-muted-foreground">{m.mod_review_intro({ days: UNICODE_REVIEW_DAYS })}</p>
+        <p className="ui-help text-muted-foreground">{review.older ? m.mod_review_older({ days: UNICODE_REVIEW_DAYS }) : m.mod_review_intro({ days: UNICODE_REVIEW_DAYS })}</p>
         {review.items.length === 0 && <p>{m.mod_review_empty()}</p>}
         <ul className="space-y-2">
           {review.items.map((item) => <li key={item.entryId} className="flex flex-wrap items-center gap-x-2 rounded border p-3 ui-meta">
@@ -249,7 +259,7 @@ export default function Mod({ loaderData, actionData }: Route.ComponentProps) {
           </li>)}
         </ul>
         {review.scanLimited && <p role="status">{m.mod_review_scan_limited({ count: UNICODE_REVIEW_SCAN_LIMIT })}</p>}
-        {review.cursor && <Link className="underline" to={`/mod?tab=review&cursor=${encodeURIComponent(review.cursor)}`}>{m.mod_review_continue()}</Link>}
+        {review.next && <Link className="underline" to={review.next}>{m.mod_review_continue()}</Link>}
       </section>}
       {!review && cards.length === 0 && (tab !== "open" || !nushi?.count) && <p>{tab === "open" ? m.mod_empty() : m.mod_empty_handled()}</p>}
       {cards.map((c) => c.kind === "avatar" ? <AvatarModerationCard key={`avatar-${c.userId}`} card={c} handled={tab === "handled"} returnTo={returnTo} /> : c.kind === "display_name" ? <section key={`name-${c.userId}`} className="space-y-2 rounded border p-4">

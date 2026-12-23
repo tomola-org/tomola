@@ -849,6 +849,7 @@
   "mod_tab_handled": "Đã xử lý",
   "mod_tab_review": "Ký tự cần kiểm tra",
   "mod_review_intro": "Các bài đăng được cập nhật trong {days} ngày qua có chứa các ký tự định dạng không hiển thị trên màn hình (chẳng hạn như kiểm soát hướng văn bản). Đây là các trường hợp để con người kiểm tra, không phải là kết luận vi phạm, và không có nội dung nào bị ẩn tự động. Danh sách này không được lưu, do đó không thể hiển thị nội dung nào đã được kiểm tra.",
+  "mod_review_older": "Các bài viết cập nhật lần cuối cách đây hơn {days} ngày có chứa ký tự định dạng vô hình. Hãy kiểm tra từng bài. Hệ thống không tự động ẩn nội dung hay lưu danh sách này.",
   "mod_review_empty": "Không có bài đăng nào được kiểm tra chứa các ký tự như vậy.",
   "mod_review_reason_bidi_control": "Kiểm soát hướng văn bản: {count}",
   "mod_review_reason_tag_characters": "Ký tự gắn thẻ (tag): {count}",

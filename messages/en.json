@@ -869,6 +869,7 @@
   "mod_tab_handled": "Handled",
   "mod_tab_review": "Characters to check",
   "mod_review_intro": "Posts updated in the last {days} days that contain format characters not visible on screen (such as text direction controls). They are candidates for a person to check, not findings, and nothing is hidden automatically. The list is not saved, so it cannot show what was already checked.",
+  "mod_review_older": "Posts last updated more than {days} days ago that contain invisible format characters. Review them individually. Nothing is hidden automatically and the list is not saved.",
   "mod_review_empty": "None of the posts checked contains such characters.",
   "mod_review_reason_bidi_control": "Text direction controls: {count}",
   "mod_review_reason_tag_characters": "Tag characters: {count}",

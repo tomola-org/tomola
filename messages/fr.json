@@ -889,6 +889,7 @@
   "mod_tab_handled": "Traités",
   "mod_tab_review": "Caractères à vérifier",
   "mod_review_intro": "Publications modifiées au cours des {days} derniers jours qui contiennent des caractères de mise en forme invisibles à l’écran (comme les commandes de sens du texte). Ce sont des éléments à vérifier par une personne, pas des constats, et rien n’est masqué automatiquement. La liste n’est pas enregistrée : elle ne peut pas indiquer ce qui a déjà été vérifié.",
+  "mod_review_older": "Publications mises à jour il y a plus de {days} jours contenant des caractères de formatage invisibles. À vérifier au cas par cas. Rien n’est masqué automatiquement et la liste n’est pas enregistrée.",
   "mod_review_empty": "Aucune des publications vérifiées ne contient de tels caractères.",
   "mod_review_reason_bidi_control": "Commandes de sens du texte : {count}",
   "mod_review_reason_tag_characters": "Caractères d’étiquette : {count}",

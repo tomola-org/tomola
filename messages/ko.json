@@ -850,6 +850,7 @@
   "mod_tab_handled": "처리됨",
   "mod_tab_review": "확인할 문자",
   "mod_review_intro": "최근 {days}일 동안 수정된 게시물 중 화면에 보이지 않는 서식 문자(예: 텍스트 방향 제어)를 포함하는 게시물입니다. 사람이 확인해야 할 후보일 뿐 문제가 확정된 것은 아니며, 자동으로 숨김 처리되지 않습니다. 이 목록은 저장되지 않으므로 이미 확인한 항목을 표시할 수 없습니다.",
+  "mod_review_older": "마지막으로 수정한 지 {days}일이 넘었으며 보이지 않는 서식 문자가 포함된 글입니다. 직접 확인하세요. 자동으로 숨겨지는 글은 없으며 목록은 저장되지 않습니다.",
   "mod_review_empty": "확인한 게시물 중 해당 문자를 포함하는 게시물이 없습니다.",
   "mod_review_reason_bidi_control": "텍스트 방향 제어: {count}",
   "mod_review_reason_tag_characters": "태그 문자: {count}",

@@ -889,6 +889,7 @@
   "mod_tab_handled": "Atendidas",
   "mod_tab_review": "Caracteres para revisar",
   "mod_review_intro": "Publicaciones actualizadas en los últimos {days} días que contienen caracteres de formato no visibles en pantalla (como controles de dirección del texto). Son candidatas para que las revise una persona, no infracciones confirmadas, y nada se oculta automáticamente. La lista no se guarda, por lo que no puede mostrar lo que ya se revisó.",
+  "mod_review_older": "Publicaciones actualizadas por última vez hace más de {days} días que contienen caracteres de formato invisibles. Revísalas una a una. No se oculta nada automáticamente ni se guarda la lista.",
   "mod_review_empty": "Ninguna de las publicaciones revisadas contiene tales caracteres.",
   "mod_review_reason_bidi_control": "Controles de dirección del texto: {count}",
   "mod_review_reason_tag_characters": "Caracteres de etiqueta: {count}",

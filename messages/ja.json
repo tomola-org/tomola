@@ -582,6 +582,7 @@
   "mod_tab_handled": "対応済み",
   "mod_tab_review": "要確認の文字",
   "mod_review_intro": "直近{days}日に更新された投稿のうち、画面では見えない書式の文字（字の向きの制御など）を含むもの。人が確認する候補で、問題と決まったものではなく、自動では何も隠しません。一覧は保存しないので、確認済みかは分かりません。",
+  "mod_review_older": "最終更新が{days}日より前で、画面では見えない書式の文字を含む投稿です。人が確認する候補で、自動では何も隠しません。一覧は保存しません。",
   "mod_review_empty": "確認した投稿に、該当する文字を含むものはありません。",
   "mod_review_reason_bidi_control": "字の向きの制御：{count}",
   "mod_review_reason_tag_characters": "タグ文字：{count}",

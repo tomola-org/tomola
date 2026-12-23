@@ -849,6 +849,7 @@
   "mod_tab_handled": "Selesai ditangani",
   "mod_tab_review": "Karakter yang perlu diperiksa",
   "mod_review_intro": "Unggahan yang diperbarui dalam {days} hari terakhir yang memuat karakter format yang tidak terlihat di layar (seperti pengontrol arah teks). Ini adalah kandidat untuk diperiksa manusia, bukan temuan pelanggaran, dan tidak ada yang disembunyikan secara otomatis. Daftar ini tidak disimpan, sehingga tidak dapat menunjukkan apa yang sudah diperiksa.",
+  "mod_review_older": "Kiriman yang terakhir diperbarui lebih dari {days} hari lalu dan memuat karakter pemformatan tak terlihat. Periksa satu per satu. Tidak ada yang disembunyikan secara otomatis dan daftar ini tidak disimpan.",
   "mod_review_empty": "Tidak ada unggahan yang diperiksa yang memuat karakter semacam itu.",
   "mod_review_reason_bidi_control": "Pengontrol arah teks: {count}",
   "mod_review_reason_tag_characters": "Karakter tag: {count}",

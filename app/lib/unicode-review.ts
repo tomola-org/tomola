@@ -46,7 +46,7 @@ export function unicodeReviewReasons(counts: UnicodeReviewCounts): UnicodeReview
   return UNICODE_REVIEW_REASONS.filter((reason) => (counts[reason] ?? 0) > 0);
 }
 
-// The moderator list reads the posts of the last 30 days, 500 rows per request, and shows 50 matches per request (lib/unicode-review-list.server.ts).
+// The moderator list starts with the last 30 days, reads 500 rows per request, and shows 50 matches per request (lib/unicode-review-list.server.ts).
 // The numbers are here, in code the screen may import, so that the page can state them.
 export const UNICODE_REVIEW_DAYS = 30;
 export const UNICODE_REVIEW_PAGE_SIZE = 50;

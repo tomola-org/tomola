@@ -59,6 +59,13 @@ describe("posts with format characters for a moderator to check", () => {
     expect(ids).toContain(edge.id);
     expect(ids).toContain(edited.id);
     expect(ids).not.toContain(old.id);
+    const hidden = await topic({ body: `hidden${RLO}`, hiddenAt: NOW }, 50);
+    const own = await topic({ body: `own${RLO}`, authorId: "mod" }, 60);
+    const other = await topic({ body: `other${RLO}`, lang: "th" }, 90);
+    const older = await list({ operator: false, langs: ["ja"] }, { viewerId: "mod", older: true });
+    const earlier = older.items.map(i => i.entryId);
+    expect(earlier).toContain(old.id);
+    for (const entry of [hidden, own, other, edge, edited]) expect(earlier).not.toContain(entry.id);
   });
 
   it("looks only at posts anyone could read: not deleted, not hidden, in a topic that is neither, in no closed village", async () => {
@@ -113,18 +120,18 @@ describe("how much one request reads", () => {
     expect(seen).toEqual(rows.map((r) => r.id).reverse());
   });
 
-  it("stops after 500 rows, says it did, and offers the rest", async () => {
+  it.each([false, true])("stops after 500 rows and offers the rest (older: %s)", async older => {
     const [owner] = await db.insert(entries).values({ kind: "topic", authorId: "writer", lang: "vi", title: "t", body: "b", createdAt: new Date(NOW.getTime() - 3 * DAY), updatedAt: new Date(NOW.getTime() - 3 * DAY) }).returning();
-    const base = NOW.getTime() - 2 * DAY;
+    const base = NOW.getTime() - (older ? 90 : 2) * DAY;
     // 520 plain replies written later than the one match: the newest 500 hold no match.
     const [match] = await db.insert(entries).values({ kind: "reply", threadId: owner.id, authorId: "writer", lang: "vi", body: `match${RLO}`, createdAt: new Date(base), updatedAt: new Date(base) }).returning();
     await db.insert(entries).values(Array.from({ length: 520 }, (_, i) => ({ kind: "reply", threadId: owner.id, authorId: "writer", lang: "vi", body: `plain ${i}`, createdAt: new Date(base + (i + 1) * 1000), updatedAt: new Date(base + (i + 1) * 1000) })));
     const scope: ModScope = { operator: false, langs: ["vi"] };
-    const first = await list(scope);
+    const first = await list(scope, { older });
     expect(first.items).toEqual([]);
     expect(first.scanLimited).toBe(true);
     expect(first.cursor).not.toBeNull();
-    const second = await list(scope, { cursor: parseUnicodeReviewCursor(first.cursor) });
+    const second = await list(scope, { older, cursor: parseUnicodeReviewCursor(first.cursor) });
     expect(second.items.map((i) => i.entryId)).toEqual([match.id]);
     expect([second.cursor, second.scanLimited]).toEqual([null, false]);
     expect(UNICODE_REVIEW_SCAN_LIMIT).toBe(500);

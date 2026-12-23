@@ -12,7 +12,7 @@ import { unicodeReviewCounts, UNICODE_REVIEW_DAYS, UNICODE_REVIEW_PAGE_SIZE, UNI
 // function the Markdown twins use. Only posts readable to anyone (not deleted, not hidden, topic neither deleted nor hidden, public place)
 // are looked at; chat, closed villages and member-only places are not. The moderator's own posts are left out, as in the report list.
 
-// The window (30 days), the matches shown per request (50) and the rows read per request (500; a request that reaches it says so and offers the rest) are in lib/unicode-review.ts.
+// The default window (30 days), the matches shown per request (50) and the rows read per request (500; a request that reaches it says so and offers the rest) are in lib/unicode-review.ts.
 
 export type UnicodeReviewItem = { entryId: number; kind: "topic" | "reply"; threadId: number; lang: SourceLang; counts: UnicodeReviewCounts };
 export type UnicodeReviewPage = {
@@ -36,7 +36,7 @@ export function parseUnicodeReviewCursor(raw: string | null): UnicodeReviewCurso
 export async function listUnicodeReviewCandidates(
   db: Db,
   scope: ModScope,
-  opts: { viewerId?: string; cursor?: UnicodeReviewCursor | null; now?: Date } = {},
+  opts: { viewerId?: string; cursor?: UnicodeReviewCursor | null; now?: Date; older?: boolean } = {},
 ): Promise<UnicodeReviewPage> {
   if (!scope.operator && scope.langs.length === 0) return { items: [], cursor: null, scanLimited: false };
   const since = new Date((opts.now ?? new Date()).getTime() - UNICODE_REVIEW_DAYS * 24 * 60 * 60 * 1000);
@@ -49,7 +49,7 @@ export async function listUnicodeReviewCandidates(
     .innerJoin(rootTopic, rootTopicOn())
     .where(and(
       visibleWithTopic(),
-      gte(entries.changedAt, since),
+      opts.older ? lt(entries.changedAt, since) : gte(entries.changedAt, since),
       scope.operator ? undefined : or(inArray(entries.lang, [...scope.langs]), notInArray(entries.lang, [...enabledLangs()])),
       opts.viewerId ? ne(entries.authorId, opts.viewerId) : undefined,
       after,

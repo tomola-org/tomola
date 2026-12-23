@@ -595,6 +595,7 @@
   "mod_tab_handled": "已處理",
   "mod_tab_review": "需確認的字元",
   "mod_review_intro": "最近 {days} 天內更新過、含有畫面上看不見的格式字元（例如文字方向控制字元）的貼文。這些是需要由人確認的候選，並非已認定的問題，也不會自動隱藏。此清單不會儲存，因此無法得知哪些已確認過。",
+  "mod_review_older": "上次更新在 {days} 天以前且包含不可見格式字元的貼文。請逐一檢查。系統不會自動隱藏內容，也不會儲存清單。",
   "mod_review_empty": "已檢查的貼文中，沒有含此類字元的貼文。",
   "mod_review_reason_bidi_control": "文字方向控制字元：{count}",
   "mod_review_reason_tag_characters": "標籤字元：{count}",
