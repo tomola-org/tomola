@@ -21,6 +21,7 @@ export function reauthenticationCancelPath(next: string, mode: Reauthentication)
   // An operator-only destination would immediately reopen the verification screen.
   if (mode === "operator" && /^\/(?:admin|mod|invites\/shared)(?:\/|$)/i.test(url.pathname)) return "/";
   if (mode === "operator" && /^\/invites\/new\/?$/i.test(url.pathname) && operatorOnlyInvitations()) return "/";
+  if (mode === "operator" && /^\/t\/\d+\/edit\/?$/i.test(url.pathname)) return url.pathname.replace(/\/edit\/?$/i, "");
   if (!url.searchParams.has(REAUTH_RETURN_PARAM)) return local;
   url.searchParams.delete(REAUTH_RETURN_PARAM);
   return url.pathname + url.search + url.hash;

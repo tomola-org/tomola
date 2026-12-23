@@ -20,7 +20,7 @@ import type { ShouldRevalidateFunctionArgs } from "react-router";
 import type { Route } from "./+types/mod";
 import { Pagination } from "~/components/pagination";
 import { reasonLabel } from "~/components/reason-label";
-import { requireModerator } from "~/lib/auth/session.server";
+import { redirectUnverifiedOperator, requireMember, requireModerator } from "~/lib/auth/session.server";
 import { safeLocalPath } from "~/lib/display-lang.server";
 import { formString } from "~/lib/entry-form.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
@@ -91,25 +91,38 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
 export async function action({ request }: Pick<Route.ActionArgs, "request">) {
   // Reject changes from cross-site POSTs (CSRF), checking before authentication or input parsing (csrf.server.ts convention).
   assertSameOrigin(request);
-  const { user, db, scope } = await requireModerator(request, { preserveFormAnchor: true });
-  await enforceMemberLimit(db, "mod", user.id);
+  await requireMember(request);
   const form = await request.formData();
   const intent = formString(form, "intent");
+  const avatar = intent === "clear-avatar" || intent === "dismiss-avatar";
+  const displayName = intent === "clear-display-name" || intent === "dismiss-display-name";
+  const village = intent === "village-fix" || intent === "village-end" || intent === "village-dismiss" || intent === "village-clear-icon" || intent === "village-clear-voice";
+  const reactions = intent === "exclude-reactions" || intent === "include-reactions";
+  const returnTo = formString(form, "returnTo");
+  // When both clocks have expired, a moderator login alone cannot authorize these actions.
+  if (avatar || displayName || village || reactions || intent === "delete-media" || intent === "delete") {
+    await redirectUnverifiedOperator(request, { returnTo });
+  }
+  const { user, db, scope } = await requireModerator(request, { returnTo });
+  await enforceMemberLimit(db, "mod", user.id);
   const actor = { id: user.id, scope };
   const reason = formString(form, "reason");
   const note = formString(form, "note");
   // Return destinations must be same-site paths; default to /mod.
-  const back = safeLocalPath(formString(form, "returnTo"));
+  const back = safeLocalPath(returnTo);
   const done = () => redirect(back === "/" ? "/mod" : back);
-  const fail = (error: VillageModerationError, id: number | string) => data({ error, id }, { status: error === "forbidden" ? 403 : error === "stale" ? 409 : 400 });
-  if (intent === "clear-avatar" || intent === "dismiss-avatar") {
+  const fail = async (error: VillageModerationError, id: number | string) => {
+    if (error === "forbidden") await redirectUnverifiedOperator(request, { returnTo });
+    return data({ error, id }, { status: error === "forbidden" ? 403 : error === "stale" ? 409 : 400 });
+  };
+  if (avatar) {
     const reportId = parseIdOrNull(formString(form, "reportId"));
     if (reportId === null) throw data("Bad request", { status: 400 });
     const res = await moderateAvatar(db, actor, { userId: formString(form, "userId"), reportId, version: formString(form, "avatarVersion"), dismiss: intent === "dismiss-avatar", reason, note });
     if (res.ok) throw done();
     return fail(res.error, reportId);
   }
-  if (intent === "clear-display-name" || intent === "dismiss-display-name") {
+  if (displayName) {
     const reportId = parseIdOrNull(formString(form, "reportId"));
     if (reportId === null) throw data("Bad request", { status: 400 });
     const res = await moderateDisplayName(db, actor, { userId: formString(form, "userId"), reportId, version: formString(form, "displayNamesVersion"), dismiss: intent === "dismiss-display-name", reason, note });
@@ -129,7 +142,7 @@ export async function action({ request }: Pick<Route.ActionArgs, "request">) {
     if (!result.ok) return data({ error: result.error, id: "media" }, { status: result.error === "forbidden" ? 403 : result.error === "not_found" ? 404 : 400 });
     throw done();
   }
-  if (intent === "village-fix" || intent === "village-end" || intent === "village-dismiss" || intent === "village-clear-icon" || intent === "village-clear-voice") {
+  if (village) {
     const rawReport = formString(form, "reportId");
     const reportId = rawReport ? parseIdOrNull(rawReport) : undefined;
     const slugTarget = formString(form, "slugTarget");
@@ -155,7 +168,7 @@ export async function action({ request }: Pick<Route.ActionArgs, "request">) {
     return fail(res.error, userId);
   }
   // Exclude stances and 「なるほど」 from counts, or revoke that exclusion. Operators only, checked by the function; submitted from /admin/roles.
-  if (intent === "exclude-reactions" || intent === "include-reactions") {
+  if (reactions) {
     const userId = formString(form, "userId");
     if (userId === "") throw data("Bad request", { status: 400 });
     const res = intent === "exclude-reactions" ? await excludeReactions(db, actor, { userId, reason, note }) : await includeReactions(db, actor, { userId, reason, note });

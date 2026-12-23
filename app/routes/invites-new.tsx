@@ -10,7 +10,7 @@ import { LocalTime } from "~/components/local-time";
 import { Button } from "~/components/ui/button";
 import { data, Form, Link, redirect, useNavigation } from "react-router";
 import type { Route } from "./+types/invites-new";
-import { getRequestOperator, requireMember, requireOperatorAccess, requireWriter } from "~/lib/auth/session.server";
+import { getRequestOperator, redirectUnverifiedOperator, requireMember, requireOperatorAccess, requireWriter } from "~/lib/auth/session.server";
 import { parseEmail } from "~/lib/email";
 import { INVITATION_TTL_DAYS, listInvitations, normalizeEmail, revokeInvitation } from "~/lib/invitations.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
@@ -60,7 +60,7 @@ export async function action({ request }: Route.ActionArgs) {
   const emails = parseInvitationEmails(emailValues);
   // Reject forged operator fields before the ordinary invitation-visibility gate.
   if (!operator && (intent === "reissue" || multipleEmails || form.has("sendEmail") || form.has("mailLocale"))) {
-    if (isOperatorEmail(user.email)) await requireOperatorAccess(request);
+    await redirectUnverifiedOperator(request);
     return data({ url: null, error: "invalid_operator_request" as const }, { status: 400 });
   }
   if (!canCreateInvitations(operator)) await requireOperatorAccess(request);

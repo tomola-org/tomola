@@ -4,7 +4,7 @@ import { LongFormBody } from "~/components/long-form-body";
 import { data, Link, redirect } from "react-router";
 import type { Route } from "./+types/topic-edit";
 import { TopicEntryEditForm } from "~/components/topic-entry-edit-form";
-import { getRequestViewer, requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
+import { getRequestViewer, redirectUnverifiedOperator, requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
 import { entryErrorMessage } from "~/components/entry-fields";
 import { editEntry, getEditableEntry } from "~/lib/entries.server";
 import { formString, readEntryForm } from "~/lib/entry-form.server";
@@ -30,6 +30,7 @@ async function loaderImplementation({ request, params }: Route.LoaderArgs) {
   const { user, db, profile } = await requireMember(request);
   const viewer = await getRequestViewer(request);
   const found = await getEditableEntry(db, user.id, parseId(params.id), { kind: "topic", viewer });
+  if (!found.ok && found.error === "forbidden") await redirectUnverifiedOperator(request);
   if (!found.ok) failure(found.error);
   const { id, kind, lang, title, body, asksStance, mode } = found.entry;
   // The base of the moderator's fix form (see fixEntry): the hash of the text the form was opened on.
@@ -77,6 +78,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     const { title, body, lang } = readEntryForm(form);
     const viewer = await getRequestViewer(request);
     const found = await getEditableEntry(db, user.id, id, { kind: "topic", viewer });
+    if (!found.ok && found.error === "forbidden") await redirectUnverifiedOperator(request);
     if (found.ok && found.entry.mode === "moderator-fix") await requirePrivilegedWriteSession(request);
     const rate = await hitMemberLimit(db, "edit", user.id);
     if (!found.ok) failure(found.error);
@@ -87,7 +89,10 @@ export async function action({ request, params }: Route.ActionArgs) {
       const fixed = await withMemberWrite(db, user.id, request, form, tx => fixEntry(tx, { id: user.id, scope: viewer.scope }, { entryId: id, title, body, note, sourceHash: formString(form, "sourceHash") }));
       if (fixed.ok) throw redirect(`/t/${id}`);
       if (fixed.error === "not_found") failure("not_found");
-      if (fixed.error === "forbidden") failure("forbidden");
+      if (fixed.error === "forbidden") {
+        await redirectUnverifiedOperator(request);
+        failure("forbidden");
+      }
       // A stale form: show the current text (not the moderator's input, which was written over the old text), so the fix is made again knowingly.
       if (fixed.error === "invalid_state") return data({ error: fixed.error, fix: true, values: undefined }, { status: 409 });
       return data({ error: fixed.error, fix: true, values: { title, body, note } }, { status: 400 });

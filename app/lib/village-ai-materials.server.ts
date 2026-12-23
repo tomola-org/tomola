@@ -43,6 +43,7 @@ export async function readVillageAiMaterial(db: Db, villageId: string, viewer?: 
 }
 const fail = (error: "not_found" | "forbidden" | "invalid" | "conflict") => ({ ok: false as const, error });
 type Change = { intent: string; version: number; body: string; note: string; reason: unknown; enabled: boolean };
+export const isMaterialModeration = (intent: string) => ["hide", "unhide", "dismiss"].includes(intent);
 export async function changeVillageAiMaterial(db: Db, viewer: Viewer, villageId: string, input: Change, privileged?: (tx: Tx) => Promise<void>) {
   const prepared = input.intent === "save" ? await preparePostAiMaterial(input.body) : null;
   if (input.intent === "save" && !prepared) return fail("invalid");
@@ -89,11 +90,11 @@ export async function changeVillageAiMaterial(db: Db, viewer: Viewer, villageId:
       await tx.insert(villageAiMaterialReports).values({ villageId, version: old.version, reporterId: viewer.userId, reason: input.reason, note: input.note }).onConflictDoNothing();
       return { ok: true as const };
     }
-    if (!["hide", "unhide", "dismiss"].includes(input.intent) || !materialModerator(viewer, old, owner) || !privileged) return fail("forbidden");
+    if (!isMaterialModeration(input.intent) || !materialModerator(viewer, old, owner) || !privileged) return fail("forbidden");
+    if (input.intent === "unhide" && old.operatorHidden && !viewer.scope.operator) return fail("forbidden");
     await privileged(tx);
     if (input.intent !== "dismiss") {
       const hide = input.intent === "hide";
-      if (!hide && old.operatorHidden && !viewer.scope.operator) return fail("forbidden");
       if (hide === !!old.hiddenAt) return fail("conflict");
       if (!input.note.trim() || input.note.length > 1000) return fail("invalid");
       await tx.update(villageAiMaterials).set({ hiddenAt: hide ? now : null, operatorHidden: hide && viewer.scope.operator, version, updatedAt: now }).where(eq(villageAiMaterials.villageId, villageId));

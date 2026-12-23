@@ -34,7 +34,7 @@ import { tracksNewPosts } from "~/lib/tracks-new-posts";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { PersistentDetails } from "~/components/persistent-details";
 import { memberViewer } from "~/lib/roles.server";
-import { getRequestOperator, getRequestViewer, getReader, requireOperatorAccess, requireWriter } from "~/lib/auth/session.server";
+import { getRequestOperator, getRequestViewer, getReader, redirectUnverifiedOperator, requireWriter } from "~/lib/auth/session.server";
 import { displayLangFor, langCarry, readingLanguageChoice, screenReadLangsFor, villageReaderFor } from "~/lib/display-lang.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { indexingMeta } from "~/lib/search-indexing";
@@ -202,7 +202,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       await enforceMemberLimit(tx, "edit", user.id);
     });
     if (!result.ok && result.error === "forbidden" && !actor.scope.operator && (await villageBySlug(db, params.slug))?.language) {
-      await requireOperatorAccess(request);
+      await redirectUnverifiedOperator(request);
     }
   }
   else if (intent === "end") {

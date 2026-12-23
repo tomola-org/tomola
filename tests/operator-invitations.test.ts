@@ -78,6 +78,9 @@ it("keeps the issuer's live interrupted sends reachable beyond the history limit
 it("requires a recent sign-in before sending a batch of operator invitations", async () => {
   const form = { email: "reauth_invite_a@example.com\nreauth_invite_b@example.com", sendEmail: "1", mailLocale: "en" };
   await withStaleSession(h, "bulk_operator", async () => {
+    expectModerationReauthentication(await h.outcome(() => post({ email: form.email })), "/invites/new", "operator");
+    expectModerationReauthentication(await h.outcome(() => post({ email: "single@example.com", sendEmail: "1" })), "/invites/new", "operator");
+    expectModerationReauthentication(await h.outcome(() => post({ email: "single@example.com", mailLocale: "en" })), "/invites/new", "operator");
     expectModerationReauthentication(await h.outcome(() => post(form)), "/invites/new", "operator");
     expect(await pending()).toEqual([]);
     expect(await allowance()).toBe(0);
@@ -344,6 +347,8 @@ it("requires confirmation, fresh operator authority, ownership and available all
   expect(await post(form, "bulk_member")).toMatchObject({ error: "changed" });
   await withStaleSession(h, "bulk_operator", async () => {
     expectModerationReauthentication(await h.outcome(() => post(form)), "/invites/new", "operator");
+    expect(await pending()).toMatchObject([{ id: invitation.id, revokedAt: null, deliveryStatus: "pending" }]);
+    expect(box.sent).toEqual([]);
   });
   expect(await allowance()).toBe(0);
   for (let i = 0; i < 20; i++) await hitMemberLimit(h.db, "invitation", h.ids.bulk_operator);

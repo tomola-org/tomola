@@ -136,21 +136,17 @@ function isDraftPreviewRead(request: Request): boolean {
   return (request.method === "GET" || request.method === "HEAD") && /^\/drafts\/\d+\/preview\/?$/.test(documentUrl(request).pathname);
 }
 
-type PrivilegedWriteReturn = { preserveFormAnchor?: boolean; fallbackPath?: string };
+type PrivilegedWriteReturn = { returnTo?: string; fallbackPath?: string };
 
-async function requestVerification(request: Request, mode: "operator" | "moderation", options: PrivilegedWriteReturn): Promise<never> {
+function requestVerification(request: Request, mode: "operator" | "moderation", options: PrivilegedWriteReturn): never {
   const target = documentUrl(request);
   if (request.method === "GET" || request.method === "HEAD") throw redirect(reauthenticationPath(target.pathname + target.search, mode));
   // Some forms submit to another route, such as suspension from the roles page.
   const referrer = URL.parse(request.headers.get("referer") ?? "");
   let back = referrer?.origin === target.origin ? referrer.pathname + referrer.search : options.fallbackPath ?? target.pathname + target.search;
   // Referrers omit fragments. Use the form's local return path when it includes a fragment.
-  if (options.preserveFormAnchor) {
-    const form = await request.formData().catch(() => null);
-    const raw = form?.get("returnTo");
-    const fromForm = typeof raw === "string" ? safeLocalPath(raw) : "";
-    if (fromForm.includes("#")) back = fromForm;
-  }
+  const fromForm = safeLocalPath(options.returnTo);
+  if (fromForm.includes("#")) back = fromForm;
   const returnUrl = new URL(safeLocalPath(back), target.origin);
   returnUrl.searchParams.set(REAUTH_RETURN_PARAM, "1");
   throw redirect(reauthenticationPath(returnUrl.pathname + returnUrl.search + returnUrl.hash, mode), 303);
@@ -158,14 +154,22 @@ async function requestVerification(request: Request, mode: "operator" | "moderat
 
 export async function requirePrivilegedWriteSession(request: Request, options: PrivilegedWriteReturn = {}): Promise<void> {
   if (request.method === "GET" || request.method === "HEAD" || await getRequestOperator(request) || await getCredentialSessionFresh(request)) return;
-  await requestVerification(request, "moderation", options);
+  requestVerification(request, "moderation", options);
+}
+
+// Mixed member and moderation routes keep their own denial response for other users.
+export async function redirectUnverifiedOperator(request: Request, options: PrivilegedWriteReturn = {}): Promise<void> {
+  const user = await getSessionUser(request);
+  if (user && isOperatorEmail(user.email) && !await getRequestOperator(request)) requestVerification(request, "operator", options);
 }
 
 // Shared invitation revocation remains available to suspended issuers.
 export async function requireOperatorAccess(request: Request, options: PrivilegedWriteReturn = {}): Promise<Member> {
   const member = await requireMember(request);
-  if (!isOperatorEmail(member.user.email)) throw data("Not found", { status: 404 });
-  if (!await getRequestOperator(request)) return requestVerification(request, "operator", options);
+  if (!await getRequestOperator(request)) {
+    await redirectUnverifiedOperator(request, options);
+    throw data("Not found", { status: 404 });
+  }
   return member;
 }
 

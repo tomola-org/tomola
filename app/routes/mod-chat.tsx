@@ -9,7 +9,7 @@ import { Field, FieldLabel } from "~/components/ui/field";
 import { Textarea } from "~/components/ui/textarea";
 import { Input } from "~/components/ui/input";
 import { reasonLabel } from "~/components/reason-label";
-import { requireModerator } from "~/lib/auth/session.server";
+import { redirectUnverifiedOperator, requireMember, requireModerator } from "~/lib/auth/session.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
 import { parseId, parseIdOrNull } from "~/lib/params.server";
@@ -26,8 +26,9 @@ function target(params: Route.LoaderArgs["params"]): ChatCase {
   if (params.kind !== "report" && params.kind !== "appeal") throw data("Not found", { status: 404, headers: CHAT_PRIVATE_HEADERS });
   return { kind: params.kind, id: parseId(params.caseId) };
 }
-function failure(error: unknown): never {
+async function failure(request: Request, error: unknown): Promise<never> {
   if (!(error instanceof ChatReportError)) throw data("Service unavailable", { status: 503, headers: CHAT_PRIVATE_HEADERS });
+  if (error.code === "forbidden") await redirectUnverifiedOperator(request);
   throw data(error.code === "unavailable" ? "Service unavailable" : "Not found", { status: error.code === "unavailable" ? 503 : error.code === "invalid" ? 400 : 404, headers: CHAT_PRIVATE_HEADERS });
 }
 export const middleware = [privateCacheMiddleware];
@@ -44,15 +45,19 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   try {
     const metadata = await chatCaseMetadata(db, { id: user.id, scope }, item);
     return data({ kind: item.kind, id: item.id, lang: metadata.lang, village: metadata.village, operator: scope.operator, closed: metadata.status !== "open", canHide: metadata.hasOpenReports && !metadata.hidden, canUnhide: metadata.canUnhide, canDismiss: metadata.hasOpenReports, canSuspend: scope.operator && item.kind === "report" && metadata.authorId !== null, done: new URL(request.url).searchParams.has("done") }, { headers: CHAT_PRIVATE_HEADERS });
-  } catch (error) { return failure(error); }
+  } catch (error) { return failure(request, error); }
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
   assertSameOrigin(request);
+  await requireMember(request);
+  const form = await request.formData();
+  const intent = formString(form, "intent");
+  const suspending = params.kind === "report" && intent === "suspend";
+  if (suspending) await redirectUnverifiedOperator(request);
   const { db, user, scope } = await requireModerator(request);
   await enforceMemberLimit(db, "mod", user.id);
-  const item = target(params), actor = { id: user.id, scope }, form = await request.formData();
-  const intent = formString(form, "intent");
+  const item = target(params), actor = { id: user.id, scope };
   const previous = formString(form, "previous");
   const previousId = ["open", "context", "expand"].includes(intent) && previous ? parseIdOrNull(previous) : undefined;
   if (previousId === null) throw data("Bad request", { status: 400, headers: CHAT_PRIVATE_HEADERS });
@@ -64,20 +69,21 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
     if (item.kind === "report" && (intent === "hide" || intent === "unhide" || intent === "dismiss")) {
       await moderateChatReport(db, actor, { reportId: item.id, intent, reason: formString(form, "reason"), note: formString(form, "note") });
-    } else if (item.kind === "report" && intent === "suspend") {
+    } else if (suspending) {
       const metadata = await chatCaseMetadata(db, actor, item);
       if (!scope.operator || !metadata.authorId) throw new ChatReportError("forbidden");
       const result = await suspendMember(db, actor, { userId: metadata.authorId, reportId: item.id, days: formString(form, "days"), reason: formString(form, "reason"), note: formString(form, "note") });
       if (!result.ok) return data({ error: result.error }, { status: 400, headers: CHAT_PRIVATE_HEADERS });
     } else if (item.kind === "appeal" && (intent === "uphold" || intent === "overturn")) {
       const result = await decideAppeal(db, actor, item.id, { decision: intent === "uphold" ? "upheld" : "overturned", note: formString(form, "note") });
+      if (!result.ok && result.error === "forbidden") await redirectUnverifiedOperator(request);
       if (!result.ok) return data({ error: result.error }, { status: 400, headers: CHAT_PRIVATE_HEADERS });
       throw redirect(`/mod/appeals?done=${result.status === "upheld" ? "upheld" : result.reversed ? "overturned" : "overturned-nochange"}`);
     } else throw new ChatReportError("invalid");
   } catch (error) {
     if (error instanceof Response) throw error;
     if (error instanceof ChatReportError && (error.code === "case_closed" || error.code === "expand_limit")) return data({ error: error.code }, { status: 409, headers: CHAT_PRIVATE_HEADERS });
-    return failure(error);
+    return failure(request, error);
   }
   throw redirect(`/mod/chat/${item.kind}/${item.id}?done=1`);
 }

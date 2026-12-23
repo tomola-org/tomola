@@ -2,7 +2,9 @@ import { consentChatMembers } from "./helpers/chat-consent";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
-import { chatAccessLog, chatMessages, chatMessageTranslations, chatTranslationReports, villageMembers, villages } from "~/lib/db/schema";
+import { expectModerationReauthentication, expectOperatorPageReauthentication, withStaleSession } from "./helpers/reauth";
+import { chatAccessLog, chatMessages, chatMessageTranslations, chatTranslationReports, moderationActions, profiles, session, villageMembers, villages } from "~/lib/db/schema";
+import { DAY_MS } from "~/lib/retention";
 import { action as chatAction } from "~/routes/village-chat";
 import { chatSourceHash } from "~/lib/village-chat-translations.server";
 import { grantModerator } from "~/lib/roles.server";
@@ -64,6 +66,31 @@ it("GET returns metadata only; POST reads are private, recorded each time, scope
   const cross = h.args(h.request(`/mod/chat/report/${reportId}`, { as: "crroute_mod", form: { intent: "open" }, headers: { Origin: "https://other.example" } }), { kind: "report", caseId: String(reportId) });
   expect((await h.outcome(() => read(cross))).status).toBe(403);
   expect(await h.db.select().from(chatAccessLog)).toHaveLength(before + 2);
+});
+
+it("allows assigned chat review but verifies operator-only suspension and out-of-scope reads", async () => {
+  enable();
+  const as = "crroute_dual", path = `/mod/chat/report/${reportId}`;
+  const id = await h.signIn(as, { passkey: true });
+  vi.stubEnv("OPERATOR_EMAILS", `${as}@example.com`);
+  await h.db.update(session).set({ reauthenticatedAt: new Date(Date.now() - DAY_MS - 1000) }).where(eq(session.userId, id));
+  await grantModerator(h.db, h.ids.crroute_op, id, "ja");
+  const before = await h.db.select().from(chatAccessLog);
+  expectOperatorPageReauthentication(await h.outcome(() => review(args(as))), path);
+  expectModerationReauthentication(await h.outcome(() => read(args(as, "report", reportId, { intent: "open" }))), path, "operator");
+  expect(await h.db.select().from(chatAccessLog)).toEqual(before);
+  await grantModerator(h.db, h.ids.crroute_op, id, "en");
+  expect((await review(args(as))).data).toMatchObject({ operator: false, canSuspend: false });
+  const form = { intent: "suspend", days: "1", reason: "spam", note: "Review" };
+  expectModerationReauthentication(await h.outcome(() => read(args(as, "report", reportId, form))), path, "operator");
+  await withStaleSession(h, as, async () => {
+    expectModerationReauthentication(await h.outcome(() => read(args(as, "report", reportId, form))), path, "operator");
+    expectModerationReauthentication(await h.outcome(() => read(args(as, "report", reportId, { intent: "open" }))), path);
+  });
+  expect(await h.db.select().from(profiles).where(eq(profiles.userId, h.ids.crroute_writer))).toMatchObject([{ suspendedUntil: null }]);
+  expect(await h.db.select().from(moderationActions).where(eq(moderationActions.actorId, id))).toEqual([]);
+  expect((await h.outcome(() => read(args(as, "report", reportId, { intent: "open" })))).status).toBe(200);
+  expect(await h.db.select().from(chatAccessLog)).toHaveLength(before.length + 1);
 });
 
 it("continues recorded case reads and operator audit access after closing, and keeps an author's appeal copy private", async () => {
