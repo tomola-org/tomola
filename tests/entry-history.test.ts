@@ -362,9 +362,18 @@ describe("published edit history", () => {
     const [after] = await h.db.select().from(entries).where(eq(entries.id, q.id));
     expect(after).toMatchObject(reversed ? original : corrected);
     expect(after.stanceLockedAt).toEqual(minute(1));
-    if (reversed) expect(await readMentionBindings(h.db, q.id, after.mentionRevision)).toMatchObject([{ userId: reader }]);
+    if (reversed) {
+      expect(await readMentionBindings(h.db, q.id, after.mentionRevision)).toMatchObject([{ userId: reader }]);
+      const [, undone] = await revisions(q.id);
+      expect(undone).toMatchObject(corrected);
+      expect(await deleteEntryRevision(h.db, author, q.id, undone.id)).toEqual({ ok: true });
+      expect((await revisions(q.id))[1].reviewCopy).toBeNull();
+      // A copy saved before the reversal stopped protecting it must also expire.
+      await h.db.update(entryRevisions).set({ reviewCopy: { ...corrected, bindings: [] } }).where(eq(entryRevisions.id, undone.id));
+    }
     await runRetentionCleanup(h.db);
     expect((await revisions(q.id))[0]).toMatchObject({ title: null, body: "", reviewCopy: null });
+    if (reversed) expect((await revisions(q.id))[1].reviewCopy).toBeNull();
   });
 
   it("gates anonymous HTML and Markdown, and requires author confirmation and same origin for deletion", async () => {

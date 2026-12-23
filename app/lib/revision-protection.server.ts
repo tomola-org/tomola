@@ -5,10 +5,10 @@ import { countRetentionRows, drainRetentionBatches, type RetentionResults } from
 import { RETENTION_BATCH_SIZE } from "./retention";
 import { rootTopic, rootTopicOn } from "./visibility.server";
 
-// A completed appeal releases its evidence; unresolved actions and pending
-// appeals keep their referenced source available for adjudication.
+// Of the actions that reference a revision, only a correction can be appealed.
+// Its reversal will never have an appeal of its own.
 export const protectedRevision = sql<boolean>`exists (select 1 from moderation_actions action
-  where action.revision_id = entry_revisions.id and (
+  where action.revision_id = entry_revisions.id and action.action = 'fix_entry' and (
     not exists (select 1 from appeals appeal where appeal.action_id = action.id and appeal.status <> 'open')
     or exists (select 1 from appeals appeal where appeal.action_id = action.id and appeal.status = 'open')
   )) or exists (select 1 from entries evidence

@@ -1,5 +1,9 @@
 import { articleReadingDisplay, countReading, topArticleReadings } from "~/lib/reading-counts.server";
-import { deleteEntry } from "~/lib/moderation.server";
+import { deleteEntry, fixEntry } from "~/lib/moderation.server";
+import { deleteAccount } from "~/lib/account-delete.server";
+import { deleteOwnEntry, editEntry } from "~/lib/entries.server";
+import { deleteEntryRevision } from "~/lib/entry-history.server";
+import { pruneReviewCopies } from "~/lib/revision-protection.server";
 import type { ModScope } from "~/lib/roles.server";
 import { eq } from "drizzle-orm";
 import { createElement } from "react";
@@ -78,6 +82,68 @@ it("keeps content up to the cutoff, removes all source copies after it, and pres
   expect(await db.select().from(entryMentionSnapshots)).toEqual([]);
   expect(await db.select().from(memberSignatures)).toEqual([]);
   expect(await pruneDeletedEntries(db, after)).toEqual({ entries: 0, revisionsDeleted: 0, revisionsPruned: 0 });
+});
+
+it.each(["post", "account", "open appeal"])("purges withdrawn correction evidence with the deleted source (%s)", async scenario => {
+  const db = await world();
+  const topic = await post(db, { deletedAt: null, asksStance: true, stanceLockedAt: ago(34) });
+  const fixed = await fixEntry(db, { id: "m", scope: { operator: true, langs: [] } }, {
+    entryId: topic.id, sourceHash: topic.sourceHash, title: topic.title, body: "Corrected text", note: "Typo",
+  }, { now: ago(33) });
+  if (!fixed.ok) throw new Error(fixed.error);
+  expect(await deleteEntryRevision(db, "a", topic.id, fixed.revisionId, ago(32))).toEqual({ ok: true });
+  if (scenario === "account") {
+    await deleteAccount(db, "a", { confirmation: "alice", posts: "delete" }, { now: ago(30) });
+  } else {
+    expect(await deleteOwnEntry(db, "a", topic.id, { now: ago(30) })).toMatchObject({ ok: true });
+  }
+  const stored = async () => (await db.select().from(entryRevisions).where(eq(entryRevisions.id, fixed.revisionId)))[0];
+  await pruneReviewCopies(db);
+  await pruneDeletedEntries(db, NOW);
+  expect((await stored()).reviewCopy).toMatchObject({ title: topic.title, body: topic.body });
+  const after = new Date(NOW.getTime() + 1);
+  if (scenario === "open appeal") {
+    const appeal = await createAppeal(db, "a", fixed.actionId, "Please review", { now: NOW });
+    if (!appeal.ok) throw new Error(appeal.error);
+    await pruneReviewCopies(db);
+    expect((await pruneDeletedEntries(db, after)).entries).toBe(0);
+    expect((await stored()).reviewCopy?.body).toBe(topic.body);
+    expect(await decideAppeal(db, { id: "r", scope: { operator: true, langs: [] } }, appeal.id,
+      { decision: "upheld", note: "Reviewed" }, { now: after })).toMatchObject({ ok: true });
+  }
+  expect(await pruneDeletedEntries(db, after)).toMatchObject({ entries: 1, revisionsPruned: 1 });
+  expect(await stored()).toMatchObject({ title: null, body: "", reviewCopy: null });
+});
+
+it("finds a withdrawn copy even when a previous cleanup already emptied the source and revision", async () => {
+  const db = await world();
+  const topic = await post(db, { title: null, body: "", sourceHash: null });
+  const { rev } = await revision(db, topic.id, true);
+  await db.update(entryRevisions).set({ title: null, body: "", deletedAt: ago(32),
+    reviewCopy: { title: rev.title, body: rev.body, bindings: [] } }).where(eq(entryRevisions.id, rev.id));
+  expect(await pruneDeletedEntries(db, NOW)).toEqual({ entries: 0, revisionsDeleted: 0, revisionsPruned: 1 });
+  expect((await db.select().from(entryRevisions))[0].reviewCopy).toBeNull();
+});
+
+it("purges a deleted reply's withdrawn version even while its topic stays hidden", async () => {
+  const db = await world();
+  const topic = await post(db, { deletedAt: null });
+  const reply = await post(db, { kind: "reply", threadId: topic.id, parentId: topic.id, title: null, deletedAt: null });
+  expect(await editEntry(db, "a", reply.id, { body: "Edited reply" }, { kind: "reply", now: ago(34) })).toMatchObject({ ok: true });
+  const [rev] = await db.select().from(entryRevisions);
+  const [hide] = await db.insert(moderationActions).values({ targetEntryId: reply.id, action: "hide", actorId: "m", reason: "spam" }).returning();
+  const appeal = await createAppeal(db, "a", hide.id, "Review this hide", { now: ago(33) });
+  if (!appeal.ok) throw new Error(appeal.error);
+  expect(await deleteEntryRevision(db, "a", reply.id, rev.id, ago(32))).toEqual({ ok: true });
+  await db.update(entries).set({ hiddenAt: ago(31) }).where(eq(entries.id, topic.id));
+  expect(await decideAppeal(db, { id: "r", scope: { operator: true, langs: [] } }, appeal.id,
+    { decision: "upheld", note: "Reviewed" }, { now: ago(31) })).toMatchObject({ ok: true });
+  expect(await deleteOwnEntry(db, "a", reply.id, { now: ago(30) })).toMatchObject({ ok: true });
+  await pruneReviewCopies(db);
+  await pruneDeletedEntries(db, NOW);
+  expect((await db.select().from(entryRevisions))[0].reviewCopy?.body).toBe(reply.body);
+  expect(await pruneDeletedEntries(db, new Date(NOW.getTime() + 1))).toMatchObject({ entries: 1, revisionsDeleted: 1 });
+  expect(await db.select().from(entryRevisions)).toEqual([]);
 });
 
 it("keeps hidden, operator-deleted and appealed content, including an appeal on a report's member action", async () => {
