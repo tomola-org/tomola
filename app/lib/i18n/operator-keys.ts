@@ -82,6 +82,8 @@ export const OPERATOR_ONLY_KEYS: ReadonlySet<string> = new Set([
   "metrics_note",
   "metrics_article_reading_article",
   "metrics_article_reading_empty",
+  "metrics_article_reading_end",
+  "metrics_article_reading_end_help",
   "metrics_article_reading_help",
   "metrics_article_reading_original",
   "metrics_article_reading_period",

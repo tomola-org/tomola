@@ -69,37 +69,90 @@ function rememberRead(key: string, now: number, save = false): boolean {
   return fallbackReads.has(key);
 }
 
-export function markTopicRead(page: string, lang: SourceLang, isTranslated: boolean, mark?: string): () => void {
+// This association lives only in this document. Re-mounting the same display
+// can resume observation, but a reload never recovers a report from storage.
+type EndReport = { older: boolean; seen: boolean; mark?: string; notify?: () => void };
+const ends = new Map<string, EndReport>();
+
+export function markTopicRead(page: string, lang: SourceLang, isTranslated: boolean, mark?: string,
+  target?: Element | null, older = false): () => void {
   const url = new URL(page, location.href);
   const key = `${url.pathname}:${lang}:${isTranslated ? "tr" : "orig"}`;
   const shared = url.searchParams.has(SHARE_LANG_PARAM);
   const displayedPage = topicPageKey(url.pathname, url.search);
-  const report = () => {
-    if (topicPageKey(location.pathname, location.search) !== displayedPage ||
-      inFlightReads.has(key) || rememberRead(key, Date.now())) return;
+  const current = () => topicPageKey(location.pathname, location.search) === displayedPage;
+  const post = (body: object) => fetch(`${url.pathname}/translations${location.search}`, {
+    method: "POST", credentials: "same-origin", redirect: "error",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [], ...body }),
+  });
+  function report() {
+    if (inFlightReads.has(key) || rememberRead(key, Date.now())) return ends.get(key);
     const internal = reportedRead || (window.history.state?.key ?? "default") !== documentKey;
     inFlightReads.add(key);
+    const end: EndReport = { older, seen: false };
+    ends.delete(key);
+    ends.set(key, end);
+    while (ends.size > maxReads) ends.delete(ends.keys().next().value!);
     let host = "";
     try { if (!internal && document.referrer) host = new URL(document.referrer).hostname; } catch { /* No usable host. */ }
-    void fetch(`${url.pathname}/translations${location.search}`, { method: "POST", credentials: "same-origin", redirect: "error",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-        intent: "read", ids: [], internal, shared, referrerHost: host, shown: isTranslated ? "translation" : "original", mark,
-      }) }).then(async response => {
+    void post({
+      intent: "read", internal, shared, referrerHost: host, shown: isTranslated ? "translation" : "original", mark,
+    }).then(async response => {
       if (!response.ok) return drain(response);
       reportedRead = true;
       const result = await response.json();
-      if (result?.counted === true) rememberRead(key, Date.now(), true);
-    }).catch(() => {}).finally(() => inFlightReads.delete(key));
-  };
-  if (document.visibilityState === "visible") {
-    report();
-    return () => {};
+      if (result?.counted === true) {
+        rememberRead(key, Date.now(), true);
+        end.mark = result.endMark;
+      }
+    }).catch(() => {}).finally(() => {
+      inFlightReads.delete(key);
+      if (!end.mark) ends.delete(key);
+      end.notify?.();
+    });
+    return end;
   }
-  const onVisibilityChange = () => {
-    if (document.visibilityState !== "visible") return;
-    document.removeEventListener("visibilitychange", onVisibilityChange);
-    report();
+
+  let started = false;
+  let end: EndReport | undefined;
+  let observer: IntersectionObserver | undefined;
+  const stop = () => {
+    document.removeEventListener("visibilitychange", update);
+    observer?.disconnect();
+    observer = undefined;
+    if (end?.notify === update) end.notify = undefined;
   };
-  document.addEventListener("visibilitychange", onVisibilityChange);
-  return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  function update() {
+    if (!current()) return stop();
+    if (document.visibilityState !== "visible" || end?.seen) {
+      observer?.disconnect();
+      observer = undefined;
+      if (document.visibilityState !== "visible") return;
+    }
+    if (!started) {
+      started = true;
+      end = report();
+    }
+    if (!end || end.older !== older || ends.get(key) !== end || !target || typeof IntersectionObserver === "undefined") return stop();
+    if (end.seen && end.mark) {
+      ends.delete(key);
+      stop();
+      void post({ intent: "end", mark: end.mark }).then(drain).catch(() => {});
+      return;
+    }
+    end.notify = update;
+    if (end.seen || observer) return;
+    const active = new IntersectionObserver(entries => {
+      if (observer !== active || document.visibilityState !== "visible" || !current() || !end) return;
+      if (entries.some(entry => entry.isIntersecting)) {
+        end.seen = true;
+        update();
+      }
+    });
+    observer = active;
+    observer.observe(target);
+  }
+  document.addEventListener("visibilitychange", update);
+  update();
+  return stop;
 }

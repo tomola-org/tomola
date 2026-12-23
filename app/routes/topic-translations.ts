@@ -1,6 +1,6 @@
-import { countReading } from "~/lib/reading-counts.server";
+import { recordReading } from "~/lib/reading-counts.server";
 import { isAiCrawler, isBrowserRobot, readingSource } from "~/lib/reading-sources.server";
-import { readReadingMark } from "~/lib/reading-mark.server";
+import { readReadingEnd, readReadingMark, signReadingEnd } from "~/lib/reading-mark.server";
 import { resolveBrowserReading } from "~/lib/reading-language.server";
 import { data } from "react-router";
 import { z } from "zod";
@@ -17,7 +17,7 @@ import { hitMemoryReadLimit, hitRateLimit, rateLimitHeaders, translationReadLimi
 import { markTranslationsSeen, requestBodyTranslations, translationPageInputs, TRANSLATION_READ_BATCH_MAX, TRANSLATION_READ_IP_HOURLY, TRANSLATION_READ_MEMBER_HOURLY, TRANSLATION_READ_CALLS_HOURLY } from "~/lib/translation-on-read.server";
 
 const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
-const bodySchema = z.object({ intent: z.enum(["request", "status", "seen", "read"]), ids: z.array(z.number().int().positive().safe()).max(TRANSLATION_READ_BATCH_MAX * 2), internal: z.boolean().optional(), shared: z.boolean().optional(), mark: z.string().max(512).optional(), shown: z.enum(["original", "translation"]).optional(), referrerHost: z.string().max(253).regex(/^[a-zA-Z0-9.:\[\]-]*$/).optional() });
+const bodySchema = z.object({ intent: z.enum(["request", "status", "seen", "read", "end"]), ids: z.array(z.number().int().positive().safe()).max(TRANSLATION_READ_BATCH_MAX * 2), internal: z.boolean().optional(), shared: z.boolean().optional(), mark: z.string().max(512).optional(), shown: z.enum(["original", "translation"]).optional(), referrerHost: z.string().max(253).regex(/^[a-zA-Z0-9.:\[\]-]*$/).optional() });
 export function loader() { throw data("Method not allowed", { status: 405, headers: { ...headers, Allow: "POST" } }); }
 
 // Browser reading only. Session authentication, page visibility, CSRF and browser
@@ -51,14 +51,15 @@ export async function action({ request, params }: Route.ActionArgs) {
   const parsed = bodySchema.safeParse(raw);
   if (!parsed.success) throw data("Invalid request", { status: 400, headers });
   const { intent } = parsed.data;
-  if ((intent === "read" || (indexing && intent === "request")) && isAiCrawler(agent)) throw data("Forbidden", { status: 403, headers });
+  const reading = intent === "read" || intent === "end";
+  if ((reading || (indexing && intent === "request")) && isAiCrawler(agent)) throw data("Forbidden", { status: 403, headers });
   const ids = [...new Set(parsed.data.ids)];
   if (intent !== "seen" && ids.length > TRANSLATION_READ_BATCH_MAX) throw data("Invalid request", { status: 400, headers });
   const ip = clientAddress(request);
   const callsKey = user ? translationReadLimitKey(user.id, "calls") : ip ? `ip:translation-read-calls:${ip}` : "translation-read-calls:unknown";
   // Read-only visitors leave no IP-bearing database row. Translation intents
   // retain their established persistent limits independently of this counter.
-  const calls = intent === "read"
+  const calls = reading
     ? hitMemoryReadLimit(db, callsKey, { limit: TRANSLATION_READ_CALLS_HOURLY, windowSeconds: 3600 })
     : await hitRateLimit(db, { key: callsKey, limit: TRANSLATION_READ_CALLS_HOURLY, windowSeconds: 3600 });
   if (!calls.allowed) throw data("Too many requests", { status: 429, headers: { ...headers, ...rateLimitHeaders(calls) } });
@@ -66,16 +67,22 @@ export async function action({ request, params }: Route.ActionArgs) {
   const visible = await translationPageInputs(db, id, { page: parsePage(request), stanceTag: isStanceTag(tag) ? tag : undefined });
   if (!visible) throw data("Not found", { status: 404, headers });
   const lang = displayLangFor(request, profile);
-  if (intent === "read") {
+  if (reading) {
+    if (parsePage(request) !== 1) return data({ ok: true, counted: false }, { headers });
     const { mark, shown } = parsed.data;
+    if (intent === "end") {
+      const end = mark && readReadingEnd(id, mark);
+      const counted = !!end && !!await recordReading(db, id, { end, readerId: user?.id });
+      return data({ ok: true, counted }, { headers });
+    }
     const signed = mark ? readReadingMark(id, mark) : null;
-    const { counted } = parsePage(request) === 1 ? await countReading(db, id, {
+    const bucket = await recordReading(db, id, {
       method: "browser", readerId: user?.id,
       display: signed && signed.isTranslated === (shown === "translation") ? signed
         : (tx, topic) => resolveBrowserReading(tx, topic, request, profile, shown),
       source: readingSource(parsed.data.referrerHost, url.hostname, parsed.data["internal"] ?? true, parsed.data.shared ?? false),
-    }) : { counted: false };
-    return data({ ok: true, counted }, { headers });
+    });
+    return data({ ok: true, counted: !!bucket, endMark: bucket ? signReadingEnd(id, bucket) : undefined }, { headers });
   }
   if (intent === "seen") {
     await markTranslationsSeen(db, visible, lang, ids, user?.id ?? null);

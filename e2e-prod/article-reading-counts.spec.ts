@@ -66,22 +66,33 @@ test("counts the initial translation and the client-side source switch once acro
   const { id } = fixture();
   const article = `/t/${id}`;
   await useMember(page, ARTICLE_OPERATOR);
+  const ends: string[] = [];
   const reads: Array<{ shown: string; mark?: string }> = [];
   page.on("request", request => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === article + "/translations" && request.postDataJSON()?.intent === "read") {
-      reads.push(request.postDataJSON());
+    if (request.method() === "POST" && new URL(request.url()).pathname === article + "/translations") {
+      const body = request.postDataJSON();
+      if (body.intent === "read") reads.push(body);
+      if (body.intent === "end") ends.push(body.mark);
     }
   });
-  const report = () => page.waitForResponse(response => response.request().method() === "POST" &&
-    new URL(response.url()).pathname === article + "/translations" && response.request().postDataJSON()?.intent === "read");
+  const report = (intent = "read") => page.waitForResponse(response => response.request().method() === "POST" &&
+    new URL(response.url()).pathname === article + "/translations" && response.request().postDataJSON()?.intent === intent);
   const initial = report();
+  const firstEnd = report("end");
   await page.goto(`${article}?lang=en&tr=${id}`);
-  expect(await (await initial).json()).toMatchObject({ counted: true });
+  const translation = await (await initial).json();
+  expect(translation.counted).toBe(true);
+  await page.locator("[data-reading-body]").scrollIntoViewIfNeeded();
+  expect(await (await firstEnd).json()).toMatchObject({ counted: true });
   await waitForClientRoute(page);
   await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), storageKey)).toContain(`${article}:en:tr`);
   const toggle = report();
+  const secondEnd = report("end");
   await page.getByRole("link", { name: en.show_original, exact: true }).click();
-  expect(await (await toggle).json()).toMatchObject({ counted: true });
+  const original = await (await toggle).json();
+  expect(original.counted).toBe(true);
+  await page.locator("[data-reading-body]").scrollIntoViewIfNeeded();
+  expect(await (await secondEnd).json()).toMatchObject({ counted: true });
   await expect(page.locator("[data-reading-body]")).toHaveAttribute("lang", "ja");
   expect(reads[0]).toMatchObject({ shown: "translation", mark: expect.any(String) });
   expect(reads[1]).toMatchObject({ shown: "original" });
@@ -94,6 +105,7 @@ test("counts the initial translation and the client-side source switch once acro
   await waitForClientRoute(page);
   await expect(page.locator("[data-article-views]")).toContainText(String(articleCounts.total + 2));
   expect(reads).toHaveLength(2);
+  expect(ends).toEqual([translation.endMark, original.endMark]);
 
   const stats = await page.request.get("/stats.md?lang=en");
   expect(await stats.text()).toContain(en.stats_reading_cumulative);
@@ -124,4 +136,22 @@ test("counts the initial translation and the client-side source switch once acro
   await expect(row.getByRole("cell").nth(4).locator("span").last()).toHaveText("3");
   await expect(row.getByRole("cell").first().locator("span").last()).toHaveText((articleCounts.total + 2).toLocaleString("en-US"));
   expect(csp).toEqual({ violations: [], pageErrors: [], hydrationWarnings: [] });
+});
+
+test("does not report a visible end for an author's uncounted view", async ({ page }) => {
+  const { id } = fixture();
+  await useMember(page, ARTICLE_AUTHOR);
+  const ends: string[] = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && new URL(req.url()).pathname === `/t/${id}/translations` && req.postDataJSON()?.intent === "end") ends.push(req.url());
+  });
+  const read = page.waitForResponse(res => res.request().method() === "POST" &&
+    new URL(res.url()).pathname === `/t/${id}/translations` && res.request().postDataJSON()?.intent === "read");
+  await page.goto(`/t/${id}?lang=ja`);
+  expect(await (await read).json()).toMatchObject({ counted: false });
+  await waitForClientRoute(page);
+  await page.locator("[data-reading-body]").scrollIntoViewIfNeeded();
+  await expect(page.locator("[data-reading-body]")).toBeInViewport({ ratio: 1 });
+  await page.waitForLoadState("networkidle");
+  expect(ends).toEqual([]);
 });

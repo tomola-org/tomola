@@ -132,12 +132,13 @@ export function TranslatedEntry({
   const readLang = reported?.lang ?? lang;
   const { pathname, search } = location;
   const initialShown = display.shown;
-  useEffect(() => {
+  const endRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
     if (!readingMark) return;
     let active = true;
     let stop: (() => void) | undefined;
     void import("~/lib/translation-seen").then(module => {
-      if (active) stop = module.markTopicRead(pathname + search, readLang, current !== "original", current === initialShown ? readingMark : undefined);
+      if (active) stop = module.markTopicRead(pathname + search, readLang, current !== "original", current === initialShown ? readingMark : undefined, endRef.current, current === "older");
     }).catch(() => {});
     return () => { active = false; stop?.(); };
   }, [readingMark, pathname, search, readLang, current, initialShown]);
@@ -296,6 +297,7 @@ export function TranslatedEntry({
       ))}
       {(info || readingActions) && <ReadingToc headings={info?.headings ?? []} lang={bodyLang} bodyRef={bodyRef} {...readingActions?.(bodyLang, details)} />}
       <div ref={bodyRef} dir="auto" lang={bodyLang} className={reading ? "longread" : "longread longread-compact"} data-reading-body={reading ? "" : undefined} data-quote-entry={quotable ? id : undefined} data-quote-kind={quotable ? kind : undefined} data-quote-handle={quotable ? quoteHandle : undefined} data-quote-version={quotable ? quoteVersion : undefined} data-quote-language={quotable ? languageLabel(bodyLang, langCode) : undefined} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
+      {readingMark && <div ref={endRef} aria-hidden="true" className="h-px -mt-2" />}
       {footer?.(reported)}
     </>
   );

@@ -10,7 +10,7 @@ import { formatArticleReadingDisplay } from "./article-reading";
 import { isDeletedIdentity } from "./deleted-member";
 import { headlineFromBody } from "./headline.server";
 import type { DisplayInput } from "./entry-display.server";
-import type { ReadingDisplay } from "./reading-mark.server";
+import type { ReadingBucket, ReadingDisplay } from "./reading-mark.server";
 
 const bucketLang = (lang: string): SourceLang => isEnabledLang(lang) ? lang : "other";
 const publicArticle = () => and(eq(entries.kind, "topic"), isNull(entries.deletedAt), isNull(entries.hiddenAt), publicTopicPlace());
@@ -31,14 +31,22 @@ async function waitForTopicWriter(db: Db, topicId: number) {
   }
 }
 
-// The reader is used only for eligibility. Both counters store aggregates.
-export async function countReading(db: Db, topicId: number, opts: {
+type ReadingOptions = {
   method: ReadingMethod;
   display: ReadingDisplay | ((tx: Tx, topic: DisplayInput) => Promise<ReadingDisplay>);
   source?: ReadingSource;
   readerId?: string | null;
   now?: Date;
-}) {
+};
+
+export async function countReading(db: Db, topicId: number, opts: ReadingOptions) {
+  return { counted: !!await recordReading(db, topicId, opts) };
+}
+
+// The reader is used only for eligibility. Both counters store aggregates.
+export async function recordReading(db: Db, topicId: number, opts: ReadingOptions | {
+  end: ReadingBucket; readerId?: string | null;
+}): Promise<ReadingBucket | false> {
   const write = () => db.transaction(async tx => {
     const [place] = await tx.select({ villageId: entries.villageId }).from(entries).where(eq(entries.id, topicId));
     if (!place) return false;
@@ -64,6 +72,15 @@ export async function countReading(db: Db, topicId: number, opts: {
       if (!reader || reader.excluded) return false;
     }
 
+    if ("end" in opts) {
+      const { day, isTranslated } = opts.end;
+      const [updated] = await tx.update(entryReadingCounts)
+        .set({ endCount: sql`${entryReadingCounts.endCount} + 1` })
+        .where(and(eq(entryReadingCounts.entryId, topicId), eq(entryReadingCounts.day, day), browser,
+          eq(entryReadingCounts.isTranslated, isTranslated), gt(entryReadingCounts.count, entryReadingCounts.endCount)))
+        .returning({ day: entryReadingCounts.day });
+      return updated ? opts.end : false;
+    }
     const display = typeof opts.display === "function"
       ? await opts.display(tx, { ...topic, lang: topic.lang as SourceLang, kind: "topic" })
       : opts.display;
@@ -81,20 +98,20 @@ export async function countReading(db: Db, topicId: number, opts: {
         target: [entryReadingCounts.entryId, entryReadingCounts.day, entryReadingCounts.method, entryReadingCounts.isTranslated],
         set: { count: sql`${entryReadingCounts.count} + 1` },
       });
-    return true;
+    return { day, isTranslated: display.isTranslated };
   });
   try {
-    try { return { counted: await write() }; }
+    try { return await write(); }
     catch (error) {
       if (error !== topicLockBusy) throw error;
       // Wait without a village lock, then recheck both rows in a new write transaction.
       await waitForTopicWriter(db, topicId);
-      return { counted: await write() };
+      return await write();
     }
   } catch {
     // Never attach the exception: database errors may contain identifying values.
     console.warn("[reading-counts] Could not count read");
-    return { counted: false };
+    return false;
   }
 }
 
@@ -123,17 +140,27 @@ const recentPositiveReads = (start: string, end: string) => and(
   gte(entryReadingCounts.day, start), lte(entryReadingCounts.day, end), gt(entryReadingCounts.count, 0),
 );
 
-function recentArticleReadings(db: Db, start: string, end: string) {
+export function articleTotals() {
+  const measured = sql`${browser} and ${entryReadingCounts.day} >=
+    (select ${entryReadingMetricState.endStartedOn} from ${entryReadingMetricState} where ${entryReadingMetricState.id} = 1)`;
   const methodTotal = (method: ReadingMethod) => sumArticleReads(eq(entryReadingCounts.method, method));
-  return db.select({
-    entryId: entryReadingCounts.entryId,
-    total: sumArticleReads().as("total"),
+  return {
+    endCount: sql<number>`coalesce(sum(${entryReadingCounts.endCount}) filter (where ${measured}), 0)`.mapWith(Number).as("end_count"),
+    endViews: sumArticleReads(measured).as("end_views"),
     browser: sumArticleReads(browser).as("browser"),
     translated: sumArticleReads(sql`${browser} and ${entryReadingCounts.isTranslated}`).as("translated"),
     markdown: methodTotal("markdown").as("markdown"),
     api: methodTotal("api").as("api"),
     mcp: methodTotal("mcp").as("mcp"),
     crawler: methodTotal("ai_crawler").as("crawler"),
+  };
+}
+
+function recentArticleReadings(db: Db, start: string, end: string) {
+  return db.select({
+    entryId: entryReadingCounts.entryId,
+    total: sumArticleReads().as("total"),
+    ...articleTotals(),
   }).from(entryReadingCounts)
     .where(recentPositiveReads(start, end))
     .groupBy(entryReadingCounts.entryId).as("recent");
@@ -146,6 +173,7 @@ export function topArticleReadingsQuery(db: Db, start: string, end: string) {
     body: sql<string | null>`case when ${entries.title} is null then left(${entries.body}, 1024) end`,
     browser: counted.browser, translated: counted.translated, markdown: counted.markdown,
     api: counted.api, mcp: counted.mcp, crawler: counted.crawler,
+    endCount: counted.endCount, endViews: counted.endViews,
   }).from(counted).innerJoin(entries, eq(entries.id, counted.entryId)).where(publicArticle())
     .orderBy(desc(counted.browser), desc(counted.total), desc(entries.id)).limit(50);
 }
@@ -229,7 +257,7 @@ export async function topArticleReadings(db: Db, now: Date, opts?: { includeVill
   const articles = await Promise.all(rows.map(async ({ title, body, ...row }) => ({
     ...row, title: title ?? await headlineFromBody(body ?? ""),
   })));
-  return { start, end, startedAt: state?.startedAt ?? null, articles, concentration, villages };
+  return { start, end, startedAt: state?.startedAt ?? null, endStartedOn: state.endStartedOn, articles, concentration, villages };
 }
 
 const sumReadingCounts = (filter = sql`true`) => sql<number>`coalesce(sum(${readingCounts.count}) filter (where ${filter}), 0)`.mapWith(Number);

@@ -2888,6 +2888,8 @@
   "metrics_article_reading_original": "Original",
   "metrics_article_reading_period": "Latest 30 days, {start} to {end} (UTC, inclusive).",
   "metrics_article_reading_since": "Article-level measurement began {at}.",
+  "metrics_article_reading_end": "End displayed",
+  "metrics_article_reading_end_help": "Counts views in which the end of the article appeared on screen. The percentage uses browser views in the selected period from {start} (UTC) onward. The end of a short article may be visible as soon as it opens.",
   "metrics_article_reading_title": "Reads by article",
   "metrics_article_reading_translated": "Translation",
   "metrics_article_reading_articles": "Articles",

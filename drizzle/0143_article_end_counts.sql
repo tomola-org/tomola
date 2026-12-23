@@ -1,0 +1,2 @@
+ALTER TABLE "entry_reading_counts" ADD COLUMN "end_count" bigint DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "entry_reading_metric_state" ADD COLUMN "end_started_on" date DEFAULT (now() at time zone 'UTC')::date NOT NULL;

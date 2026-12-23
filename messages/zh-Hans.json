@@ -2242,6 +2242,8 @@
   "metrics_article_reading_original": "原文",
   "metrics_article_reading_period": "最近 30 天，{start} 至 {end}（UTC，含首尾）。",
   "metrics_article_reading_since": "按文章统计开始于 {at}。",
+  "metrics_article_reading_end": "显示到文末",
+  "metrics_article_reading_end_help": "统计文章末尾出现在屏幕上的次数。百分比以所选时段内自 {start}（UTC）起的浏览器浏览次数为分母。短文可能一打开就能看到文末。",
   "metrics_article_reading_title": "按文章统计阅读",
   "metrics_article_reading_translated": "译文",
   "metrics_article_reading_articles": "文章数",

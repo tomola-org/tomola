@@ -42,15 +42,29 @@ type ArticleReadingMetricsData = Omit<Awaited<ReturnType<typeof topArticleReadin
   villages: Omit<VillageArticleReadingRow, "systemLang">[] | null;
 };
 
+type ReadingCounts = Pick<ArticleReadingMetricsData["articles"][number],
+  "browser" | "translated" | "markdown" | "api" | "mcp" | "crawler">;
+
+const countLabels = () => [m.stats_reading_browser(), m.metrics_article_reading_original(), m.metrics_article_reading_translated(),
+  m.stats_reading_markdown(), "API", "MCP", m.stats_reading_crawler()];
+const counts = (row: ReadingCounts) =>
+  [row.browser, row.browser - row.translated, row.translated, row.markdown, row.api, row.mcp, row.crawler].map(int);
+
+export const articleLabels = () => [...countLabels(), m.metrics_article_reading_end()];
+export function articleCounts(row: ReadingCounts & { endCount: number; endViews: number }) {
+  const end = row.endViews > 0 ? `${int(row.endCount)} (${percent(row.endCount / row.endViews)})` : int(row.endCount);
+  return [...counts(row), end];
+}
+
+export function ArticleEndHelp({ start }: { start: string }) {
+  return <p className="ui-help text-muted-foreground">{m.metrics_article_reading_end_help({ start })}</p>;
+}
+
 export function ArticleReadingMetrics({ readings }: { readings: ArticleReadingMetricsData }) {
   const { start, end, startedAt, articles, concentration, villages } = readings;
   const { publicArticles, readArticles, totalBrowser, topCount, topBrowser, topShare } = concentration;
   const breadth = `${int(readArticles)} / ${int(publicArticles)}`;
   const coverage = publicArticles > 0 ? `${breadth} (${percent(readArticles / publicArticles)})` : breadth;
-  const countLabels = [m.stats_reading_browser(), m.metrics_article_reading_original(), m.metrics_article_reading_translated(),
-    m.stats_reading_markdown(), "API", "MCP", m.stats_reading_crawler()];
-  const counts = (row: ArticleReadingMetricsData["articles"][number] | NonNullable<ArticleReadingMetricsData["villages"]>[number]) =>
-    [row.browser, row.browser - row.translated, row.translated, row.markdown, row.api, row.mcp, row.crawler].map(int);
   return <section aria-labelledby="article-reading-metrics" className="mt-4">
     <div className="space-y-2">
       <h3 id="article-reading-metrics" className="heading-3">{m.metrics_article_reading_title()}</h3>
@@ -65,7 +79,7 @@ export function ArticleReadingMetrics({ readings }: { readings: ArticleReadingMe
       <p className="ui-help text-muted-foreground">{m.metrics_article_reading_villages_help()}</p>
       {villages.length === 0 ? <p>{m.metrics_article_reading_empty()}</p> :
         <OperatorTable caption={m.metrics_article_reading_villages_title()}
-          headers={[m.metrics_article_reading_village(), m.metrics_article_reading_articles(), ...countLabels]}
+          headers={[m.metrics_article_reading_village(), m.metrics_article_reading_articles(), ...countLabels()]}
           rows={villages.map(row => [
             row.kind === "shared" ? <Link key={row.slug} to={villagePath(row.slug)} className="underline">{row.name}</Link>
               : row.kind === "personal" ? m.metrics_article_reading_personal_villages() : m.metrics_article_reading_no_village(),
@@ -77,10 +91,11 @@ export function ArticleReadingMetrics({ readings }: { readings: ArticleReadingMe
         <LocalTime iso={startedAt.toISOString()} formatLabel={at => m.metrics_article_reading_since({ at })} />
       </p>}
       <p className="ui-help text-muted-foreground">{m.metrics_article_reading_help()}</p>
+      <ArticleEndHelp start={readings.endStartedOn} />
       {articles.length === 0 ? <p>{m.metrics_article_reading_empty()}</p> :
-        <OperatorTable caption={m.metrics_article_reading_top_title()} headers={[m.metrics_article_reading_article(), ...countLabels]}
+        <OperatorTable caption={m.metrics_article_reading_top_title()} headers={[m.metrics_article_reading_article(), ...articleLabels()]}
           rows={articles.map(row => [
-            <Link key={row.id} to={`/t/${row.id}`} className="underline">{row.title || m.headline_empty()}</Link>, ...counts(row),
+            <Link key={row.id} to={`/t/${row.id}`} className="underline">{row.title || m.headline_empty()}</Link>, ...articleCounts(row),
           ])} />}
     </FoldedMetric>
   </section>;

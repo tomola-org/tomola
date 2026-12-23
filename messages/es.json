@@ -2943,6 +2943,8 @@
   "metrics_article_reading_original": "Original",
   "metrics_article_reading_period": "Últimos 30 días, del {start} al {end} (UTC, ambos inclusive).",
   "metrics_article_reading_since": "La medición a nivel de artículo comenzó el {at}.",
+  "metrics_article_reading_end": "Final visible",
+  "metrics_article_reading_end_help": "Número de veces que el final del artículo apareció en pantalla. El porcentaje se calcula sobre las visitas desde el navegador en el periodo elegido a partir del {start} (UTC). En un artículo breve, el final puede verse nada más abrirlo.",
   "metrics_article_reading_title": "Lecturas por artículo",
   "metrics_article_reading_translated": "Traducción",
   "metrics_article_reading_articles": "Artículos",

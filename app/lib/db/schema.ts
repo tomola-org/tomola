@@ -2146,6 +2146,7 @@ export const entryReadingCounts = pgTable("entry_reading_counts", {
   method: text("method").notNull().$type<ReadingMethod>(),
   isTranslated: boolean("is_translated").notNull(),
   count: bigint("count", { mode: "number" }).notNull().default(0),
+  endCount: bigint("end_count", { mode: "number" }).notNull().default(0),
 }, t => [
   primaryKey({ columns: [t.entryId, t.day, t.method, t.isTranslated] }),
   index("entry_reading_counts_day_entry_idx").on(t.day, t.entryId),
@@ -2156,6 +2157,7 @@ export const entryReadingCounts = pgTable("entry_reading_counts", {
 export const entryReadingMetricState = pgTable("entry_reading_metric_state", {
   id: integer("id").primaryKey(),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  endStartedOn: date("end_started_on").notNull().default(sql`(now() at time zone 'UTC')::date`),
 }, t => [check("entry_reading_metric_state_singleton", sql`${t.id} = 1`)]);
 
 // AI replies have no member identity and never enter human post aggregates.

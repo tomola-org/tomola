@@ -25,3 +25,21 @@ export function readReadingMark(topicId: number, mark: string, now = Date.now())
   const payload: ReadingMark = JSON.parse(Buffer.from(text, "base64url").toString("utf8"));
   return payload.topicId === topicId && payload.exp > now ? payload : null;
 }
+
+export type ReadingBucket = { day: string; isTranslated: boolean };
+
+// Identical for all readers of the same bucket. A late report must still
+// update the original UTC day and rendition after midnight or an edit.
+export function signReadingEnd(topicId: number, bucket: ReadingBucket): string {
+  const value = `${bucket.day}.${bucket.isTranslated ? 1 : 0}`;
+  return `${value}.${mac(`end:${topicId}:${value}`).toString("base64url")}`;
+}
+
+export function readReadingEnd(topicId: number, mark: string): ReadingBucket | null {
+  const [day, translated, signature, extra] = mark.split(".");
+  if (!day || !signature || extra !== undefined) return null;
+  const supplied = Buffer.from(signature, "base64url");
+  const expected = mac(`end:${topicId}:${day}.${translated}`);
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected)
+    ? { day, isTranslated: translated === "1" } : null;
+}

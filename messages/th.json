@@ -2837,6 +2837,8 @@
   "metrics_article_reading_original": "ต้นฉบับ",
   "metrics_article_reading_period": "30 วันล่าสุด {start} ถึง {end} (UTC รวมทั้งสองวัน)",
   "metrics_article_reading_since": "การวัดผลระดับบทความเริ่มต้นเมื่อ {at}",
+  "metrics_article_reading_end": "แสดงถึงท้ายบทความ",
+  "metrics_article_reading_end_help": "จำนวนครั้งที่ส่วนท้ายของบทความปรากฏบนหน้าจอ เปอร์เซ็นต์คำนวณจากยอดเข้าชมผ่านเบราว์เซอร์ในช่วงที่เลือกตั้งแต่ {start} (UTC) เป็นต้นไป บทความสั้นอาจเห็นส่วนท้ายได้ทันทีที่เปิด",
   "metrics_article_reading_title": "การอ่านตามบทความ",
   "metrics_article_reading_translated": "คำแปล",
   "metrics_article_reading_articles": "บทความ",

@@ -7,7 +7,7 @@ import { formatArticleReadingDisplay } from "~/lib/article-reading";
 import { ensurePersonalVillage } from "~/lib/personal-villages.server";
 import { entries, entryReadingCounts, entryReadingMetricState, profiles, readingCounts, villages } from "~/lib/db/schema";
 import {
-  articleReadingConcentrationQuery, articleReadingDisplay, articleReadingQuery, countReading,
+  articleReadingConcentrationQuery, articleReadingDisplay, articleReadingQuery, countReading, recordReading,
   topArticleReadings, topArticleReadingsQuery, villageArticleReadings, villageArticleReadingsQuery, weeklyReadings,
 } from "~/lib/reading-counts.server";
 
@@ -24,8 +24,8 @@ it("atomically increments only anonymous UTC buckets and never stores identifyin
   const rows = await db.select().from(readingCounts).where(eq(readingCounts.source, "ai"));
   expect(rows).toEqual([{ day: "2026-11-12", method: "browser", sourceLang: "ja", readLang: "en", source: "ai", count: 2 }]);
   expect(Object.keys(getTableColumns(readingCounts)).sort()).toEqual(["count", "day", "method", "readLang", "source", "sourceLang"]);
-  expect(await db.select().from(entryReadingCounts)).toEqual([{ entryId: topic.id, day: "2026-11-12", method: "browser", isTranslated: true, count: 2 }]);
-  expect(Object.keys(getTableColumns(entryReadingCounts)).sort()).toEqual(["count", "day", "entryId", "isTranslated", "method"]);
+  expect(await db.select().from(entryReadingCounts)).toEqual([{ entryId: topic.id, day: "2026-11-12", method: "browser", isTranslated: true, count: 2, endCount: 0 }]);
+  expect(Object.keys(getTableColumns(entryReadingCounts)).sort()).toEqual(["count", "day", "endCount", "entryId", "isTranslated", "method"]);
   const weekly = await weeklyReadings(db, new Date("2026-11-13T00:00:00Z"));
   expect(weekly.since).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   expect(weekly.weeks.at(-1)).toMatchObject({ observed: true, total: 2, translated: 2, pairs: [{ sourceLang: "ja", readLang: "en", count: 2 }] });
@@ -39,16 +39,24 @@ it("excludes authors, excluded members, hidden/deleted posts and closed villages
   const topic = await createTopic(db, "reading_author", { lang: "ja", title: "Private fixture", body: "本文。" });
   if (!topic.ok) throw new Error(topic.error);
   const opts = { method: "browser" as const, display: original };
+  const end = { day: "2026-11-12", isTranslated: false };
+  await db.insert(entryReadingCounts).values({ ...end, entryId: topic.id, method: "browser", count: 1 });
+  for (const readerId of ["reading_author", "reading_excluded"]) {
+    expect(await recordReading(db, topic.id, { end, readerId })).toBe(false);
+  }
   await countReading(db, topic.id, { ...opts, readerId: "reading_author" });
   await countReading(db, topic.id, { ...opts, readerId: "reading_excluded" });
   await db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, topic.id));
   await countReading(db, topic.id, opts);
+  expect(await recordReading(db, topic.id, { end })).toBe(false);
   await db.update(entries).set({ hiddenAt: null, deletedAt: new Date() }).where(eq(entries.id, topic.id));
   await countReading(db, topic.id, opts);
+  expect(await recordReading(db, topic.id, { end })).toBe(false);
   const villageId = "1234567890abcdef1234567890abcdef";
   await db.insert(villages).values({ id: villageId, kind: "closed", name: "Closed", sourceLang: "ja" });
   await db.update(entries).set({ deletedAt: null, villageId }).where(eq(entries.id, topic.id));
   await countReading(db, topic.id, opts);
+  expect(await recordReading(db, topic.id, { end })).toBe(false);
   expect((await db.select({ total: sql<number>`sum(${readingCounts.count})::int` }).from(readingCounts))[0].total).toBe(0);
 });
 it("keeps machine methods separate and aggregates them without creating event records", async () => {
@@ -104,7 +112,7 @@ it("keeps the seeded timestamp after all article counts are removed and compares
   }
   await db.delete(entryReadingCounts);
   expect(await articleReadingDisplay(db, before.id)).toBeNull();
-  expect(await db.select().from(entryReadingMetricState)).toEqual([{ id: 1, startedAt }]);
+  expect(await db.select().from(entryReadingMetricState)).toEqual([{ id: 1, startedAt, endStartedOn: seed.endStartedOn }]);
 });
 
 it("preserves the original-or-translated fact even when both site-wide languages share one bucket", async () => {
@@ -315,4 +323,27 @@ it.skipIf(!PG_MODE)("uses the article and recent-day indexes with selective filt
     expect(plan, name).toContain(index);
     expect(plan, name).not.toMatch(/Seq Scan on entry_reading_counts/);
   }
+});
+
+it("uses the original UTC day for late ends and only measured browser views for the share", async () => {
+  const db = await createTestDb();
+  await addMember(db, "reading_days", "reading_days");
+  const [topic] = await db.insert(entries).values({ kind: "topic", authorId: "reading_days", lang: "ja", body: "Fixture" }).returning();
+  const day = "2026-11-11";
+  await db.update(entryReadingMetricState).set({ endStartedOn: day });
+  await db.insert(entryReadingCounts).values([
+    { entryId: topic.id, day: "2026-11-10", method: "browser", isTranslated: false, count: 30 },
+    { entryId: topic.id, day, method: "api", isTranslated: true, count: 80 },
+    { entryId: topic.id, day, method: "browser", isTranslated: false, count: 2 },
+  ]);
+  const end = await recordReading(db, topic.id, { method: "browser", display: translated, now: new Date("2026-11-11T23:59:59Z") });
+  if (!end) throw new Error("Missing browser read");
+  const results = await Promise.all([recordReading(db, topic.id, { end }), recordReading(db, topic.id, { end })]);
+  expect(results.filter(Boolean)).toHaveLength(1);
+  const { articles } = await topArticleReadings(db, new Date("2026-11-12T00:01:00Z"));
+  expect(articles).toMatchObject([{ browser: 33, translated: 1, endCount: 1, endViews: 3 }]);
+  expect((await db.select().from(entryReadingCounts)).filter(row => row.endCount)).toEqual([
+    { entryId: topic.id, day, method: "browser", isTranslated: true, count: 1, endCount: 1 },
+  ]);
+  expect((await db.select().from(readingCounts)).filter(row => row.count)).toMatchObject([{ count: 1 }]);
 });

@@ -204,3 +204,79 @@ it("allows another attempt after transport failure, HTTP error, or counted false
   expect(saved.size).toBe(1);
   expect(fetch.mock.calls.map(([, request]) => JSON.parse(request.body).internal)).toEqual([false, false, false, true]);
 });
+
+function observeTab() {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) });
+  const saved = stubTab(fetch);
+  const tab = Object.assign(new EventTarget(), { visibilityState: "visible", referrer: "" });
+  vi.stubGlobal("document", tab);
+  const observers: (() => void)[] = [];
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+      // A queued callback can still arrive after disconnect.
+      observers.push(() => callback([{ isIntersecting: true }]));
+    }
+    observe() {}
+    disconnect() {}
+  });
+  const change = (state: string) => {
+    tab.visibilityState = state;
+    tab.dispatchEvent(new Event("visibilitychange"));
+  };
+  const requests = () => fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+  return { saved, fetch, change, observers, requests, target: {} as Element };
+}
+
+it.each([true, false])("only sends an early visible end after a successful read (counted %s)", async success => {
+  vi.resetModules();
+  vi.useFakeTimers();
+  const { fetch, change, observers, requests, target, saved } = observeTab();
+  fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ counted: success, endMark: "daily" }) });
+  const { markTopicRead } = await import("~/lib/translation-seen");
+  const stop = markTopicRead("/t/6?lang=ja", "ja", false, undefined, target);
+  const seen = observers[0];
+  seen();
+  change("hidden");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(requests().map(r => r.intent)).toEqual(["read"]);
+  change("visible");
+  seen();
+  change("hidden");
+  change("visible");
+  stop();
+  markTopicRead("/t/6?lang=ja", "ja", false, undefined, target)();
+  expect(requests().filter(r => r.intent === "end")).toEqual(success ? [{ intent: "end", ids: [], mark: "daily" }] : []);
+  expect([...saved.values()].join("")).not.toContain("daily");
+});
+
+it("ignores stale and background intersections across language, version and topic switches", async () => {
+  vi.resetModules();
+  vi.useFakeTimers();
+  const { fetch, change, observers, requests, target } = observeTab();
+  for (const endMark of ["ja", "en", "fr"]) fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ counted: true, endMark }) });
+  const { markTopicRead } = await import("~/lib/translation-seen");
+  const page = "/t/6?lang=ja";
+  const stop = markTopicRead(page, "ja", false, undefined, target);
+  change("hidden");
+  observers[0]();
+  await vi.advanceTimersByTimeAsync(0);
+  change("visible");
+  stop();
+  const translated = markTopicRead(page, "en", true, undefined, target);
+  const stale = observers.at(-1)!;
+  translated();
+  const french = markTopicRead(page, "fr", true, undefined, target);
+  await vi.advanceTimersByTimeAsync(0);
+  stale();
+  const current = observers.at(-1)!;
+  vi.stubGlobal("location", new URL("https://forum.example/t/7"));
+  current();
+  expect(requests().map(r => r.intent)).toEqual(["read", "read", "read"]);
+  french();
+  vi.stubGlobal("location", new URL("https://forum.example/t/6?lang=ja"));
+  const again = markTopicRead(page, "en", true, undefined, target);
+  observers.at(-1)!();
+  observers.at(-1)!();
+  expect(requests().slice(3)).toEqual([{ intent: "end", ids: [], mark: "en" }]);
+  again();
+});

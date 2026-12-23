@@ -2773,6 +2773,8 @@
   "metrics_article_reading_original": "원문",
   "metrics_article_reading_period": "최근 30일간({start}~{end}, UTC, 양일 포함).",
   "metrics_article_reading_since": "글별 측정은 {at}에 시작되었습니다.",
+  "metrics_article_reading_end": "끝까지 표시",
+  "metrics_article_reading_end_help": "본문 끝이 화면에 나타난 횟수입니다. 비율은 선택한 기간 중 {start}(UTC)부터의 브라우저 조회 수를 기준으로 합니다. 짧은 글은 열자마자 끝이 보일 수 있습니다.",
   "metrics_article_reading_title": "글별 읽기 현황",
   "metrics_article_reading_translated": "번역본",
   "metrics_article_reading_articles": "글 수",
