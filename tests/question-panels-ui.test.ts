@@ -14,7 +14,7 @@ import { routeElement } from "./helpers/route-fixtures";
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
 afterEach(() => setTestLocale("en"));
 
-const empty: ObjectionPanel = { alternatives: [], objections: [] };
+const empty: ObjectionPanel = { hasItems: false, alternatives: [], objections: [] };
 const renderPanel = (panel: ObjectionPanel, reader = false) => renderInRouter(() => createElement(ObjectionsPanel, { questionId: 12, panel, langParam: "en", reader }));
 
 describe("empty and populated objection panels", () => {
@@ -35,10 +35,16 @@ describe("empty and populated objection panels", () => {
     expect(html).not.toContain("<a ");
   });
 
+  it.each([true, false])("links to the full list even when all its items are outside the panel (reader: %s)", async reader => {
+    const html = await renderPanel({ ...empty, hasItems: true }, reader);
+    expect(html).toContain('href="/t/12/objections?lang=en"');
+    if (reader) expect(html).not.toContain("write=objection");
+  });
+
   const createdAt = new Date("2026-10-08T00:00:00Z");
   const populated: Record<string, ObjectionPanel> = {
-    alternative: { alternatives: [{ id: 13, lang: "en", authorHandle: "writer", createdAt, title: { text: "Another framing", lang: "en", kind: null, engine: null, fallback: false, stale: false, pending: false, fromBody: false } }], objections: [] },
-    objection: { alternatives: [], objections: [{ id: 14, threadId: 12, lang: "en", authorHandle: "writer", createdAt, excerpt: "An objection", location: "/t/12#c-14" }] },
+    alternative: { hasItems: true, alternatives: [{ id: 13, lang: "en", authorHandle: "writer", createdAt, title: { text: "Another framing", lang: "en", kind: null, engine: null, fallback: false, stale: false, pending: false, fromBody: false } }], objections: [] },
+    objection: { hasItems: true, alternatives: [], objections: [{ id: 14, threadId: 12, lang: "en", authorHandle: "writer", createdAt, excerpt: "An objection", location: "/t/12#c-14" }] },
   };
   it.each(Object.entries({ empty, ...populated }))("uses the appropriate explanation on the full-list page with %s", async (_, panel) => {
     const request = new Request("https://fixture.invalid/t/12/objections");

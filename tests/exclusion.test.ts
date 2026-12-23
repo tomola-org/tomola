@@ -199,7 +199,7 @@ describe("an appeal against an exclusion", () => {
 });
 
 describe("the objection panel leaves out members under exclusion", () => {
-  it("hides the other ways of asking and the objection replies of an excluded writer from the panel and from 'see all', and shows them again after the exclusion is undone", async () => {
+  it("keeps excluded writers in the full list and restores their panel slots after reversal", async () => {
     const { db, q } = await world();
     await addMember(db, "cid", "cid", { homeArea: "en", readLangs: ["en"] });
     const alt = await createTopic(db, "bob", { lang: "en", title: "Another way", body: "x", asksStance: true, altOf: q }, { now: t(1) });
@@ -215,9 +215,25 @@ describe("the objection panel leaves out members under exclusion", () => {
     };
     expect(await ids()).toEqual({ panel: [[keptAlt.id, alt.id], [keptObjection.id, objection.id]], all: [[keptAlt.id, alt.id], [keptObjection.id, objection.id]] });
     await excludeReactions(db, OP, { userId: "bob", reason: "spam", note: "fake" }, { now: t(5) });
-    expect(await ids()).toEqual({ panel: [[keptAlt.id], [keptObjection.id]], all: [[keptAlt.id], [keptObjection.id]] });
+    expect(await ids()).toEqual({ panel: [[keptAlt.id], [keptObjection.id]], all: [[keptAlt.id, alt.id], [keptObjection.id, objection.id]] });
     await includeReactions(db, OP, { userId: "bob", reason: "other" }, { now: t(6) });
     expect((await ids()).panel).toEqual([[keptAlt.id, alt.id], [keptObjection.id, objection.id]]);
+  });
+
+  it.each(["objection", "alternative"])("keeps the list reachable for a lone %s by an excluded writer until hidden", async kind => {
+    const { db, q } = await world();
+    const langs = { readLangs: ["ja", "en"] as const, displayLang: "en" as const };
+    const item = kind === "objection"
+      ? await createReply(db, "bob", q, { lang: "en", body: "I object.", stanceTag: "objection" })
+      : await createTopic(db, "bob", { lang: "en", title: "Another way", body: "x", asksStance: true, altOf: q });
+    if (!item.ok) throw new Error("setup failed");
+    await excludeReactions(db, OP, { userId: "bob", reason: "spam", note: "fake" });
+    expect(await loadObjectionPanel(db, q, langs)).toEqual({ hasItems: true, alternatives: [], objections: [] });
+    const list = await listObjections(db, q, { ...langs, page: 1 });
+    expect([...list.alternatives, ...list.objections].map(row => row.id)).toEqual([item.id]);
+    await db.update(entries).set({ hiddenAt: t(5) }).where(eq(entries.id, item.id));
+    expect((await loadObjectionPanel(db, q, langs)).hasItems).toBe(false);
+    expect(await listObjections(db, q, { ...langs, page: 1 })).toMatchObject({ alternatives: [], objections: [] });
   });
 });
 

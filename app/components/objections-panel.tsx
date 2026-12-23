@@ -51,7 +51,7 @@ export function ObjectionList({ items, reader = false }: { items: ObjectionItem[
 // Entry points: write an objection reply, ask the question another way, or view all (/t/:id/objections).
 export function ObjectionsPanel({ questionId, panel, langParam, reader = false }: { questionId: number; panel: ObjectionPanel; langParam: string | null; reader?: boolean }) {
   const lang = langParam ? `?lang=${langParam}` : "";
-  if (panel.alternatives.length === 0 && panel.objections.length === 0) {
+  if (!panel.hasItems) {
     return (
       <section id="objections" className="border-t pt-4" aria-label={m.objections_title()}>
         <ActionPanel label={m.objections_title()} summaryClassName="h-auto px-1 font-semibold text-foreground">
@@ -75,14 +75,18 @@ export function ObjectionsPanel({ questionId, panel, langParam, reader = false }
       </h2>
       <p className="ui-help text-muted-foreground">{m.objections_neutrality()}</p>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1">
-          <h3 className="font-semibold">{m.objections_alternatives()}</h3>
-          <AlternativeList items={panel.alternatives} langParam={langParam} reader={reader} />
-        </div>
-        <div className="space-y-1">
-          <h3 className="font-semibold">{m.objections_replies()}</h3>
-          <ObjectionList items={panel.objections} reader={reader} />
-        </div>
+        {panel.alternatives.length > 0 && (
+          <div className="space-y-1">
+            <h3 className="font-semibold">{m.objections_alternatives()}</h3>
+            <AlternativeList items={panel.alternatives} langParam={langParam} reader={reader} />
+          </div>
+        )}
+        {panel.objections.length > 0 && (
+          <div className="space-y-1">
+            <h3 className="font-semibold">{m.objections_replies()}</h3>
+            <ObjectionList items={panel.objections} reader={reader} />
+          </div>
+        )}
       </div>
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1 ui-meta">
         <Link to={`/t/${questionId}/objections${lang}`} className="underline">

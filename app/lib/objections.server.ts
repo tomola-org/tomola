@@ -1,7 +1,7 @@
 import { cursorTime, readingCondition } from "~/lib/reading-page.server";
 import { readingPage, type ReadingRequest, type ReadingPage } from "~/lib/reading-page";
 import { loadDisplayNames, selectDisplayName } from "./display-names.server";
-import { and, desc, eq, exists, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, exists, isNull, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { retainedAuthorColumn } from "./deleted-member.server";
 import type { Db } from "~/lib/db/client.server";
@@ -17,14 +17,13 @@ import { publicTopicPlace, undeletedTopic } from "~/lib/visibility.server";
 
 // Question-formulation objection panel: always on question pages, showing alternative questions and objection-marked replies.
 // Neither side is declared correct: two lists only, without ranking/labels. Exclude hidden/deleted content even for authors/moderators.
-// Omit alternatives/objections by excluded members (operator exclude_reactions) from the panel and 「すべて見る」, like reasons: limited exposure should not go to accounts
-// deemed manipulative. One latest item per non-excluded author. Do not apply this to machine-readable alternatives/objections in twins,
-// so undoing exclusion or deciding an appeal does not change the original question's content_hash.
+// Only the limited panel applies reaction exclusions and shows one item per writer.
+// The complete list and Markdown twins include all visible contributions.
 
 export type AltItem = { id: number; lang: Lang; title: TitleDisplay; authorHandle: string; authorName?: string | null; createdAt: Date };
 // excerpt lang is display language for translations, original language otherwise. location gives reply page/anchor.
 export type ObjectionItem = { id: number; threadId: number; lang: Lang; excerpt: string; authorHandle: string; authorName?: string | null; createdAt: Date; location: string };
-export type ObjectionPanel = { alternatives: AltItem[]; objections: ObjectionItem[] };
+export type ObjectionPanel = { hasItems: boolean; alternatives: AltItem[]; objections: ObjectionItem[] };
 
 // The excerpt is plain text (Markdown removed), this many characters.
 const EXCERPT_LENGTH = 160;
@@ -32,7 +31,7 @@ const PAGE_SIZE = 50;
 
 type Langs = { readLangs: readonly Lang[]; displayLang: Lang };
 
-// Exclude reactions_excluded_at authors from panel/「すべて見る」. Posts with no author profile are not excluded.
+// The panel keeps posts without an author profile.
 const writerNotExcluded = isNull(profiles.reactionsExcludedAt);
 const question = alias(entries, "question");
 const questionPlace = (db: Db, questionId: number) => exists(db.select({ id: question.id }).from(question)
@@ -62,7 +61,7 @@ function latestPerAuthor(db: Db, filter: ReturnType<typeof and>, limit: number) 
     .selectDistinctOn([entries.authorId], columns)
     .from(entries)
     .leftJoin(profiles, eq(profiles.userId, entries.authorId))
-    .where(filter)
+    .where(and(filter, writerNotExcluded))
     .orderBy(entries.authorId, desc(entries.createdAt), desc(entries.id))
     .as("latest");
   return db.select().from(latest).orderBy(desc(latest.createdAt), desc(latest.id)).limit(limit);
@@ -140,11 +139,17 @@ async function toObjectionItems(db: Db, rows: readonly Row[], opts: Langs): Prom
 export async function loadObjectionPanel(db: Db, questionId: number, opts: Langs & { limit?: number }): Promise<ObjectionPanel> {
   const limit = opts.limit ?? OBJECTION_PANEL_LIMIT;
   const [alternatives, objections] = await Promise.all([
-    latestPerAuthor(db, and(altFilter(db, questionId), writerNotExcluded), limit),
-    latestPerAuthor(db, and(objectionFilter(db, questionId), writerNotExcluded), limit),
+    latestPerAuthor(db, altFilter(db, questionId), limit),
+    latestPerAuthor(db, objectionFilter(db, questionId), limit),
   ]);
+  if (!alternatives.length && !objections.length) {
+    // Keep the full list reachable even when no item qualifies for a panel slot.
+    const [item] = await db.select({ id: entries.id }).from(entries)
+      .where(or(altFilter(db, questionId), objectionFilter(db, questionId))).limit(1);
+    return { hasItems: !!item, alternatives: [], objections: [] };
+  }
   const [altItems, objectionItems] = await Promise.all([toAltItems(db, alternatives, opts), toObjectionItems(db, objections, opts)]);
-  return { alternatives: altItems, objections: objectionItems };
+  return { hasItems: true, alternatives: altItems, objections: objectionItems };
 }
 
 // /t/:id/objections: all items without author grouping, newest first, 50/page starting at 1. hasNext if either list has a next page.
@@ -158,8 +163,8 @@ export async function listObjections(
   const offset = ((opts.reading?.page ?? opts.page) - 1) * PAGE_SIZE;
   const objectionOffset = ((opts.objectionReading?.page ?? opts.page) - 1) * PAGE_SIZE;
   const [alternatives, objections] = await Promise.all([
-    allNewest(db, and(altFilter(db, questionId), writerNotExcluded), limit + 1, offset, opts.reading),
-    allNewest(db, and(objectionFilter(db, questionId), writerNotExcluded), objectionLimit + 1, objectionOffset, opts.objectionReading),
+    allNewest(db, altFilter(db, questionId), limit + 1, offset, opts.reading),
+    allNewest(db, objectionFilter(db, questionId), objectionLimit + 1, objectionOffset, opts.objectionReading),
   ]);
   const [altItems, objectionItems] = await Promise.all([toAltItems(db, alternatives.slice(0, limit), opts), toObjectionItems(db, objections.slice(0, objectionLimit), opts)]);
   const cursor = (row: typeof alternatives[number]) => ({ order: "created", keys: [row.cursorTime, row.id] });

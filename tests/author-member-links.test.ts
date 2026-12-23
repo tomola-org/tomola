@@ -144,6 +144,7 @@ describe("author names open the member page", () => {
     const html = await renderInRouter(() => createElement(ObjectionsPanel, {
       questionId: 1, langParam: "en",
       panel: {
+        hasItems: true,
         alternatives: [{ id: 2, authorHandle: "alternative_writer", lang: "ja", title: item(2, "alternative_writer").title, createdAt }],
         objections: [{ id: 3, threadId: 1, authorHandle: "objection_writer", lang: "ja", excerpt: "An objection", location: "/t/1#c-3", createdAt }],
       },
