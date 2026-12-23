@@ -33,7 +33,7 @@ import { TopicList } from "~/components/topic-list";
 import { tracksNewPosts } from "~/lib/tracks-new-posts";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { PersistentDetails } from "~/components/persistent-details";
-import { getRequestViewer, getReader, requireOperatorAccess, requireWriter } from "~/lib/auth/session.server";
+import { getRequestOperator, getRequestViewer, getReader, requireOperatorAccess, requireWriter } from "~/lib/auth/session.server";
 import { displayLangFor, langCarry, readingLanguageChoice, screenReadLangsFor, villageReaderFor } from "~/lib/display-lang.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { indexingMeta } from "~/lib/search-indexing";
@@ -194,12 +194,15 @@ export async function action({ request, params }: Route.ActionArgs) {
     const raw = form.get("resolveReportId");
     const resolveReportId = typeof raw === "string" ? parseIdOrNull(raw) : undefined;
     if (resolveReportId === null) throw data("Bad request", { status: 400 });
-    const viewer = await getRequestViewer(request);
-    if (!viewer.scope.operator && (resolveReportId !== undefined || (await villageBySlug(db, params.slug))?.language)) await requireOperatorAccess(request);
-    result = await editVillage(db, viewer, params.slug.toLowerCase(), { name: form.get("name"), description: form.get("description"), sourceLang: form.get("sourceLang"), ...(resolveReportId !== undefined ? { resolveReportId } : {}) }, async tx => {
+    // A member may edit as owner without using operator authority.
+    const actor = await getRequestOperator(request) ? await getRequestViewer(request) : user.id;
+    result = await editVillage(db, actor, params.slug.toLowerCase(), { name: form.get("name"), description: form.get("description"), sourceLang: form.get("sourceLang"), ...(resolveReportId !== undefined ? { resolveReportId } : {}) }, async tx => {
       // An edit queues paid translations, so it is limited like the edit of a post.
       await enforceMemberLimit(tx, "edit", user.id);
     });
+    if (!result.ok && result.error === "forbidden" && typeof actor === "string" && (await villageBySlug(db, params.slug))?.language) {
+      await requireOperatorAccess(request);
+    }
   }
   else if (intent === "end") {
     if (form.get("confirm") !== "end") throw data("Bad request", { status: 400 });

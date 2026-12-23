@@ -1,7 +1,7 @@
 import { privateCacheMiddleware } from "~/lib/http/private-cache.server";
 import { data, Link } from "react-router";
 import type { Route } from "./+types/chat-access";
-import { requireOperator } from "~/lib/auth/session.server";
+import { getMemberScope, requireOperator } from "~/lib/auth/session.server";
 import { listChatAccessLog } from "~/lib/village-chat-reports.server";
 import { villageChatEnabled } from "~/lib/village-chat-enabled.server";
 import { CHAT_PRIVATE_HEADERS } from "~/lib/village-chat-auth.server";
@@ -16,8 +16,9 @@ export function headers() { return CHAT_PRIVATE_HEADERS; }
 export function meta() { return [{ title: m.chat_access_title() }, { name: "robots", content: "noindex" }]; }
 export async function loader({ request }: Route.LoaderArgs) {
   const { db, user } = await requireOperator(request);
-  const result = await listChatAccessLog(db, { id: user.id, scope: { operator: true, langs: [] } }, parsePage(request));
-  if (!villageChatEnabled() && !result.items.length && !(await listChatAccessLog(db, { id: user.id, scope: { operator: true, langs: [] } }, 1, 1)).items.length) throw data("Not found", { status: 404, headers: CHAT_PRIVATE_HEADERS });
+  const actor = { id: user.id, scope: await getMemberScope(request) };
+  const result = await listChatAccessLog(db, actor, parsePage(request));
+  if (!villageChatEnabled() && !result.items.length && !(await listChatAccessLog(db, actor, 1, 1)).items.length) throw data("Not found", { status: 404, headers: CHAT_PRIVATE_HEADERS });
   return data({ ...result, items: result.items.map(row => ({ ...row, createdAt: row.createdAt.toISOString() })) }, { headers: CHAT_PRIVATE_HEADERS });
 }
 export default function ChatAccess({ loaderData }: Route.ComponentProps) {

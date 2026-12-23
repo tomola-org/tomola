@@ -60,6 +60,7 @@ export async function loader({ request }: { request: Request }) {
     villagesEnabled() ? followedMemberNavigation(db, user.id, displayLangFor(request, profile)) : Promise.resolve([]),
     ui.source === "cookie" || ui.source === "accept-language" ? rememberUiLocale(db, user.id, profile.uiLocale, ui.locale) : Promise.resolve(),
   ]);
+  const canVerifyOperator = !scope.operator && isOperatorEmail(user.email);
   const navigation = {
     reader: false as const,
     userId: user.id,
@@ -67,10 +68,10 @@ export async function loader({ request }: { request: Request }) {
     hasPasskey: keys.length > 0,
     credentialFresh: await getCredentialSessionFresh(request),
     passkeyEnrollmentFresh: !!await getLoginReauthentication(request),
-    passkeyEnrollmentAllowed: !(protectedLogin(profile) && profile.passkeyEnrolledAt !== null),
+    passkeyEnrollmentAllowed: !canVerifyOperator && !(protectedLogin(profile) && profile.passkeyEnrolledAt !== null),
     handle: profile.handle,
     isOperator: scope.operator,
-    canVerifyOperator: !scope.operator && isOperatorEmail(user.email),
+    canVerifyOperator,
     canInvite: canCreateInvitations(scope.operator),
     isModerator: isModerator(scope),
     ...draftBadges,

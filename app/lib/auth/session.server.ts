@@ -101,7 +101,7 @@ async function requireMemberImplementation(request: Request): Promise<Member> {
     const rate = await hitBrowserReadLimit(db, request, user.id, control ? "control" : "shared");
     if (!rate.allowed) throw data("Too many reads. Try again later.", { status: 429, headers: rateLimitHeaders(rate) });
   }
-  // Insert operators (addresses in OPERATOR_EMAILS) into roles for queries and records. Determine operator status from the environment variable on every request.
+  // Record appointments independently of the authority granted to this session.
   if (!isDraftPreviewRead(request)) await ensureOperatorRow(db, user);
   return { user, profile, db };
 }

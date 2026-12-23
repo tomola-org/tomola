@@ -94,7 +94,7 @@ export async function createVillage(db: Db, userId: string, input: { slug: unkno
   });
 }
 
-export async function editVillage(db: Db, viewer: Viewer | string, slug: string, input: { name: unknown; description: unknown; sourceLang?: unknown; resolveReportId?: number }, beforeEdit?: (tx: Tx, operatorEdit: boolean) => Promise<void>): Promise<VillageResult> {
+export async function editVillage(db: Db, viewer: Viewer | string, slug: string, input: { name: unknown; description: unknown; sourceLang?: unknown; resolveReportId?: number }, beforeEdit?: (tx: Tx) => Promise<void>): Promise<VillageResult> {
   if (!villagesEnabled()) return fail("disabled");
   const userId = typeof viewer === "string" ? viewer : viewer.userId;
   const operator = typeof viewer !== "string" && viewer.scope.operator;
@@ -117,7 +117,7 @@ export async function editVillage(db: Db, viewer: Viewer | string, slug: string,
       if (!source) return fail("not_found");
       resolveReports = true;
     }
-    await beforeEdit?.(tx, !owner || resolveReports);
+    await beforeEdit?.(tx);
     // The language of the texts: kept unless the author names another (a language that is closed now may stay); one that was never set is taken from the author, or from the text of a language village.
     let sourceLang = village.sourceLang;
     if (!blank(input.sourceLang) && input.sourceLang !== village.sourceLang) {

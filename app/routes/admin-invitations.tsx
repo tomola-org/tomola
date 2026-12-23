@@ -4,7 +4,7 @@ import { SharedInvitationsTable } from "~/components/shared-invitations-table";
 import { listSharedInvitations, listSharedInvitationUses, revokeSharedInvitation } from "~/lib/shared-invitations.server";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import type { Route } from "./+types/admin-invitations";
-import { requireOperator } from "~/lib/auth/session.server";
+import { getMemberScope, requireOperator } from "~/lib/auth/session.server";
 import { listInvitations, revokeInvitation, type InvitationStatus } from "~/lib/invitations.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { privatePageHeaders, privatePageReferrerMiddleware } from "~/lib/http/private-page.server";
@@ -12,7 +12,7 @@ import { data, Form } from "react-router";
 import { Button } from "~/components/ui/button";
 import { m } from "~/paraglide/messages.js";
 
-// Invitation list for operators (OPERATOR_EMAILS) only; other members get 404. Invitation URLs cannot be shown because only their hashes are stored.
+// Invitation list for verified operators only; other members get 404. Invitation URLs cannot be shown because only their hashes are stored.
 const LIMIT = 200;
 
 export const middleware = [privatePageReferrerMiddleware];
@@ -35,7 +35,7 @@ export async function action({ request }: Route.ActionArgs) {
     return null;
   }
   if (form.get("intent") !== "revoke") throw data("Bad request", { status: 400 });
-  if (!await revokeInvitation(db, user.id, String(form.get("id") ?? ""), { operator: true })) throw data("Not found", { status: 404 });
+  if (!await revokeInvitation(db, user.id, String(form.get("id") ?? ""), await getMemberScope(request))) throw data("Not found", { status: 404 });
   return null;
 }
 

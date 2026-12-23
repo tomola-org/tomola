@@ -1,4 +1,5 @@
 import { createTopic, getThread } from "~/lib/entries.server";
+import { middleware as connectionMiddleware } from "~/routes/admin-connection";
 import { loader as history } from "~/routes/entry-history";
 import { loader as image } from "~/routes/media-file";
 import { loader as stances } from "~/routes/stances-md";
@@ -9,7 +10,7 @@ import { expectOperatorPageReauthentication } from "./helpers/reauth";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, it, vi } from "vitest";
 import { hasOperatorAccess, readSessionEvidence } from "~/lib/auth/login-reauthentication.server";
-import { getMemberScope, getRequestViewer, loginManagementSession } from "~/lib/auth/session.server";
+import { getLoginReauthentication, getMemberScope, getRequestOperator, getRequestViewer, loginManagementSession, requireOperator } from "~/lib/auth/session.server";
 import { entries, media, session } from "~/lib/db/schema";
 import { DAY_MS, RETENTION } from "~/lib/retention";
 import { grantModerator, inScope } from "~/lib/roles.server";
@@ -33,6 +34,7 @@ it("binds operator access to a live session, a strong method and the last day of
       }
     }
     await change({ reauthenticationMethod: "passkey", reauthenticatedAt: now });
+    expect(hasOperatorAccess("other", await read(), env, now)).toBe(false);
     expect(await readSessionEvidence(h.db, "other", id, now)).toBeNull();
     expect(await readSessionEvidence(h.db, userId, undefined, now)).toBeNull();
     await change({ expiresAt: now });
@@ -98,7 +100,7 @@ it("offers verification to listed members with no methods and refuses email subm
     const as = "listed";
     await h.signIn(as);
     vi.stubEnv("OPERATOR_EMAILS", "listed@example.com");
-    expect(await navigation({ request: h.request("/", { as }) })).toMatchObject({ isOperator: false, canVerifyOperator: true });
+    expect(await navigation({ request: h.request("/", { as }) })).toMatchObject({ isOperator: false, canVerifyOperator: true, passkeyEnrollmentAllowed: false });
     const url = "/login?reauth=operator&next=%2Fadmin%2Froles";
     const page = await login(h.args(h.request(url, { as })));
     expect(page).toMatchObject({ codePending: null, cancelTo: "/", verifying: { strongOnly: true, hasPasskey: false } });
@@ -107,5 +109,45 @@ it("offers verification to listed members with no methods and refuses email subm
       const form = { intent, email: "listed@example.com", code: "123456", reauth: "1" };
       expect((await h.outcome(() => submit(h.args(h.request(url, { as, form }))))).status).toBe(404);
     }
+  } finally { h.restore(); }
+});
+
+it("shares the proof lookup across concurrent readers and skips it for ordinary member scope", async () => {
+  const h = await setupRouteHarness();
+  try {
+    await h.signIn("ordinary");
+    await h.signIn("listed", { passkey: true });
+    vi.stubEnv("OPERATOR_EMAILS", "listed@example.com");
+    const select = vi.spyOn(h.db, "select");
+    const proofReads = () => select.mock.calls.filter(([columns]) => columns?.reauthenticatedAt === session.reauthenticatedAt);
+    const reader = h.request("/", { as: "ordinary" });
+    await Promise.all([getMemberScope(reader), getRequestOperator(reader), getRequestViewer(reader)]);
+    expect(proofReads()).toHaveLength(0);
+    const request = h.request("/", { as: "listed" });
+    await Promise.all([getMemberScope(request), getRequestOperator(request), getRequestViewer(request), getLoginReauthentication(request)]);
+    expect(proofReads()).toHaveLength(1);
+    select.mockRestore();
+  } finally { h.restore(); }
+});
+
+it("checks the proof clock at the connection middleware and on a write independently of session creation", async () => {
+  const h = await setupRouteHarness();
+  try {
+    const as = "listed";
+    const userId = await h.signIn(as, { passkey: true });
+    vi.stubEnv("OPERATOR_EMAILS", "listed@example.com");
+    const path = "/admin/connection";
+    const old = new Date(Date.now() - DAY_MS - 1000);
+    const next = vi.fn(async () => new Response());
+    const check = () => connectionMiddleware[1]({ request: h.request(path, { as }) } as never, next);
+    const write = () => requireOperator(h.request("/admin/roles", { as, form: {} }));
+    await h.db.update(session).set({ createdAt: old }).where(eq(session.userId, userId));
+    await check();
+    expect(next).toHaveBeenCalledTimes(1);
+    expect((await write()).user.id).toBe(userId);
+    await h.db.update(session).set({ createdAt: new Date(), reauthenticatedAt: old }).where(eq(session.userId, userId));
+    expectOperatorPageReauthentication(await h.outcome(check), path);
+    expect(next).toHaveBeenCalledTimes(1);
+    await expect(write()).rejects.toMatchObject({ status: 303 });
   } finally { h.restore(); }
 });
