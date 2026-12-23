@@ -1,3 +1,4 @@
+import { HANDLE_PATTERN } from "./handles";
 import { cursorTime, readingCondition } from "~/lib/reading-page.server";
 import { prepareVideoCardDisplay } from "./video-cards.server";
 import { readingPage, type ReadingRequest, type ReadingPage } from "~/lib/reading-page";
@@ -24,11 +25,11 @@ import { resolveSavedMentionsFor } from "~/lib/mentions.server";
 import { saveRenderedEntry } from "~/lib/render-cache.server";
 
 // Internal identity only: callers must return MemberPageContent to the browser.
-export type MemberPageIdentity = { userId: string; handle: string; publicId?: string; avatarMediaId?: string | null; introEntryId: number | null; displayName?: string | null; displayNameLatin?: string | null; homeArea?: string; redirectTo?: string };
-const memberColumns = { publicId: profiles.publicId, avatarMediaId: profiles.avatarMediaId, userId: profiles.userId, handle: profiles.handle, introEntryId: profiles.introEntryId, displayName: profiles.displayName, displayNameLatin: profiles.displayNameLatin, homeArea: profiles.homeArea };
+export type MemberPageIdentity = { userId: string; authorFeedEnabled?: boolean; handle: string; publicId?: string; avatarMediaId?: string | null; introEntryId: number | null; displayName?: string | null; displayNameLatin?: string | null; homeArea?: string; redirectTo?: string };
+const memberColumns = { authorFeedEnabled: profiles.authorFeedEnabled, publicId: profiles.publicId, avatarMediaId: profiles.avatarMediaId, userId: profiles.userId, handle: profiles.handle, introEntryId: profiles.introEntryId, displayName: profiles.displayName, displayNameLatin: profiles.displayNameLatin, homeArea: profiles.homeArea };
 
 export async function resolveMemberPage(db: Db, handle: string, opts: { now?: Date } = {}): Promise<MemberPageIdentity | null> {
-  if (!/^[a-z0-9][a-z0-9_-]{1,29}$/.test(handle)) return null;
+  if (!HANDLE_PATTERN.test(handle)) return null;
   const [current] = await db.select(memberColumns).from(profiles).where(eq(profiles.handle, handle));
   if (current) return current;
   const [held] = await db.select(memberColumns).from(handleHolds)

@@ -10,6 +10,8 @@ export function handleKey(handle: string): string {
   return lower.normalize("NFKC");
 }
 
+export const HANDLE_PATTERN = /^[a-z0-9][a-z0-9_-]{1,29}$/;
+
 // Reserved usernames are shared by registration and changes.
 export const RESERVED_HANDLES = new Set([
   "admin", "administrator", "operator", "mod", "moderator", "staff", "official", "support", "help", "system", "root", "tomola", "api", "mcp", "ai", "nushi", "village-ai", "bot", "everyone", "all", "here", "me", "you", "anonymous", "deleted", "unknown", "null", "undefined",

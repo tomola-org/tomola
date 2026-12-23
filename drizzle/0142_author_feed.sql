@@ -1,0 +1,1 @@
+ALTER TABLE "profiles" ADD COLUMN "author_feed_enabled" boolean DEFAULT false NOT NULL;

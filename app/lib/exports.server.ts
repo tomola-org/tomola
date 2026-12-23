@@ -326,6 +326,7 @@ export type MemberExport = {
     display_name: string | null;
     display_name_latin: string | null;
     avatar: Awaited<ReturnType<typeof exportMemberAvatar>>;
+    author_feed_enabled: boolean;
     intro_entry_id: number | null;
     home_area: string;
     read_langs: string[];
@@ -487,6 +488,7 @@ export async function buildMemberExport(db: Db, userId: string, opts: { now?: Da
           display_name: profile.displayName,
           display_name_latin: profile.displayNameLatin,
           avatar: await exportMemberAvatar(db, userId),
+          author_feed_enabled: profile.authorFeedEnabled,
           intro_entry_id: profile.introEntryId,
           home_area: profile.homeArea,
           read_langs: profile.readLangs,

@@ -83,7 +83,8 @@ export default [
   route("nushi/:id.json", "routes/nushi-read.ts", { id: "nushi-json" }),
   route("nushi/:id.md", "routes/nushi-read.ts", { id: "nushi-md" }),
   route("manifest.json", "routes/manifest.ts"),
-  // RSS feeds of public topics: the whole site and one village (app/routes/feed.ts).
+  // RSS feeds of public topics share one loader.
+  route("u/:handle/feed.xml", "routes/feed.ts", { id: "feed-author" }),
   route("feed.xml", "routes/feed.ts", { id: "feed-all" }),
   // Glossary: authenticated Markdown versions and export download.
   route("glossary.md", "routes/glossary-md.ts", { id: "glossary-md" }),

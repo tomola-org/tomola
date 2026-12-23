@@ -41,6 +41,13 @@ describe.skipIf(!REAL_PG_URL)('upgrade a populated historical PostgreSQL databas
       const started = performance.now();
       await migrateDatabase({ kind: 'pg', url: scratch.url });
       expect((await pool.query(`SELECT id, kind, thread_id, title, body, author_id FROM entries ORDER BY id`)).rows).toEqual(before);
+      // Neither upgrading an existing profile nor registration by an older app opts an author into RSS.
+      await pool.query(`INSERT INTO "user" (id, name, email) VALUES ('old-writer', 'Fixture', 'old-writer@example.invalid')`);
+      await pool.query(`INSERT INTO profiles (user_id, handle, handle_key, home_area) VALUES ('old-writer', 'old_writer', 'old_writer', 'en')`);
+      expect((await pool.query(`SELECT handle, home_area, author_feed_enabled FROM profiles WHERE user_id IN ('upgrade-author','old-writer') ORDER BY handle`)).rows).toEqual([
+        { handle: 'old_writer', home_area: 'en', author_feed_enabled: false },
+        { handle: 'upgrade_author', home_area: 'ja', author_feed_enabled: false },
+      ]);
       expect((await pool.query(`SELECT lang, lang_code, lang_source FROM entries ORDER BY id`)).rows).toEqual([
         { lang: 'ja', lang_code: null, lang_source: null }, { lang: 'en', lang_code: null, lang_source: null },
       ]);

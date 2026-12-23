@@ -3,7 +3,10 @@ import { routeMeta } from "./helpers/route-fixtures";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { createTopic } from "~/lib/entries.server";
+import { deleteAccount } from "~/lib/account-delete.server";
+import { changeHandle } from "~/lib/profiles.server";
+import { buildMemberExport } from "~/lib/exports.server";
+import { createReply, createTopic } from "~/lib/entries.server";
 import { entries, profiles, translations, villages } from "~/lib/db/schema";
 import { createTranslationHandlers } from "~/lib/jobs/translation-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
@@ -201,16 +204,81 @@ describe("the feeds", () => {
     const signed = await feed("/feed.xml", {}, { as: "feed_quiet" });
     expect(signed.response.status).toBe(200);
     expect(itemTitles(signed.text)).toEqual(itemTitles((await feed("/feed.xml")).text));
-    // There is no feed of one member's topics (a member's page is for members).
-    expect(llmsTxt()).not.toContain("/u/<handle>/feed.xml");
   });
 
   it("is listed in the guide for AI tools once, one line each", () => {
     const guide = llmsTxt();
     expect(guide).toContain(`${BASE}/feed.xml`);
     expect(guide).toContain(`${BASE}/v/<slug>/feed.xml`);
+    expect(guide).toContain(`${BASE}/u/<handle>/feed.xml`);
     vi.stubEnv("PUBLIC_READING", "");
     expect(llmsTxt()).not.toContain("feed.xml");
+  });
+});
+
+describe("opt-in author feeds", () => {
+  const read = (handle: string, query = "") => feed(`/u/${handle}/feed.xml${query}`, { handle });
+  const toggle = async (as: string, enabled: boolean) => {
+    const { action } = await import("~/routes/settings");
+    const result = await h.outcome(() => action(h.args(h.request("/settings", { as, form: { intent: "author-feed", ...(enabled ? { enabled: "1" } : {}) } }))));
+    expect(result.status).toBe(302);
+  };
+
+  it("exposes a subscription only after opt-in and applies public visibility even during suspension", async () => {
+    const as = "feed_author";
+    const settings = await import("~/routes/settings");
+    const member = await import("~/routes/member-page");
+    const loadSettings = () => settings.loader(h.args(h.request("/settings", { as })));
+    const page = () => member.loader(h.args(h.request(`/u/${as}`, { as: "feed_quiet" }), { handle: as }));
+    expect((await read(as)).response.status).toBe(404);
+    expect((await page()).feedPath).toBeUndefined();
+    expect((await loadSettings()).authorFeed?.url).toBeNull();
+    await toggle(as, true);
+    const address = `${BASE}/u/${as}/feed.xml`;
+    expect((await loadSettings()).authorFeed?.url).toBe(address);
+    expect((await buildMemberExport(h.db, h.ids[as])).profile?.author_feed_enabled).toBe(true);
+    const loaderData = await page();
+    const tags = routeMeta(member.meta, { loaderData, location: { pathname: `/u/${as}` }, rootData: root });
+    expect(tags).toContainEqual(expect.objectContaining({ rel: "alternate", type: "application/rss+xml", href: address }));
+    expect((await h.outcome(() => member.loader(h.args(h.request(`/u/${as}`), { handle: as })))).status).toBe(302);
+    const reply = await createReply(h.db, h.ids[as], ids.essay, { lang: "en", body: "A reply outside the feed" });
+    expect(reply.ok).toBe(true);
+    const { response, text } = await read(as);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const guids = [...text.matchAll(/<guid [^>]*>([^<]+)<\/guid>/g)].map(match => match[1]);
+    expect(guids).toEqual(["in-ended", "in-pub", "in-open", "copied", "remark", "essay"].map(name => `${BASE}/t/${ids[name]}`));
+    expect(text).not.toMatch(/A reply outside the feed|Hidden body|Deleted body|Body in closed/);
+    expect((await read(as, "?lang=fr")).text).toContain(`href="${address}?lang=fr"`);
+    await h.db.update(profiles).set({ suspendedUntil: new Date("2031-01-01") }).where(eq(profiles.userId, h.ids[as]));
+    expect((await read(as)).text).toBe(text);
+    await h.db.update(profiles).set({ suspendedUntil: null }).where(eq(profiles.userId, h.ids[as]));
+    vi.stubEnv("PUBLIC_READING", "");
+    expect((await read(as)).response.status).toBe(404);
+    expect((await page()).feedPath).toBeUndefined();
+    vi.stubEnv("PUBLIC_READING", "1");
+    await toggle(as, false);
+    expect((await read(as)).response.status).toBe(404);
+    expect((await page()).feedPath).toBeUndefined();
+  });
+
+  it("filters before the item limit and does not redirect old handles or distinguish unavailable feeds", async () => {
+    await toggle("feed_bulk", true);
+    expect(itemTitles((await read("feed_bulk")).text)).toEqual(Array.from({ length: 30 }, (_, i) => `Bulk ${35 - i}`));
+    const id = await h.signIn("feed_old");
+    await toggle("feed_old", true);
+    expect((await changeHandle(h.db, id, "feed_current")).ok).toBe(true);
+    expect((await read("feed_current")).response.status).toBe(200);
+    expect((await read("feed_old")).response.status).toBe(404);
+    await deleteAccount(h.db, id, { confirmation: "feed_current" });
+    const missing = await read("feed_missing");
+    expect(missing.response.status).toBe(404);
+    for (const handle of ["feed_quiet", "feed_old", "feed_current", "bad\0name"]) {
+      const actual = await read(handle);
+      expect(actual.response.status).toBe(404);
+      expect([...actual.response.headers]).toEqual([...missing.response.headers]);
+      expect(actual.text).toBe(missing.text);
+    }
   });
 });
 

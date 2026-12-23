@@ -483,6 +483,7 @@ export const profiles = pgTable(
     avatarMediaId: text("avatar_media_id").references((): AnyPgColumn => media.id, { onDelete: "set null" }),
     avatarActionId: bigint("avatar_action_id", { mode: "number" }).references((): AnyPgColumn => moderationActions.id, { onDelete: "set null" }),
     displayNameActionId: bigint("display_name_action_id", { mode: "number" }).references((): AnyPgColumn => moderationActions.id, { onDelete: "set null" }),
+    authorFeedEnabled: boolean("author_feed_enabled").notNull().default(false),
     introEntryId: bigint("intro_entry_id", { mode: "number" }).references((): AnyPgColumn => entries.id, { onDelete: "set null" }),
     // Public member links use a random identifier, never the authentication user id.
     publicId: text("public_id").notNull().default(sql`substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)`).unique(),

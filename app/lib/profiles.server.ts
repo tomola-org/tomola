@@ -12,7 +12,7 @@ import { enrollInVillage, languageVillage } from "~/lib/villages.server";
 import { z } from "zod";
 import type { Db, Tx } from "~/lib/db/client.server";
 import { profiles, handleHolds, user } from "~/lib/db/schema";
-import { handleKey, isReservedHandle } from "~/lib/handles";
+import { HANDLE_PATTERN, handleKey, isReservedHandle } from "~/lib/handles";
 import { defaultUiLocale, enabledLangs, isEnabledLang } from "~/lib/enabled-langs.server";
 import { AREAS, defaultLangOf, isArea, isLang, LANGS, type Area, type Lang } from "~/lib/languages";
 import { isReason, type ReportReason } from "~/lib/moderation";
@@ -22,7 +22,7 @@ import { HOME_AREA_CHANGE_DAYS } from "~/lib/profile-settings";
 import { enrollFromSignupInvitation, lockSignupInvitationOwner } from "~/lib/signup-village.server";
 import { parseDisplayNames } from "~/lib/display-names.server";
 
-const handleSchema = z.string().trim().transform(s => s.normalize("NFKC").toLowerCase()).pipe(z.string().regex(/^[a-z0-9][a-z0-9_-]{1,29}$/));
+const handleSchema = z.string().trim().transform(s => s.normalize("NFKC").toLowerCase()).pipe(z.string().regex(HANDLE_PATTERN));
 
 export const HANDLE_CHANGE_DAYS = 90;
 const HANDLE_CHANGE_MS = HANDLE_CHANGE_DAYS * 24 * 60 * 60 * 1000;

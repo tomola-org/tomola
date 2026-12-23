@@ -2,7 +2,7 @@ import type { Route } from "./+types/feed";
 import { authenticatePageRead } from "~/lib/api/page-read-auth.server";
 import { errorResponse, guarded, memberResponse, methodNotAllowed, notFound } from "~/lib/api/http.server";
 import { rssXml } from "~/lib/feed-xml";
-import { buildFeed, type FeedScope } from "~/lib/feeds.server";
+import { authorFeedPath, buildFeed, feedAuthor, type FeedScope } from "~/lib/feeds.server";
 import { enabledLangs, isEnabledLang } from "~/lib/enabled-langs.server";
 import type { Lang } from "~/lib/languages";
 import { rateLimitHeaders } from "~/lib/rate-limit.server";
@@ -10,8 +10,7 @@ import { publicReading } from "~/lib/public-reading.server";
 import { villageBySlug } from "~/lib/villages.server";
 import { activeFeedVillage, publicVillageFeedsEnabled } from "~/lib/village-feeds.server";
 
-// RSS feeds without login: /feed.xml (the whole site) and /v/:slug/feed.xml (one village). The two routes share this module and are told apart by
-// their params. Only topics a reader who has not logged in may read; nothing at all while the site is closed to such readers. Read counts and headers are those of the Markdown twins.
+// Site, village and author feeds always use public topic visibility and the Markdown read limits.
 export async function loader({ request, params }: Route.LoaderArgs) {
   if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed(request, "text", "GET, HEAD");
   if (params.slug === undefined ? !publicReading() : !publicVillageFeedsEnabled()) return notFound(request, "text");
@@ -31,6 +30,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       if (!activeFeedVillage(village)) return notFound(request, "text");
       scope = { kind: "village", village };
       selfPath = `/v/${village.slug}/feed.xml`;
+    } else if (params.handle !== undefined) {
+      const author = await feedAuthor(db, params.handle);
+      if (!author) return notFound(request, "text");
+      scope = author;
+      selfPath = authorFeedPath(author.handle);
     }
     const feed = await buildFeed(db, scope, lang, selfPath);
     return memberResponse(request, rssXml(feed), { rate, headers: { "Content-Type": "application/rss+xml; charset=utf-8" } });

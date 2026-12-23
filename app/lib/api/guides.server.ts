@@ -80,6 +80,7 @@ Each page has a Markdown twin at the same URL plus \`.md\` (or \`.txt\`; identic
 - Community numbers (aggregate counts with small numbers withheld; ${publicReading() ? "readable without credentials" : "member credentials required"}): ${o}/stats.md
 - AI used by tomola, current models and operator-written model history (public, no credentials): ${o}/ai-use.md
 ${publicReading() ? `- RSS feed of the newest topics (RSS 2.0, no credentials; 30 items, titles and the beginning of each post; \`?lang=<tag>\` gives titles and descriptions in that language): ${o}/feed.xml
+- RSS feed of one author’s public topics, when the author has enabled it: ${o}/u/<handle>/feed.xml
 ${publicVillageFeedsEnabled() ? `- RSS feed of one village: ${o}/v/<slug>/feed.xml
 - Embeddable HTML list of recent topics in one village (no credentials; \`lang\`, \`limit\`, \`theme=dark\`): ${o}/v/<slug>/embed
 ` : ""}` : ""}- The principles of the site (public, no token needed; Japanese is the original. Add \`?lang=<tag>\` to choose an edition. Available editions (${principlesLangs().length}): ${principlesLangs().join(", ")}, independently of the posting and interface languages in ENABLED_LANGS. The frontmatter \`status\` gives each edition's review state; current states: ${principlesStatuses}): ${o}/principles.md

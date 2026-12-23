@@ -62,6 +62,8 @@ import { postingVillages, setDefaultVillage, villageSlug } from "~/lib/villages.
 import { postingVillageName } from "~/lib/village-name";
 import { m } from "~/paraglide/messages.js";
 import { siteUrl } from "~/lib/site-url";
+import { authorFeedPath } from "~/lib/feeds.server";
+import { publicReading } from "~/lib/public-reading.server";
 import { shareBookmarklet } from "~/lib/share-bookmarklet";
 import { withSettingsReturn } from "~/lib/settings-return";
 import { settingsReturnFromRequest } from "~/lib/settings-return.server";
@@ -105,7 +107,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   const next = nextHomeAreaChangeAt(profile);
   const nextHandle = nextHandleChangeAt(profile);
   const saved = new URL(request.url).searchParams.get("saved");
-  const [memberDetails] = await db.select({ publicId: profiles.publicId, avatarMediaId: profiles.avatarMediaId, introEntryId: entries.id })
+  const [memberDetails] = await db.select({ authorFeedEnabled: profiles.authorFeedEnabled, publicId: profiles.publicId, avatarMediaId: profiles.avatarMediaId, introEntryId: entries.id })
     .from(profiles).leftJoin(entries, visibleIntroduction(profiles)).where(eq(profiles.userId, user.id));
   return {
     ...(villageChatEnabled() ? { chatOwn: true } : {}),
@@ -114,6 +116,9 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
     avatarUrl: memberAvatarUrl(memberDetails)!,
     avatarUploaded: !!memberDetails?.avatarMediaId,
     introEntryId: memberDetails?.introEntryId ?? null,
+    ...(publicReading() || memberDetails?.authorFeedEnabled ? {
+      authorFeed: { url: memberDetails?.authorFeedEnabled ? siteUrl() + authorFeedPath(profile.handle) : null },
+    } : {}),
     returnTo: settingsReturnFromRequest(request),
     currentEmail: user.email,
     homeArea: profile.homeArea,
@@ -126,7 +131,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
     readLangs: profile.readLangs,
     // While a language-area change is unavailable, provide the next allowed date (UTC); otherwise null, including for the first change.
     nextAreaChange: next !== null && next > new Date() ? dateOf(next) : null,
-    saved: saved === "display-name" || saved === "preferences" || saved === "ai-links" || saved === "passkey-removed" || saved === "email" || saved === "email-address" || saved === "handle" || saved === "sessions" ? saved : null,
+    saved: saved === "author-feed" || saved === "display-name" || saved === "preferences" || saved === "ai-links" || saved === "passkey-removed" || saved === "email" || saved === "email-address" || saved === "handle" || saved === "sessions" ? saved : null,
     ...(webPushEnabled() ? { push: { publicKey: pushConfig()!.publicKey } } : {}),
     emailPref: profile.emailPref,
     passkeys, login,
@@ -239,6 +244,12 @@ async function settingsAction({ request }: { request: Request }) {
     const res = await withMemberWrite(db, user.id, request, form, tx => changeHandle(tx, user.id, formString(form, "handle")));
     if (res.ok) throw redirect(withSettingsReturn("/settings?saved=handle#settings-handle", returnTo));
     return data({ intent: "handle" as const, error: res.error, date: res.error === "too_soon" ? dateOf(res.nextChangeAt) : null }, { status: 400 });
+  }
+  if (intent === "author-feed") {
+    const enabled = formString(form, "enabled") === "1";
+    if (enabled && !publicReading()) throw data("Not found", { status: 404 });
+    await db.update(profiles).set({ authorFeedEnabled: enabled }).where(eq(profiles.userId, user.id));
+    throw redirect(withSettingsReturn("/settings?saved=author-feed#settings-author-feed", returnTo));
   }
   // Notification email preferences: automatic, all immediate, all daily digest, or none.
   if (formString(form, "intent") === "email-pref") {
@@ -534,6 +545,13 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
             </Form>
           </details>
         </section>
+        {loaderData.authorFeed && <Form id="settings-author-feed" method="post" className="scroll-mt-4 space-y-2">
+          {saved === "author-feed" && <p role="status">{m.settings_saved()}</p>}
+          <input type="hidden" name="intent" value="author-feed" />
+          <label className="block"><input key={loaderData.authorFeed.url} type="checkbox" name="enabled" value="1" defaultChecked={!!loaderData.authorFeed.url} /> {m.settings_author_feed()}</label>
+          {loaderData.authorFeed.url && <p className="wrap-anywhere"><a className="link-ui" href={loaderData.authorFeed.url}>{loaderData.authorFeed.url}</a></p>}
+          <Button type="submit" variant="outline">{m.save_changes()}</Button>
+        </Form>}
         <p>{loaderData.introEntryId !== null
           ? <Link to={`/t/${loaderData.introEntryId}`} className="link-ui">{m.member_page_intro_heading()}</Link>
           : <Link to="/t/new?intro=1" className="link-ui">{m.member_page_write_intro()}</Link>}</p>

@@ -1,3 +1,6 @@
+import { authorFeedPath } from "~/lib/feeds.server";
+import { publicReading } from "~/lib/public-reading.server";
+import { feedAlternate } from "~/lib/share-meta";
 import { postAskAiEnabled } from "~/lib/ai-question-config.server";
 import { nushiAllowedInVillage, nushiEnabled } from "~/lib/nushi-config.server";
 import { hasVillageAiMaterial } from "~/lib/village-ai-materials.server";
@@ -61,6 +64,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const showVoice = !!voiceVillage && (user.id === member.userId || activeNushi && !!content.personal?.topics.length || await hasVillageAiMaterial(db, voiceVillage.id) || nushiVoiceEnabled() && (await nushiVoiceHistory(db, [voiceVillage.id])).length > 0);
   return {
     ...content,
+    ...(member.authorFeedEnabled && publicReading() ? { feedPath: authorFeedPath(member.handle) } : {}),
     ...(canFollow ? { following: await isFollowingMember(db, user.id, member.userId) } : {}),
     ...(showVoice ? { nushiVoiceHref: `/v/personal/${member.handle}` } : {}),
     ...(activeNushi && showVoice ? { activeNushi, ...(postAskAiEnabled() ? { nushiAsk: `/v/personal/${member.handle}/ask` } : {}) } : {}),
@@ -94,8 +98,9 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export function headers() { return privateHeaders; }
-export function meta({ loaderData }: Route.MetaArgs) {
-  return [{ title: loaderData ? `${loaderData.name ? `${loaderData.name} ` : ""}@${loaderData.handle} · ${m.site_name()}` : m.site_name() }];
+export function meta({ loaderData, matches, location }: Route.MetaArgs) {
+  const title = loaderData ? `${loaderData.name ? `${loaderData.name} ` : ""}@${loaderData.handle} · ${m.site_name()}` : m.site_name();
+  return [{ title }, ...(loaderData?.feedPath ? feedAlternate(matches, loaderData.feedPath, title, location) : [])];
 }
 
 export default function MemberPage({ loaderData, actionData }: Route.ComponentProps) {
@@ -111,6 +116,7 @@ export default function MemberPage({ loaderData, actionData }: Route.ComponentPr
           <Form method="post"><Button type="submit" variant="outline" size="sm" pressed={loaderData.following} name="intent" value={loaderData.following ? "unfollow" : "follow"}>{loaderData.following ? m.village_following() : m.village_follow()}<span className="sr-only"> @{handle}</span></Button></Form>
           {!loaderData.following && <p className="ui-help text-muted-foreground">{m.member_page_follow_hint()}</p>}
         </div>}
+        {loaderData.feedPath && <p className="ui-meta"><a className="link-ui" href={loaderData.feedPath} rel="alternate" type="application/rss+xml">{m.member_page_subscribe_rss()}</a></p>}
         {own && <p className="ui-meta"><Link to={withSettingsReturn("/settings#settings-profile", `/u/${handle}`)} className="link-ui">{m.member_page_edit_profile()}</Link></p>}
       </div>
       {actionData?.error && <p role="alert">{actionData.error === "duplicate" ? m.flag_already_reported() : m.flag_error()}</p>}

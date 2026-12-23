@@ -1,11 +1,12 @@
 import { loadDisplayNames, selectDisplayName } from "./display-names.server";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
-import { entries, villages } from "~/lib/db/schema";
-import { authorLabel } from "~/lib/deleted-member";
+import { entries, profiles, user, villages } from "~/lib/db/schema";
+import { authorLabel, isDeletedIdentity } from "~/lib/deleted-member";
 import { listTopics, type TopicScope } from "~/lib/entries.server";
 import { loadPickedTranslations } from "~/lib/entry-display.server";
 import type { Feed, FeedItem } from "~/lib/feed-xml";
+import { HANDLE_PATTERN } from "./handles";
 import { headlineFromBody } from "~/lib/headline.server";
 import { siteUrl, threadCanonical } from "~/lib/md/urls.server";
 import { markdownToPlainText } from "~/lib/plain-text.server";
@@ -19,7 +20,7 @@ import { defaultLangOf, type Lang } from "~/lib/languages";
 import { m } from "~/paraglide/messages.js";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 
-// RSS feeds of topics: the whole site and one village. Only what a reader who has not logged in may read, in the order of the home page's "new posts" (listTopics with no
+// RSS feeds of topics: the whole site, one village or one author. Only what a reader who has not logged in may read, in the order of the home page's "new posts" (listTopics with no
 // viewer: the same public conditions as every list). Replies are not in a feed. An item carries the title and the beginning of the body, never the whole body.
 
 export const FEED_ITEMS = 30;
@@ -30,10 +31,23 @@ const feedLocale = (): Lang => defaultLangOf(enabledLangs());
 
 export type FeedScope =
   | { kind: "all" }
+  | { kind: "author"; authorId: string; handle: string }
   | { kind: "village"; village: Village };
 
+export const authorFeedPath = (handle: string) => `/u/${handle}/feed.xml`;
+
+// Only the current handle can address a feed. Never follow the holds used by member pages.
+export async function feedAuthor(db: Db, handle: string) {
+  if (!HANDLE_PATTERN.test(handle)) return null;
+  const [row] = await db.select({ authorId: profiles.userId, email: user.email }).from(profiles)
+    .innerJoin(user, eq(user.id, profiles.userId))
+    .where(and(eq(profiles.handle, handle), eq(profiles.authorFeedEnabled, true)));
+  if (!row || isDeletedIdentity(row.authorId, row.email)) return null;
+  return { kind: "author" as const, authorId: row.authorId, handle };
+}
+
 const topicScope = (scope: FeedScope): TopicScope =>
-  scope.kind === "village" ? { kind: "village", villageId: scope.village.id } : { kind: "all" };
+  scope.kind === "village" ? { kind: "village", villageId: scope.village.id } : scope;
 
 // `lang`: the language the titles and descriptions are asked in (the translation of each item, the original when there is none yet); null: the originals.
 export async function loadFeedItems(db: Db, scope: FeedScope, lang: Lang | null, limit = FEED_ITEMS, { description = true } = {}): Promise<FeedItem[]> {
@@ -75,12 +89,17 @@ export async function buildFeed(db: Db, scope: FeedScope, lang: Lang | null, sel
   const items = await loadFeedItems(db, scope, lang);
   const locale = lang ?? feedLocale();
   const query = lang ? `?lang=${lang}` : "";
-  const channel =
-    scope.kind === "village"
-      ? await (async () => {
-          const [village] = await localizeVillages(db, [{ slug: scope.village.slug, name: scope.village.name, description: scope.village.description, language: scope.village.language }], lang ? { displayLang: lang, readLangs: [] } : null);
-          return { title: villageName(village, locale), link: siteUrl(`/v/${scope.village.slug}${query}`), description: villageDescription(village, locale) || villageName(village, locale) };
-        })()
-      : { title: m.site_name(), link: siteUrl(`/${query}`), description: m.home_intro_guest({}, { locale }) };
+  let channel;
+  if (scope.kind === "village") {
+    const [village] = await localizeVillages(db, [{ slug: scope.village.slug, name: scope.village.name, description: scope.village.description, language: scope.village.language }], lang ? { displayLang: lang, readLangs: [] } : null);
+    const title = villageName(village, locale);
+    channel = { title, link: siteUrl(`/v/${scope.village.slug}${query}`), description: villageDescription(village, locale) || title };
+  } else if (scope.kind === "author") {
+    // A feed reader can open the home page without signing in, unlike the member page.
+    const title = `@${scope.handle} · ${m.site_name()}`;
+    channel = { title, link: siteUrl(`/${query}`), description: title };
+  } else {
+    channel = { title: m.site_name(), link: siteUrl(`/${query}`), description: m.home_intro_guest({}, { locale }) };
+  }
   return { ...channel, ...(lang ? { language: lang } : {}), self: siteUrl(`${selfPath}${query}`), items };
 }

@@ -1152,6 +1152,7 @@ export type TopicScope =
   | { kind: "langs"; langs: readonly Lang[] }
   | { kind: "not-langs"; langs: readonly Lang[] }
   | { kind: "followed"; userId: string; unreadOnly?: boolean }
+  | { kind: "author"; authorId: string }
   | { kind: "village"; villageId: string }
   // The home combines the member’s own public topics and those from followed people and villages.
   | { kind: "following-home"; userId: string };
@@ -1195,6 +1196,8 @@ export async function listTopics(
     conditions.push(inArray(lang, [...scope.langs]));
   } else if (scope.kind === "not-langs" && scope.langs.length > 0) {
     conditions.push(notInArray(opts.order === "created" ? entries.lang : topicListingStats.lang, [...scope.langs]));
+  } else if (scope.kind === "author") {
+    conditions.push(eq(entries.authorId, scope.authorId));
   } else if (scope.kind === "village") {
     conditions.push(eq(opts.order === "created" ? entries.villageId : topicListingStats.villageId, scope.villageId));
   } else if (scope.kind === "following-home") {
