@@ -12,7 +12,7 @@ import { FixBeforeNow } from "~/components/fix-before-now";
 import { Pagination } from "~/components/pagination";
 import { reasonLabel } from "~/components/reason-label";
 import { decideAppeal, listOpenAppeals, MAX_DECISION_NOTE, type DecideError } from "~/lib/appeals.server";
-import { requireModerator } from "~/lib/auth/session.server";
+import { redirectUnverifiedOperator, requireModerator } from "~/lib/auth/session.server";
 import { formString } from "~/lib/entry-form.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
@@ -62,6 +62,7 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ error: "rate_limited" as const, appealId, note: formString(form, "note") }, { status: 503, headers: { "Retry-After": "1" } });
   }
   if (res.ok) throw redirect(`/mod/appeals?done=${res.status === "upheld" ? "upheld" : res.reversed ? "overturned" : "overturned-nochange"}`);
+  if (res.error === "forbidden") await redirectUnverifiedOperator(request);
   if (res.error === "not_found") throw data("Not found", { status: 404 });
   return data({ error: res.error, appealId }, { status: res.error === "forbidden" || res.error === "own_action" || res.error === "own_appeal" || res.error === "reporter" ? 403 : 400 });
 }

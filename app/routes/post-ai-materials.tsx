@@ -1,6 +1,7 @@
 import { data, Form, Link, redirect } from "react-router";
 import type { Route } from "./+types/post-ai-materials";
-import { getRequestViewer, getReader, requireModerator, requireWriter } from "~/lib/auth/session.server";
+import { getRequestViewer, getReader, redirectUnverifiedOperator, requireOperatorAccess, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
+import { isModerator } from "~/lib/roles.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
 import { parseId } from "~/lib/params.server";
@@ -53,11 +54,18 @@ export async function action({ request, params }: Route.ActionArgs) {
     return data({ message: result.ok || result.error === "duplicate" ? m.flag_already_reported() : m.ai_material_error(), body: undefined }, { status: result.ok || result.error === "duplicate" ? 200 : 400 });
   }
   if (moderating) {
-    await requireModerator(request);
-    const result = await moderatePostAiMaterial(db, await getRequestViewer(request), topicId, intent === "hide", String(form.get("note") ?? ""), version, async tx => {
+    const viewer = await getRequestViewer(request);
+    if (!isModerator(viewer.scope)) await requireOperatorAccess(request);
+    // Check the language and any operator hide before requesting a moderator sign-in.
+    const result = await moderatePostAiMaterial(db, viewer, topicId, intent === "hide", String(form.get("note") ?? ""), version, async tx => {
+      await requirePrivilegedWriteSession(request);
       await enforceMemberLimit(tx, "edit", user.id);
     });
-    if (!result.ok) throw data(result.error, { status: result.error === "forbidden" ? 403 : result.error === "conflict" ? 409 : 400 });
+    if (!result.ok) {
+      if (result.error === "forbidden") await redirectUnverifiedOperator(request);
+      await requirePrivilegedWriteSession(request);
+      throw data(result.error, { status: result.error === "forbidden" ? 403 : result.error === "conflict" ? 409 : 400 });
+    }
     throw redirect(`/t/${topicId}/ai-materials`);
   }
   if (!["save", "delete"].includes(intent)) throw data("Invalid", { status: 400 });

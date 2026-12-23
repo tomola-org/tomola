@@ -3,7 +3,8 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createAvatarReport } from "~/lib/avatar-moderation.server";
 import { reauthenticationCancelPath } from "~/lib/auth/credential-session.server";
 import {
-  entries, entryRevisions, media, moderationActions, profiles, reports, session, villageAiMaterialReports,
+  appeals, entries, entryRevisions, media, moderationActions, postAiMaterials, postAiMaterialVersions,
+  profiles, reports, session, villageAiMaterialReports,
   villageAiMaterials, villageAiMaterialVersions, villageEvents, villages,
 } from "~/lib/db/schema";
 import { createDisplayNameReport } from "~/lib/display-name-moderation.server";
@@ -14,6 +15,8 @@ import { grantModerator } from "~/lib/roles.server";
 import { createVillageReport, villageModerationVersion } from "~/lib/village-moderation.server";
 import { ensureLanguageVillages } from "~/lib/villages.server";
 import { action as moderate } from "~/routes/mod";
+import { action as decide } from "~/routes/mod-appeals";
+import { action as postMaterialAction } from "~/routes/post-ai-materials";
 import { loader as editForm, action as edit } from "~/routes/topic-edit";
 import { action as villageAction } from "~/routes/village";
 import { action as materialAction } from "~/routes/village-nushi";
@@ -22,15 +25,15 @@ import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { setCurrentStance } from "./helpers/stances";
 
 let h: RouteHarness;
-const listed = "listed", dual = "dual", author = "author", ordinary = "ordinary";
+const listed = "listed", dual = "dual", moderator = "jamod", author = "author", ordinary = "ordinary";
 beforeAll(async () => {
   vi.stubEnv("ENABLED_LANGS", "ja,en");
   vi.stubEnv("VILLAGES", "1");
   h = await setupRouteHarness();
   await ensureLanguageVillages(h.db);
-  for (const handle of [listed, dual, author, ordinary]) await h.signIn(handle, { passkey: handle === listed || handle === dual });
+  for (const handle of [listed, dual, moderator, author, ordinary]) await h.signIn(handle, { passkey: handle === listed || handle === dual });
   vi.stubEnv("OPERATOR_EMAILS", "listed@example.com,dual@example.com");
-  await grantModerator(h.db, h.ids[listed], h.ids[dual], "ja");
+  for (const handle of [dual, moderator]) await grantModerator(h.db, h.ids[listed], h.ids[handle], "ja");
   // Only the operator proof has expired. The moderator login is still current.
   await h.db.update(session).set({ reauthenticatedAt: new Date(Date.now() - DAY_MS - 1000) })
     .where(inArray(session.userId, [h.ids[listed], h.ids[dual]]));
@@ -68,6 +71,72 @@ it("asks for operator verification before reversing an operator hide in an assig
     expectModerationReauthentication(result, path, "operator");
   });
   expect(await h.db.select().from(villageAiMaterials).where(eq(villageAiMaterials.villageId, village.id))).toEqual([original]);
+});
+
+it.each([["hide", "en"], ["unhide", "ja"]] as const)("requests operator verification to %s a post supplement outside moderator authority", async (intent, lang) => {
+  const topic = await createTopic(h.db, h.ids[author], { title: "Supplement review", body: "Topic body", lang });
+  if (!topic.ok) throw new Error(topic.error);
+  const topicId = topic.id, path = `/t/${topicId}/ai-materials`;
+  const [original] = await h.db.insert(postAiMaterials).values({
+    topicId, body: "Notes", hiddenAt: intent === "unhide" ? new Date() : null, operatorHidden: intent === "unhide",
+  }).returning();
+  const form = { intent, version: "1", note: "Review" };
+  const send = (as: string) => h.outcome(() => postMaterialAction(h.args(h.request(path, { as, form }), { id: String(topicId) })));
+  expectModerationReauthentication(await send(dual), path, "operator");
+  expect((await send(moderator)).status).toBe(403);
+  await withStaleSession(h, dual, async () => {
+    expectModerationReauthentication(await send(dual), path, "operator");
+  });
+  await withStaleSession(h, moderator, async () => {
+    expectModerationReauthentication(await send(moderator), path);
+  });
+  expect(await h.db.select().from(postAiMaterials).where(eq(postAiMaterials.topicId, topicId))).toEqual([original]);
+  expect(await h.db.select().from(postAiMaterialVersions).where(eq(postAiMaterialVersions.topicId, topicId))).toEqual([]);
+});
+
+it("keeps member edits separate from assigned post supplement moderation", async () => {
+  const topic = await createTopic(h.db, h.ids[author], { title: "Assigned topic", body: "Topic body", lang: "ja" });
+  if (!topic.ok) throw new Error(topic.error);
+  const topicId = topic.id, path = `/t/${topicId}/ai-materials`;
+  const [original] = await h.db.insert(postAiMaterials).values({ topicId, body: "Notes" }).returning();
+  const send = (intent: string) => h.outcome(() => postMaterialAction(h.args(h.request(path, {
+    as: dual, form: { intent, version: "1", note: "Review", aiMaterial: "Changed notes" },
+  }), { id: String(topicId) })));
+  expect((await send("save")).status).toBe(403);
+  await withStaleSession(h, dual, async () => {
+    expectModerationReauthentication(await send("hide"), path);
+  });
+  expect(await h.db.select().from(postAiMaterials).where(eq(postAiMaterials.topicId, topicId))).toEqual([original]);
+  expect(await send("hide")).toMatchObject({ status: 302, location: path });
+});
+
+it("requests operator verification before deciding an appeal about an avatar removal", async () => {
+  const [removal] = await h.db.insert(moderationActions).values({
+    action: "clear_avatar", actorId: h.ids[listed], targetUserId: h.ids[author], reason: "spam", actedAsOperator: true,
+  }).returning();
+  const [appeal] = await h.db.insert(appeals).values({ actionId: removal.id, appellantId: h.ids[author], text: "Please review" }).returning();
+  const path = "/mod/appeals", form = { intent: "uphold", appealId: String(appeal.id), note: "Reviewed" };
+  const send = (as: string) => h.outcome(() => decide(h.args(h.request(path, { as, form }))));
+  expectModerationReauthentication(await send(dual), path, "operator");
+  expect(await send(moderator)).toMatchObject({ status: 403, value: { data: { error: "forbidden" } } });
+  expect(await h.db.select().from(appeals).where(eq(appeals.id, appeal.id))).toEqual([appeal]);
+});
+
+it("requests operator verification only for valid suspension lengths above the moderator limit", async () => {
+  const userId = h.ids[author], returnTo = "/mod?tab=open#review";
+  const send = (as: string, days: string) => h.outcome(() => moderate({ request: h.request("/mod", {
+    as, form: { intent: "suspend", userId, reason: "spam", note: "Review", days, returnTo },
+  }) }));
+  const actions = () => h.db.select().from(moderationActions).where(eq(moderationActions.targetUserId, userId));
+  const before = await actions();
+  const invalid = { status: 400, value: { data: { error: "invalid_days" } } };
+  for (const days of ["31", "365"]) {
+    expectModerationReauthentication(await send(dual, days), returnTo, "operator");
+    expect(await send(moderator, days)).toMatchObject(invalid);
+  }
+  for (const days of ["0", "31.5", "3.1e1", "366"]) expect(await send(dual, days)).toMatchObject(invalid);
+  expect(await actions()).toEqual(before);
+  expect(await h.db.select().from(profiles).where(eq(profiles.userId, userId))).toMatchObject([{ suspendedUntil: null, suspendedActionId: null }]);
 });
 
 it("verifies locked question corrections on both routes without preventing assigned fixes", async () => {

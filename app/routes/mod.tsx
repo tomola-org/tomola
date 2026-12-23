@@ -160,11 +160,16 @@ export async function action({ request }: Pick<Route.ActionArgs, "request">) {
     const entryRaw = formString(form, "entryId");
     const entryId = parseIdOrNull(entryRaw);
     if (userId === "") throw data("Bad request", { status: 400 });
+    const days = formString(form, "days").trim();
     const res =
       intent === "suspend"
-        ? await suspendMember(db, actor, { userId, entryId, reason, note, days: formString(form, "days") })
+        ? await suspendMember(db, actor, { userId, entryId, reason, note, days })
         : await unsuspendMember(db, actor, { userId, entryId, reason, note });
     if (res.ok) throw done();
+    if (intent === "suspend" && res.error === "invalid_days" && /^\d{1,4}$/.test(days)
+        && Number(days) > MAX_SUSPEND_DAYS.moderator && Number(days) <= MAX_SUSPEND_DAYS.operator) {
+      await redirectUnverifiedOperator(request, { returnTo });
+    }
     return fail(res.error, userId);
   }
   // Exclude stances and 「なるほど」 from counts, or revoke that exclusion. Operators only, checked by the function; submitted from /admin/roles.
