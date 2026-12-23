@@ -255,7 +255,7 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
         {screenAction?.status === "origin_mismatch" && <p role="alert" className="text-destructive">{m.auth_origin_mismatch()}</p>}
       </> : <>
       {verifying?.hasPasskey && !verifying.remaining && <PasskeyLogin next={loaderData.next} or={hideEmail && !loaderData.google ? undefined : "after"} failureMessage={hideEmail ? m.signing_failed() : undefined} />}
-      {loaderData.google && <>{hideEmail ? loaderData.google.error && !loaderData.googleReauthenticationFailed && <p role="alert">{m.google_failed()}</p> : <GoogleLoginError error={loaderData.google.error} />}<GoogleLogin browser={loaderData.google.browser} next={loaderData.next} reauth={loaderData.reauth} /></>}
+      {loaderData.google && <>{hideEmail ? loaderData.google.error && !loaderData.googleReauthenticationFailed && <p role="alert">{m.google_failed()}</p> : <GoogleLoginError error={loaderData.google.error} />}<GoogleLogin browser={loaderData.google.browser} next={loaderData.next} reauth={reauthValue === "operator" ? reauthValue : loaderData.reauth} /></>}
       {!hideEmail && <Form method="post" className="space-y-2">
           <input type="hidden" name="next" value={loaderData.next} />
           {loaderData.reauth && <input type="hidden" name="reauth" value={reauthValue} />}

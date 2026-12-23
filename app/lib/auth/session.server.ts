@@ -7,7 +7,7 @@ import { getActiveMember, getWriter } from "~/lib/members.server";
 import type { Profile } from "~/lib/profiles.server";
 import { ensureOperatorRow, getModScope, isModerator, type ModScope } from "~/lib/roles.server";
 import { isOperatorEmail } from "~/lib/operators.server";
-import { checkLoginReauthentication, readSessionEvidence } from "./login-reauthentication.server";
+import { checkLoginReauthentication, hasOperatorAccess, readSessionEvidence } from "./login-reauthentication.server";
 import { getAuth } from "./auth.server";
 import { isCredentialSessionFresh } from "./credential-session.server";
 import { safeLocalPath } from "~/lib/display-lang.server";
@@ -157,7 +157,7 @@ async function requestVerification(request: Request, mode: "operator" | "moderat
 }
 
 export async function requirePrivilegedWriteSession(request: Request, options: PrivilegedWriteReturn = {}): Promise<void> {
-  if (request.method === "GET" || request.method === "HEAD" || (await getMemberScope(request)).operator || await getCredentialSessionFresh(request)) return;
+  if (request.method === "GET" || request.method === "HEAD" || await getRequestOperator(request) || await getCredentialSessionFresh(request)) return;
   await requestVerification(request, "moderation", options);
 }
 
@@ -165,7 +165,7 @@ export async function requirePrivilegedWriteSession(request: Request, options: P
 export async function requireOperatorAccess(request: Request, options: PrivilegedWriteReturn = {}): Promise<Member> {
   const member = await requireMember(request);
   if (!isOperatorEmail(member.user.email)) throw data("Not found", { status: 404 });
-  if (!(await getMemberScope(request)).operator) return requestVerification(request, "operator", options);
+  if (!await getRequestOperator(request)) return requestVerification(request, "operator", options);
   return member;
 }
 
@@ -224,6 +224,11 @@ const getSessionEvidence = perRequest(async request => {
 export const getOperatorEvidence = perRequest(async request => {
   const user = await getSessionUser(request);
   return user && isOperatorEmail(user.email) ? getSessionEvidence(request) : null;
+});
+// Operator-only checks do not need a moderator-role query.
+export const getRequestOperator = perRequest(async request => {
+  const user = await getSessionUser(request);
+  return !!user && hasOperatorAccess(user.id, await getOperatorEvidence(request));
 });
 export const getLoginReauthentication = perRequest(async request =>
   checkLoginReauthentication(await getDb(), await getSessionEvidence(request)));

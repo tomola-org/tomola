@@ -10,7 +10,7 @@ import { LocalTime } from "~/components/local-time";
 import { Button } from "~/components/ui/button";
 import { data, Form, Link, redirect, useNavigation } from "react-router";
 import type { Route } from "./+types/invites-new";
-import { getMemberScope, requireMember, requireOperatorAccess, requireWriter } from "~/lib/auth/session.server";
+import { getRequestOperator, requireMember, requireOperatorAccess, requireWriter } from "~/lib/auth/session.server";
 import { parseEmail } from "~/lib/email";
 import { INVITATION_TTL_DAYS, listInvitations, normalizeEmail, revokeInvitation } from "~/lib/invitations.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
@@ -36,7 +36,7 @@ export const headers = () => privatePageHeaders;
 
 async function loaderImplementation({ request }: Route.LoaderArgs) {
   const { db, user } = await requireMember(request);
-  const { operator } = await getMemberScope(request);
+  const operator = await getRequestOperator(request);
   if (!canCreateInvitations(operator)) await requireOperatorAccess(request);
   const rows = await listInvitations(db, { createdBy: user.id, includeUnresolved: operator });
   // Account identities linked to recipient addresses are operator-only data.
@@ -49,7 +49,7 @@ export async function action({ request }: Route.ActionArgs) {
   assertSameOrigin(request);
   const { user, db } = await requireMember(request);
   const form = await request.formData();
-  const { operator } = await getMemberScope(request);
+  const operator = await getRequestOperator(request);
   const intent = form.get("intent");
   if (intent === "create-shared" || intent === "revoke-shared") {
     await requireOperatorAccess(request);

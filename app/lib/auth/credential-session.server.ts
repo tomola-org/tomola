@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import type { Db, Tx } from "~/lib/db/client.server";
 import { profiles, user } from "~/lib/db/schema";
 import { safeLocalPath } from "~/lib/display-lang.server";
+import { operatorOnlyInvitations } from "~/lib/invitation-permissions.server";
 import { REAUTH_RETURN_PARAM } from "~/lib/notice-params";
 import { bindAuthToDatabase, getAuth, type Auth } from "./auth.server";
 import { collectSessionCookies } from "./session-cookies.server";
@@ -20,6 +21,7 @@ export function reauthenticationCancelPath(next: string, mode: Reauthentication)
   const url = new URL(local, "https://return.invalid");
   // An operator-only destination would immediately reopen the verification screen.
   if (mode === "operator" && /^\/(?:admin|mod|invites\/shared)(?:\/|$)/i.test(url.pathname)) return "/";
+  if (mode === "operator" && /^\/invites\/new\/?$/i.test(url.pathname) && operatorOnlyInvitations()) return "/";
   if (!url.searchParams.has(REAUTH_RETURN_PARAM)) return local;
   url.searchParams.delete(REAUTH_RETURN_PARAM);
   return url.pathname + url.search + url.hash;

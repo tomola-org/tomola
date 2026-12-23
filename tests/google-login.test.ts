@@ -402,7 +402,7 @@ describe("explicit Google reauthentication", () => {
     const unlink = (cookie: string) => h.auth.handler(h.request("/api/auth/unlink-account", cookie, { accountId: linked.id }));
     expect((await unlink(h.cookie)).status).toBe(403);
     expect((await h.auth.handler(h.request("/api/auth/link-social", h.cookie, { provider: "google" }))).status).toBe(403);
-    const destination = "/admin/roles?q=example&reverified=1";
+    const destination = "/admin/roles?q=pending-search&reverified=1#member";
     const path = BASE + "/login?" + new URLSearchParams({ reauth: "operator", next: destination });
     const verify = () => withAuth(h, () => loginAction({ request: new Request(path, {
       method: "POST", headers: { origin: BASE, cookie: h.cookie }, body: new URLSearchParams({ intent: "google-login", reauth: "1", next: destination }),
@@ -414,6 +414,8 @@ describe("explicit Google reauthentication", () => {
     await h.db.update(profiles).set({ passkeyOnly: false });
     expect(await load()).toHaveProperty("google");
     const start = await verify();
+    const states = await h.db.select({ value: verification.value }).from(verification);
+    expect(JSON.stringify(states)).not.toContain("pending-search");
     const url = new URL(start.headers.get("location")!);
     expect(url.searchParams.get("prompt")).toBe("select_account");
     const result = await h.callback({ url, cookie: cookies(start, h.cookie) });

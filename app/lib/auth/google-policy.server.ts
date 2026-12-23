@@ -1,4 +1,5 @@
 import { APIError, addOAuthServerContext, getAuthoritativeSessionFromCtx, getOAuthState } from "better-auth/api";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import type { BetterAuthOptions } from "better-auth";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { LOGIN_METHOD_FRESH_MS, markVerifiedLogin } from "./login-method.server";
@@ -48,6 +49,12 @@ export async function prepareGoogleFlow(ctx: BeforeContext, enabled: boolean, re
   }
   const reauth = googleReauthenticationContext.getStore();
   if (ctx.path === "/sign-in/social") await addOAuthServerContext({ freshLogin: true, startedAt: Date.now(), ...(reauth ? { reauthUserId: reauth.userId, reauthSessionId: reauth.sessionId } : {}) });
+  // A pending operator action may carry a search query or a post anchor.
+  // Store it separately from the plaintext callback URLs.
+  if (reauth?.operator) {
+    await addOAuthServerContext({ operatorReturn: await symmetricEncrypt({ key: ctx.context.secret, data: reauth.next }) });
+  }
+  const returnPath = reauth?.operator ? "/mod" : reauth?.next;
   const invitation = ctx.path === "/sign-in/social" ? googleInvitationContext.getStore() ?? null : null;
   if (invitation) await addOAuthServerContext({ invitationId: invitation.id, invitationKind: invitation.kind });
   const targetPath = new URL(safeLocalPath(ctx.body?.callbackURL), ctx.context.baseURL).pathname;
@@ -63,10 +70,10 @@ export async function prepareGoogleFlow(ctx: BeforeContext, enabled: boolean, re
   // provider request. Never send an address as a Google login_hint.
   for (const key of Object.keys(ctx.body)) delete ctx.body[key];
   Object.assign(ctx.body, {
-    provider: "google", callbackURL: ctx.path === "/link-social" ? "/settings#settings-google" : reauth?.next ?? callbackURL, newUserCallbackURL: "/onboarding",
+    provider: "google", callbackURL: ctx.path === "/link-social" ? "/settings#settings-google" : returnPath ?? callbackURL, newUserCallbackURL: "/onboarding",
     ...(ctx.path === "/sign-in/social" && reauth ? { additionalParams: { prompt: "select_account" } } : {}),
     errorCallbackURL: ctx.path === "/link-social" ? "/settings?google=1#settings-google" : reauth
-      ? `${reauth.operator ? reauthenticationPath(reauth.next, "operator") : loginMethodReauthenticationPath(reauth.next, reauth.purpose, reauth.remaining ? "remaining" : undefined)}&google=1`
+      ? `${reauth.operator ? reauthenticationPath("/mod", "operator") : loginMethodReauthenticationPath(reauth.next, reauth.purpose, reauth.remaining ? "remaining" : undefined)}&google=1`
       : invitation ? "/invite?google=1" : "/login?google=1",
   });
 }
@@ -91,8 +98,18 @@ export async function finishGoogleFlow(ctx: Pick<BeforeContext, "path" | "params
     headers.set("location", "/");
     return;
   }
+  const state = await getOAuthState();
+  const operatorReturn = state?.serverContext?.operatorReturn;
+  if (typeof operatorReturn === "string") {
+    const next = safeLocalPath(await symmetricDecrypt({ key: secret, data: operatorReturn }).catch(() => "/mod"));
+    if (url.pathname === "/mod" && !url.searchParams.has("error")) headers.set("location", next);
+    if (url.pathname === "/login" && url.searchParams.get("reauth") === "operator") {
+      url.searchParams.set("next", next);
+      headers.set("location", url.pathname + url.search);
+    }
+  }
   if (ctx.request && !url.searchParams.has("error")
-    && sameInvitation(readInvitationCookie(ctx.request, secret), googleInvitationRef(await getOAuthState()))) {
+    && sameInvitation(readInvitationCookie(ctx.request, secret), googleInvitationRef(state))) {
     clearInvitationCookie(ctx.request, headers);
   }
   // Better Auth adds a description for a rejected new user but omits it for

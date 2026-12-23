@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import type { Route } from "./+types/moderation";
 import { Pagination } from "~/components/pagination";
 import { reasonLabel } from "~/components/reason-label";
-import { getMemberScope, requireMember } from "~/lib/auth/session.server";
+import { getRequestOperator, requireMember } from "~/lib/auth/session.server";
 import { LANG_LABELS } from "~/lib/languages";
 import type { ModerationAction } from "~/lib/moderation";
 import { listPublicLog } from "~/lib/moderation.server";
@@ -21,7 +21,7 @@ export function meta({}: Route.MetaArgs) {
 export async function loader({ request }: Route.LoaderArgs) {
   const { db } = await requireMember(request);
   const result = await listPublicLog(db, { page: parsePage(request) });
-  return { nushi: await nushiReportsAvailable(db, (await getMemberScope(request)).operator), ...(result.entries.some(e => "village" in e) ? { villageLinks: villagesEnabled() } : {}), entries: result.entries, page: result.page, hasNext: result.hasNext };
+  return { nushi: await nushiReportsAvailable(db, await getRequestOperator(request)), ...(result.entries.some(e => "village" in e) ? { villageLinks: villagesEnabled() } : {}), entries: result.entries, page: result.page, hasNext: result.hasNext };
 }
 
 function actionLabel(action: ModerationAction): string {
