@@ -13,8 +13,8 @@ import type { DisplayInput } from "./entry-display.server";
 import type { ReadingBucket, ReadingDisplay } from "./reading-mark.server";
 
 const bucketLang = (lang: string): SourceLang => isEnabledLang(lang) ? lang : "other";
-const publicArticle = () => and(eq(entries.kind, "topic"), isNull(entries.deletedAt), isNull(entries.hiddenAt), publicTopicPlace());
-const utcDay = (date: Date) => date.toISOString().slice(0, 10);
+export const publicArticle = () => and(eq(entries.kind, "topic"), isNull(entries.deletedAt), isNull(entries.hiddenAt), publicTopicPlace());
+export const utcDay = (date: Date) => date.toISOString().slice(0, 10);
 
 const topicLockBusy = Symbol("topic reading lock busy");
 const visibilityWriterFinished = Symbol("topic visibility writer finished");
@@ -76,7 +76,7 @@ export async function recordReading(db: Db, topicId: number, opts: ReadingOption
       const { day, isTranslated } = opts.end;
       const [updated] = await tx.update(entryReadingCounts)
         .set({ endCount: sql`${entryReadingCounts.endCount} + 1` })
-        .where(and(eq(entryReadingCounts.entryId, topicId), eq(entryReadingCounts.day, day), browser,
+        .where(and(eq(entryReadingCounts.entryId, topicId), eq(entryReadingCounts.day, day), browserRead,
           eq(entryReadingCounts.isTranslated, isTranslated), gt(entryReadingCounts.count, entryReadingCounts.endCount)))
         .returning({ day: entryReadingCounts.day });
       return updated ? opts.end : false;
@@ -115,7 +115,7 @@ export async function recordReading(db: Db, topicId: number, opts: ReadingOption
   }
 }
 
-const browser = eq(entryReadingCounts.method, "browser");
+export const browserRead = eq(entryReadingCounts.method, "browser");
 const sumArticleReads = (filter = sql`true`) => sql<number>`coalesce(sum(${entryReadingCounts.count}) filter (where ${filter}), 0)`.mapWith(Number);
 const metricStart = () => sql<Date>`(select ${entryReadingMetricState.startedAt} from ${entryReadingMetricState} where ${entryReadingMetricState.id} = 1)`.mapWith(entryReadingMetricState.startedAt);
 
@@ -126,7 +126,7 @@ export function articleReadingQuery(db: Db, topicId: number) {
     createdAt: entries.createdAt,
     startedAt: metricStart(),
   }).from(entryReadingCounts).innerJoin(entries, eq(entries.id, entryReadingCounts.entryId))
-    .where(and(eq(entryReadingCounts.entryId, topicId), browser, publicArticle())).groupBy(entries.id);
+    .where(and(eq(entryReadingCounts.entryId, topicId), browserRead, publicArticle())).groupBy(entries.id);
 }
 
 export async function articleReadingDisplay(db: Db, topicId: number) {
@@ -136,19 +136,19 @@ export async function articleReadingDisplay(db: Db, topicId: number) {
   return display && { ...display, since: row.startedAt && row.createdAt < row.startedAt ? utcDay(row.startedAt) : null };
 }
 
-const recentPositiveReads = (start: string, end: string) => and(
+export const recentPositiveReads = (start: string, end: string) => and(
   gte(entryReadingCounts.day, start), lte(entryReadingCounts.day, end), gt(entryReadingCounts.count, 0),
 );
 
 export function articleTotals() {
-  const measured = sql`${browser} and ${entryReadingCounts.day} >=
+  const measured = sql`${browserRead} and ${entryReadingCounts.day} >=
     (select ${entryReadingMetricState.endStartedOn} from ${entryReadingMetricState} where ${entryReadingMetricState.id} = 1)`;
   const methodTotal = (method: ReadingMethod) => sumArticleReads(eq(entryReadingCounts.method, method));
   return {
     endCount: sql<number>`coalesce(sum(${entryReadingCounts.endCount}) filter (where ${measured}), 0)`.mapWith(Number).as("end_count"),
     endViews: sumArticleReads(measured).as("end_views"),
-    browser: sumArticleReads(browser).as("browser"),
-    translated: sumArticleReads(sql`${browser} and ${entryReadingCounts.isTranslated}`).as("translated"),
+    browser: sumArticleReads(browserRead).as("browser"),
+    translated: sumArticleReads(sql`${browserRead} and ${entryReadingCounts.isTranslated}`).as("translated"),
     markdown: methodTotal("markdown").as("markdown"),
     api: methodTotal("api").as("api"),
     mcp: methodTotal("mcp").as("mcp"),
@@ -166,11 +166,19 @@ function recentArticleReadings(db: Db, start: string, end: string) {
     .groupBy(entryReadingCounts.entryId).as("recent");
 }
 
+export const articleHeading = {
+  id: entries.id, title: entries.title,
+  body: sql<string | null>`case when ${entries.title} is null then left(${entries.body}, 1024) end`,
+};
+
+export async function withArticleTitle<T extends { title: string | null; body: string | null }>({ title, body, ...row }: T) {
+  return { ...row, title: title ?? await headlineFromBody(body ?? "") };
+}
+
 export function topArticleReadingsQuery(db: Db, start: string, end: string) {
   const counted = recentArticleReadings(db, start, end);
   return db.select({
-    id: entries.id, title: entries.title,
-    body: sql<string | null>`case when ${entries.title} is null then left(${entries.body}, 1024) end`,
+    ...articleHeading,
     browser: counted.browser, translated: counted.translated, markdown: counted.markdown,
     api: counted.api, mcp: counted.mcp, crawler: counted.crawler,
     endCount: counted.endCount, endViews: counted.endViews,
@@ -191,7 +199,7 @@ export function articleReadingConcentrationQuery(db: Db, start: string, end: str
   const counted = db.select({
     entryId: entryReadingCounts.entryId,
     browser: sumArticleReads().as("browser"),
-  }).from(entryReadingCounts).where(and(recentPositiveReads(start, end), browser))
+  }).from(entryReadingCounts).where(and(recentPositiveReads(start, end), browserRead))
     .groupBy(entryReadingCounts.entryId).as("recent_browser");
   const ranked = db.select({
     browser: counted.browser,
@@ -254,9 +262,7 @@ export async function topArticleReadings(db: Db, now: Date, opts?: { includeVill
     articleReadingConcentration(db, start, end),
     opts?.includeVillages === false ? null : villageArticleReadings(db, start, end),
   ]);
-  const articles = await Promise.all(rows.map(async ({ title, body, ...row }) => ({
-    ...row, title: title ?? await headlineFromBody(body ?? ""),
-  })));
+  const articles = await Promise.all(rows.map(withArticleTitle));
   return { start, end, startedAt: state?.startedAt ?? null, endStartedOn: state.endStartedOn, articles, concentration, villages };
 }
 

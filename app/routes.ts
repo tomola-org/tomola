@@ -193,6 +193,7 @@ export default [
       route("admin/connection", "routes/admin-connection.tsx"),
       route("admin/usage", "routes/admin-usage.tsx"),
       route("admin/metrics", "routes/admin-metrics.tsx"),
+      route("admin/metrics/articles", "routes/admin-metrics-articles.tsx"),
       route("admin/ai-question-reports", "routes/admin-ai-question-reports.tsx"),
       route("admin/observation", "routes/admin-observation.tsx"),
       route("admin/translations", "routes/admin-translations.tsx"),

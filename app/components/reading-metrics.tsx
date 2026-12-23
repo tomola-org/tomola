@@ -68,6 +68,7 @@ export function ArticleReadingMetrics({ readings }: { readings: ArticleReadingMe
   return <section aria-labelledby="article-reading-metrics" className="mt-4">
     <div className="space-y-2">
       <h3 id="article-reading-metrics" className="heading-3">{m.metrics_article_reading_title()}</h3>
+      <Link className="link-prose" to="/admin/metrics/articles">{m.metrics_article_reading_all()}</Link>
       <p className="ui-help text-muted-foreground">{m.metrics_article_reading_period({ start, end })}</p>
       <p>{m.metrics_article_reading_coverage({ coverage })}</p>
       <h4 className="ui-help font-semibold">{m.metrics_article_reading_concentration_title()}</h4>

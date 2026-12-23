@@ -155,3 +155,25 @@ test("does not report a visible end for an author's uncounted view", async ({ pa
   await page.waitForLoadState("networkidle");
   expect(ends).toEqual([]);
 });
+
+test("opens daily operator counts without JavaScript at a narrow viewport", async ({ browser, baseURL }) => {
+  const { id } = fixture();
+  const context = await browser.newContext({
+    baseURL, javaScriptEnabled: false, viewport: { width: 320, height: 650 },
+    storageState: path.join(state().dir, "members", ARTICLE_OPERATOR + ".json"),
+  });
+  try {
+    const page = await context.newPage();
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await page.goto("/admin/metrics/articles?range=7");
+    await page.locator('input[name="q"]').fill(String(id));
+    await page.locator('select[name="order"]').selectOption("least");
+    await page.locator('main button[type="submit"]').click();
+    await page.waitForURL(url => url.searchParams.get("q") === String(id));
+    await fits();
+    await page.locator(`main a[href*="article=${id}"]`).click();
+    await page.waitForURL(url => url.searchParams.get("article") === String(id));
+    await expect(page.locator("main tbody tr")).toHaveCount(7);
+    await fits();
+  } finally { await context.close(); }
+});

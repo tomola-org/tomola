@@ -7,6 +7,7 @@
   "routes/admin-glossary": 271448,
   "routes/admin-invitations": 255826,
   "routes/admin-metrics": 312611,
+  "routes/admin-metrics-articles": 267677,
   "routes/admin-observation": 271422,
   "routes/admin-roles": 261076,
   "routes/admin-translations": 257551,

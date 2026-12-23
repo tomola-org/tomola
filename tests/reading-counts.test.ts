@@ -2,6 +2,7 @@ import { getTableColumns, eq, sql } from "drizzle-orm";
 import { expect, it, vi } from "vitest";
 import { addMember, createTestDb } from "./helpers/db";
 import { createTopic, softDeleteEntry } from "~/lib/entries.server";
+import { dailyReadingsQuery, viewedArticlesQuery } from "~/lib/article-metrics.server";
 import { PG_MODE } from "./helpers/pg-test";
 import { formatArticleReadingDisplay } from "~/lib/article-reading";
 import { ensurePersonalVillage } from "~/lib/personal-villages.server";
@@ -314,6 +315,8 @@ it.skipIf(!PG_MODE)("uses the article and recent-day indexes with selective filt
   const recentIndex = "entry_reading_counts_day_entry_idx";
   for (const [name, query, index] of [
     ["Article reading display", articleReadingQuery(db, topics[0].id), "entry_reading_counts_entry_id_day_method_is_translated_pk"],
+    ["Articles by views", viewedArticlesQuery(db, { start, end, order: "most", q: "" }, false, undefined, 31), recentIndex],
+    ["Daily counts", dailyReadingsQuery(db, topics[0].id, start, end), "entry_reading_counts_entry_id_day_method_is_translated_pk"],
     ["Top articles", topArticleReadingsQuery(db, start, end), recentIndex],
     ["Reading concentration", articleReadingConcentrationQuery(db, start, end), recentIndex],
     ["Reads by village", villageArticleReadingsQuery(db, start, end), recentIndex],

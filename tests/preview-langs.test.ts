@@ -46,7 +46,7 @@ describe("preview configuration and release gate", () => {
 });
 
 it("the operator-only set matches actual screen uses and excludes shared or moderator messages", () => {
-  const routes = new Set(["connection", "usage", "metrics", "observation", "invitations", "roles", "ai-question-reports"].map(name => `app/routes/admin-${name}.tsx`));
+  const routes = new Set(["connection", "usage", "metrics", "metrics-articles", "observation", "invitations", "roles", "ai-question-reports"].map(name => `app/routes/admin-${name}.tsx`));
   routes.add("app/components/quality-metrics.tsx");
   routes.add("app/components/reading-metrics.tsx");
   routes.add("app/components/operator-metrics.tsx");
