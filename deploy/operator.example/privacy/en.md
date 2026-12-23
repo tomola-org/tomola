@@ -20,7 +20,7 @@ Article-level counts are unavailable to signed-out readers. View counts do not a
 
 ### Browser storage
 
-To reduce repeated notices from the same tab, the browser stores the article, displayed language, whether it showed the original or a translation, and an expiry time in `sessionStorage`. Each record expires after 30 minutes. The browser does not send those stored records to the server.
+To reduce repeated notices from the same tab, the browser stores the article, displayed language, whether it showed the original or a translation, and an expiry time in `sessionStorage`. Each record expires after 30 minutes. The browser does not send those stored records to the server. If you choose a light or dark appearance without logging in, the choice is kept in the same place while that tab is open. It is not sent to the server either.
 
 ## 3. Use
 
