@@ -10,7 +10,7 @@ import { expectModerationReauthentication, withStaleSession } from "./helpers/re
 let h: RouteHarness;
 beforeAll(async () => {
   h = await setupRouteHarness();
-  for (const handle of ["invite_member", "invite_operator", "invite_moderator"]) await h.signIn(handle);
+  for (const handle of ["invite_member", "invite_operator", "invite_moderator"]) await h.signIn(handle, { passkey: handle === "invite_operator" });
   await h.db.insert(roles).values({ userId: h.ids.invite_moderator, role: "moderator", lang: "ja" });
 });
 afterAll(() => h.restore());
@@ -42,7 +42,7 @@ it("allows operators to load, create and revoke invitations while restricted", a
   expect(row.createdBy).toBe(h.ids[as]);
   const revoke = () => action(h.args(h.request("/invites/new", { as, form: { intent: "revoke", id: row.id } })));
   await withStaleSession(h, as, async () => {
-    expectModerationReauthentication(await h.outcome(revoke), "/invites/new");
+    expectModerationReauthentication(await h.outcome(revoke), "/invites/new", "operator");
     expect((await h.db.select().from(invitations).where(eq(invitations.id, row.id)))[0].revokedAt).toBeNull();
   });
   expect(await revoke()).toEqual({ url: null, error: null });

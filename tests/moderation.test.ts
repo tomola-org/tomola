@@ -449,11 +449,11 @@ describe("the routes: /mod and the thread page", () => {
   beforeAll(async () => {
     process.env.OPERATOR_EMAILS = "opal@example.com";
     h = await setupRouteHarness();
-    await h.signIn("hana", { homeArea: "ja", readLangs: ["ja", "en"] });
+    await h.signIn("hana", { passkey: true, homeArea: "ja", readLangs: ["ja", "en"] });
     await h.signIn("taro", { homeArea: "ja", readLangs: ["ja", "en"] });
     await h.signIn("moriko", { homeArea: "ja", readLangs: ["ja"] });
     await h.signIn("mary", { homeArea: "en", readLangs: ["en"] });
-    await h.signIn("opal", { homeArea: "ja", readLangs: ["ja", "en"] });
+    await h.signIn("opal", { passkey: true, homeArea: "ja", readLangs: ["ja", "en"] });
     await grantModerator(h.db, h.ids.opal, h.ids.moriko, "ja");
     await grantModerator(h.db, h.ids.opal, h.ids.mary, "en");
     const a = await createTopic(h.db, h.ids.hana, { lang: "ja", title: "日本語の話題", body: "本文です。" });

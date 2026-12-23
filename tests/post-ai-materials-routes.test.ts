@@ -14,7 +14,7 @@ vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/me
 let h: RouteHarness;
 beforeAll(async () => {
   h = await setupRouteHarness();
-  for (const handle of ["supp_route_author", "supp_route_reader", "supp_route_operator", "supp_route_moderator"]) await h.signIn(handle, { homeArea: "en", readLangs: ["en"] });
+  for (const handle of ["supp_route_author", "supp_route_reader", "supp_route_operator", "supp_route_moderator"]) await h.signIn(handle, { passkey: handle === "supp_route_operator", homeArea: "en", readLangs: ["en"] });
 });
 afterAll(() => h.restore());
 afterEach(() => vi.unstubAllEnvs());
@@ -42,7 +42,7 @@ it.each(["hide", "unhide"])("requires a recent sign-in to %s an AI supplement", 
   const before = await snapshot();
   const submit = () => h.outcome(() => action(args(id, as, { intent, version: String(before.material[0].version), note: "Reviewed supplement" })));
   await withStaleSession(h, as, async () => {
-    expectModerationReauthentication(await submit(), `/t/${id}/ai-materials`);
+    expectModerationReauthentication(await submit(), `/t/${id}/ai-materials`, "operator");
     expect(await snapshot()).toEqual(before);
   });
   expect(await submit()).toMatchObject({ status: 302, location: `/t/${id}/ai-materials` });
@@ -88,7 +88,7 @@ it("routes reports to the moderation queue, hides all versions, and keeps operat
   await h.db.update(entries).set({ title: null }).where(eq(entries.id, id));
   expect(await reportEvidence(h.db, report.id, "fake", new Date())).toMatchObject({ context: { topicId: id, title: null } });
   expect((await loader(args(id, "supp_route_operator"))).warnings).toMatchObject([{ rules: ["override"] }]);
-  expect((await h.outcome(() => action(args(id, "supp_route_reader", { intent: "hide", version: "1", note: "Unauthorized" })))).status).toBe(403);
+  expect((await h.outcome(() => action(args(id, "supp_route_reader", { intent: "hide", version: "1", note: "Unauthorized" })))).status).toBe(404);
   expect((await h.outcome(() => action(args(id, "supp_route_operator", { intent: "hide", version: "1", note: "Review evidence" })))).status).toBe(302);
   for (const view of [undefined, "history"]) expect((await h.outcome(() => loader(args(id, "supp_route_reader", undefined, view)))).status).toBe(404);
   expect(await reportEvidence(h.db, report.id, "fake", new Date())).toBeNull();

@@ -42,7 +42,7 @@ let seq = 0;
 beforeAll(async () => {
   process.env.OPERATOR_EMAILS = "boss@example.com";
   h = await setupRouteHarness();
-  for (const handle of ["boss", "frmod", "jamod", "hansmod", "hantmod", "bothmod", "susmod", "plain"]) await h.signIn(handle);
+  for (const handle of ["boss", "frmod", "jamod", "hansmod", "hantmod", "bothmod", "susmod", "plain"]) await h.signIn(handle, { passkey: handle === "boss" });
   ids = h.ids;
   for (const [handle, lang] of [["frmod", "fr"], ["jamod", "ja"], ["hansmod", "zh-Hans"], ["hantmod", "zh-Hant"], ["bothmod", "zh-Hans"], ["bothmod", "zh-Hant"], ["susmod", "fr"]] as const) {
     const res = await grantModerator(h.db, ids.boss, ids[handle], lang);

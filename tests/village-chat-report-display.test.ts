@@ -20,7 +20,7 @@ let h: RouteHarness, reportId: number;
 const enable = () => { vi.stubEnv("VILLAGES", "1"); vi.stubEnv("VILLAGE_CHAT", "1"); vi.stubEnv("OPERATOR_EMAILS", "cdisplay_op@example.com"); };
 beforeAll(async () => {
   setTestMessages(jsonMessages()); h = await setupRouteHarness(); enable();
-  for (const id of ["cdisplay_writer", "cdisplay_reporter", "cdisplay_second", "cdisplay_mod", "cdisplay_op"]) await h.signIn(id);
+  for (const id of ["cdisplay_writer", "cdisplay_reporter", "cdisplay_second", "cdisplay_mod", "cdisplay_op"]) await h.signIn(id, { passkey: id === "cdisplay_op" });
   await grantModerator(h.db, h.ids.cdisplay_op, h.ids.cdisplay_mod, "en");
   await ensureLanguageVillages(h.db);
   const [village] = await h.db.select().from(villages).where(eq(villages.language, "en"));

@@ -13,7 +13,7 @@ import InvitesNew, { action, loader } from "~/routes/invites-new";
 import { m } from "~/paraglide/messages.js";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { renderInRouter } from "./helpers/render-in-router";
-import { expectModerationReauthentication, expectOpenPageReauthentication, withStaleSession } from "./helpers/reauth";
+import { expectModerationReauthentication, withStaleSession } from "./helpers/reauth";
 import { createVillage } from "~/lib/village-management.server";
 import { routeElement } from "./helpers/route-fixtures";
 
@@ -24,7 +24,7 @@ const globalMail = globalThis as { __tomolaMailer?: Mailer };
 let savedMailer: Mailer | undefined;
 beforeAll(async () => {
   h = await setupRouteHarness();
-  for (const name of ["bulk_operator", "bulk_member", "bulk_registered"]) await h.signIn(name);
+  for (const name of ["bulk_operator", "bulk_member", "bulk_registered"]) await h.signIn(name, { passkey: name === "bulk_operator" || name === "bulk_member" });
   savedMailer = globalMail.__tomolaMailer;
 });
 beforeEach(async () => {
@@ -42,11 +42,11 @@ const post = (form: Record<string, string | string[]>, as = "bulk_operator") => 
 const pending = () => h.db.select().from(invitations).where(and(eq(invitations.createdBy, h.ids.bulk_operator), isNull(invitations.usedAt)));
 const allowance = async () => (await h.db.select().from(rateLimits).where(eq(rateLimits.key, `member:invitation:${h.ids.bulk_operator}`)))[0]?.count ?? 0;
 
-it.each(["/invites/new?lang=en", "/invites/new.data?lang=en&_routes=routes%2Finvites-new"])("requires a fresh operator session to open %s", async path => {
+it.each(["/invites/new?lang=en", "/invites/new.data?lang=en&_routes=routes%2Finvites-new"])("offers member invitations until the operator verifies on %s", async path => {
   const load = (as: string) => loader(h.args(h.request(path, { as })));
   expect(await load("bulk_operator")).toMatchObject({ operator: true });
   await withStaleSession(h, "bulk_operator", async () => {
-    expectOpenPageReauthentication(await h.outcome(() => load("bulk_operator")), "/invites/new?lang=en");
+    expect(await load("bulk_operator")).toMatchObject({ operator: false, canVerifyOperator: true });
   });
   await withStaleSession(h, "bulk_member", async () => {
     expect(await load("bulk_member")).toMatchObject({ operator: false });
@@ -78,7 +78,7 @@ it("keeps the issuer's live interrupted sends reachable beyond the history limit
 it("requires a recent sign-in before sending a batch of operator invitations", async () => {
   const form = { email: "reauth_invite_a@example.com\nreauth_invite_b@example.com", sendEmail: "1", mailLocale: "en" };
   await withStaleSession(h, "bulk_operator", async () => {
-    expectModerationReauthentication(await h.outcome(() => post(form)), "/invites/new");
+    expectModerationReauthentication(await h.outcome(() => post(form)), "/invites/new", "operator");
     expect(await pending()).toEqual([]);
     expect(await allowance()).toBe(0);
     expect(box.sent).toEqual([]);
@@ -343,7 +343,7 @@ it("requires confirmation, fresh operator authority, ownership and available all
   vi.stubEnv("OPERATOR_EMAILS", "bulk_operator@example.com,bulk_member@example.com");
   expect(await post(form, "bulk_member")).toMatchObject({ error: "changed" });
   await withStaleSession(h, "bulk_operator", async () => {
-    expectModerationReauthentication(await h.outcome(() => post(form)), "/invites/new");
+    expectModerationReauthentication(await h.outcome(() => post(form)), "/invites/new", "operator");
   });
   expect(await allowance()).toBe(0);
   for (let i = 0; i < 20; i++) await hitMemberLimit(h.db, "invitation", h.ids.bulk_operator);

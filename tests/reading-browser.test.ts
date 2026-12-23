@@ -21,7 +21,7 @@ afterEach(() => { h?.restore(); vi.restoreAllMocks(); vi.unstubAllEnvs(); setTes
 async function seed() {
   h = await setupRouteHarness();
   vi.stubEnv("PUBLIC_READING", "1");
-  await h.signIn("readsource");
+  await h.signIn("readsource", { passkey: true });
   await h.signIn("readvisitor");
   const result = await createTopic(h.db, h.ids.readsource, { lang: "ja", title: "Reading", body: "読む。" });
   if (!result.ok) throw new Error(result.error);

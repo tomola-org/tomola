@@ -286,10 +286,10 @@ describe("a suspended member on every path", () => {
     process.env.OPERATOR_EMAILS = "opal@example.com,susop@example.com";
     h = await setupRouteHarness();
     await h.signIn("hana", { homeArea: "ja", readLangs: ["ja"] });
-    await h.signIn("susop", { homeArea: "ja", readLangs: ["ja"] });
+    await h.signIn("susop", { passkey: true, homeArea: "ja", readLangs: ["ja"] });
     await h.signIn("sus", { homeArea: "ja", readLangs: ["ja"] });
     await h.signIn("susmod", { homeArea: "ja", readLangs: ["ja"] });
-    await h.signIn("opal", { homeArea: "ja", readLangs: ["ja"] });
+    await h.signIn("opal", { passkey: true, homeArea: "ja", readLangs: ["ja"] });
     await grantModerator(h.db, h.ids.opal, h.ids.susmod, "ja");
     const t = await createTopic(h.db, h.ids.hana, { lang: "ja", title: "話題", body: "本文" });
     if (!t.ok) throw new Error("topic failed");

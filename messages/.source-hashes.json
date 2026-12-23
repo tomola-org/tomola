@@ -5124,7 +5124,12 @@
   "nushi_workshop_send": "3d46a31c352de634",
   "nushi_workshop_return": "6ee186202c8d671c",
   "nushi_private_report_consent": "306b66ad021b06db",
-  "nushi_back_village": "e0f1d241fae33eb1"
+  "nushi_back_village": "e0f1d241fae33eb1",
+  "nav_open_operator": "6374bbde5f65657e",
+  "invites_use_operator": "4152fa678d24d5e8",
+  "reauth_for_operator": "d324a4e4ace26323",
+  "operator_contact_admin": "1296a739af797679",
+  "operator_last_method": "5033099974824568"
  },
  "de": {
   "site_name": "9f815107c11fb1b4",
@@ -8117,7 +8122,12 @@
   "nushi_workshop_send": "3d46a31c352de634",
   "nushi_workshop_return": "6ee186202c8d671c",
   "nushi_private_report_consent": "306b66ad021b06db",
-  "nushi_back_village": "e0f1d241fae33eb1"
+  "nushi_back_village": "e0f1d241fae33eb1",
+  "nav_open_operator": "6374bbde5f65657e",
+  "invites_use_operator": "4152fa678d24d5e8",
+  "reauth_for_operator": "d324a4e4ace26323",
+  "operator_contact_admin": "1296a739af797679",
+  "operator_last_method": "5033099974824568"
  },
  "zh-Hans": {
   "install_guide_intro": "56c1efd040194a82",
@@ -10680,7 +10690,12 @@
   "nushi_workshop_send": "3d46a31c352de634",
   "nushi_workshop_return": "6ee186202c8d671c",
   "nushi_private_report_consent": "306b66ad021b06db",
-  "nushi_back_village": "e0f1d241fae33eb1"
+  "nushi_back_village": "e0f1d241fae33eb1",
+  "nav_open_operator": "6374bbde5f65657e",
+  "invites_use_operator": "4152fa678d24d5e8",
+  "reauth_for_operator": "d324a4e4ace26323",
+  "operator_contact_admin": "1296a739af797679",
+  "operator_last_method": "5033099974824568"
  },
  "ko": {
   "install_guide_intro": "56c1efd040194a82",
@@ -13243,7 +13258,12 @@
   "nushi_workshop_send": "3d46a31c352de634",
   "nushi_workshop_return": "6ee186202c8d671c",
   "nushi_private_report_consent": "306b66ad021b06db",
-  "nushi_back_village": "e0f1d241fae33eb1"
+  "nushi_back_village": "e0f1d241fae33eb1",
+  "nav_open_operator": "6374bbde5f65657e",
+  "invites_use_operator": "4152fa678d24d5e8",
+  "reauth_for_operator": "d324a4e4ace26323",
+  "operator_contact_admin": "1296a739af797679",
+  "operator_last_method": "5033099974824568"
  },
  "th": {
   "install_guide_intro": "56c1efd040194a82",
@@ -15806,7 +15826,12 @@
   "nushi_workshop_send": "3d46a31c352de634",
   "nushi_workshop_return": "6ee186202c8d671c",
   "nushi_private_report_consent": "306b66ad021b06db",
-  "nushi_back_village": "e0f1d241fae33eb1"
+  "nushi_back_village": "e0f1d241fae33eb1",
+  "nav_open_operator": "6374bbde5f65657e",
+  "invites_use_operator": "4152fa678d24d5e8",
+  "reauth_for_operator": "d324a4e4ace26323",
+  "operator_contact_admin": "1296a739af797679",
+  "operator_last_method": "5033099974824568"
  },
  "vi": {
   "install_guide_intro": "56c1efd040194a82",
@@ -18369,7 +18394,12 @@
   "nushi_workshop_send": "3d46a31c352de634",
   "nushi_workshop_return": "6ee186202c8d671c",
   "nushi_private_report_consent": "306b66ad021b06db",
-  "nushi_back_village": "e0f1d241fae33eb1"
+  "nushi_back_village": "e0f1d241fae33eb1",
+  "nav_open_operator": "6374bbde5f65657e",
+  "invites_use_operator": "4152fa678d24d5e8",
+  "reauth_for_operator": "d324a4e4ace26323",
+  "operator_contact_admin": "1296a739af797679",
+  "operator_last_method": "5033099974824568"
  },
  "id": {
   "install_guide_intro": "56c1efd040194a82",
@@ -20932,7 +20962,12 @@
   "nushi_workshop_send": "3d46a31c352de634",
   "nushi_workshop_return": "6ee186202c8d671c",
   "nushi_private_report_consent": "306b66ad021b06db",
-  "nushi_back_village": "e0f1d241fae33eb1"
+  "nushi_back_village": "e0f1d241fae33eb1",
+  "nav_open_operator": "6374bbde5f65657e",
+  "invites_use_operator": "4152fa678d24d5e8",
+  "reauth_for_operator": "d324a4e4ace26323",
+  "operator_contact_admin": "1296a739af797679",
+  "operator_last_method": "5033099974824568"
  },
  "es": {
   "install_guide_intro": "56c1efd040194a82",
@@ -23495,6 +23530,11 @@
   "nushi_workshop_send": "3d46a31c352de634",
   "nushi_workshop_return": "6ee186202c8d671c",
   "nushi_private_report_consent": "306b66ad021b06db",
-  "nushi_back_village": "e0f1d241fae33eb1"
+  "nushi_back_village": "e0f1d241fae33eb1",
+  "nav_open_operator": "6374bbde5f65657e",
+  "invites_use_operator": "4152fa678d24d5e8",
+  "reauth_for_operator": "d324a4e4ace26323",
+  "operator_contact_admin": "1296a739af797679",
+  "operator_last_method": "5033099974824568"
  }
 }

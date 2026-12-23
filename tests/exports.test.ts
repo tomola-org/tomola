@@ -24,7 +24,7 @@ beforeAll(async () => {
   await h.signIn("hanako_unique", { homeArea: "ja", readLangs: ["ja", "en"], email: "hanako.secret@example.com" });
   await h.signIn("johnny_unique", { homeArea: "en", readLangs: ["en"], email: "johnny.secret@example.com" });
   await h.signIn("somchai_unique", { homeArea: "th", readLangs: ["th"], email: "somchai.secret@example.com" });
-  await h.signIn("oscar_unique", { homeArea: "en", readLangs: ["en"], email: "oscar.operator@example.com" });
+  await h.signIn("oscar_unique", { passkey: true, homeArea: "en", readLangs: ["en"], email: "oscar.operator@example.com" });
   const day = (n: number) => new Date(Date.UTC(2026, 8, n));
   const mk = async (as: string, input: Record<string, unknown>, at: Date) => {
     const res = await createTopic(h.db, h.ids[as], input, { now: at });

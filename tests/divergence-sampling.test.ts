@@ -218,7 +218,7 @@ describe("the observation page states", () => {
   beforeAll(async () => {
     process.env.OPERATOR_EMAILS = "op@example.com";
     h = await setupRouteHarness();
-    await h.signIn("op", { homeArea: "ja", email: "op@example.com" });
+    await h.signIn("op", { passkey: true, homeArea: "ja", email: "op@example.com" });
   });
   afterAll(() => {
     h.restore();

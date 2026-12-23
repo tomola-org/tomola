@@ -1,6 +1,6 @@
 import { data, Form, Link, redirect } from "react-router";
 import type { Route } from "./+types/post-ai-materials";
-import { getRequestViewer, getReader, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
+import { getRequestViewer, getReader, requireModerator, requireWriter } from "~/lib/auth/session.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
 import { parseId } from "~/lib/params.server";
@@ -53,8 +53,8 @@ export async function action({ request, params }: Route.ActionArgs) {
     return data({ message: result.ok || result.error === "duplicate" ? m.flag_already_reported() : m.ai_material_error(), body: undefined }, { status: result.ok || result.error === "duplicate" ? 200 : 400 });
   }
   if (moderating) {
+    await requireModerator(request);
     const result = await moderatePostAiMaterial(db, await getRequestViewer(request), topicId, intent === "hide", String(form.get("note") ?? ""), version, async tx => {
-      await requirePrivilegedWriteSession(request);
       await enforceMemberLimit(tx, "edit", user.id);
     });
     if (!result.ok) throw data(result.error, { status: result.error === "forbidden" ? 403 : result.error === "conflict" ? 409 : 400 });

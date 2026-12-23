@@ -14,7 +14,7 @@ beforeAll(async () => {
   process.env.OPERATOR_EMAILS = "opal@example.com";
   h = await setupRouteHarness();
   await h.signIn("hana", { homeArea: "ja" });
-  await h.signIn("opal", { homeArea: "ja" });
+  await h.signIn("opal", { passkey: true, homeArea: "ja" });
   await h.signIn("rina", { homeArea: "ja" });
   await grantModerator(h.db, h.ids.opal, h.ids.rina, "ja");
   const t = await createTopic(h.db, h.ids.hana, { lang: "ja", title: "話題", body: "本文" });

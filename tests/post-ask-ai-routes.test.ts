@@ -19,7 +19,7 @@ beforeAll(async () => {
   h = await setupRouteHarness();
   await h.signIn("zask_route_author", { homeArea: "en", readLangs: ["en"] });
   await h.signIn("zask_route_reader", { homeArea: "en", readLangs: ["en"] });
-  await h.signIn("zask_route_operator", { homeArea: "en", readLangs: ["en"] });
+  await h.signIn("zask_route_operator", { passkey: true, homeArea: "en", readLangs: ["en"] });
   const topic = await createTopic(h.db, h.ids.zask_route_author, { title: "A question target", body: "A source sentence for the reader.", lang: "en" });
   if (!topic.ok) throw new Error(topic.error);
   id = topic.id;

@@ -8,19 +8,20 @@ import { session } from "~/lib/db/schema";
 import { BASE, type Outcome, type RouteHarness } from "./route-harness";
 
 export async function withStaleSession(h: RouteHarness, handle: string, run: () => Promise<void>) {
-  const [current] = await h.db.select({ id: session.id, createdAt: session.createdAt }).from(session).where(eq(session.userId, h.ids[handle]));
-  const setCreatedAt = (createdAt: Date) => h.db.update(session).set({ createdAt }).where(eq(session.id, current.id));
-  await setCreatedAt(new Date(Date.now() - CREDENTIAL_FRESH_MS - 60_000));
+  const [current] = await h.db.select({ id: session.id, createdAt: session.createdAt, reauthenticatedAt: session.reauthenticatedAt }).from(session).where(eq(session.userId, h.ids[handle]));
+  const setTimes = (createdAt: Date, reauthenticatedAt: Date | null) => h.db.update(session).set({ createdAt, reauthenticatedAt }).where(eq(session.id, current.id));
+  const stale = new Date(Date.now() - CREDENTIAL_FRESH_MS - 60_000);
+  await setTimes(stale, stale);
   try { await run(); }
-  finally { await setCreatedAt(current.createdAt); }
+  finally { await setTimes(current.createdAt, current.reauthenticatedAt); }
 }
 
-export function expectModerationReauthentication(result: Outcome, next: string) {
+export function expectModerationReauthentication(result: Outcome, next: string, mode: "moderation" | "operator" = "moderation") {
   expect(result.status).toBe(303);
   const login = new URL(result.location ?? "", BASE);
   expect(login.origin).toBe(BASE);
   expect(login.pathname).toBe("/login");
-  expect(login.searchParams.get("reauth")).toBe("moderation");
+  expect(login.searchParams.get("reauth")).toBe(mode);
   const destination = new URL(login.searchParams.get("next")!, BASE);
   expect(destination.origin).toBe(BASE);
   expect(destination.searchParams.getAll("reverified")).toEqual(["1"]);
@@ -28,12 +29,12 @@ export function expectModerationReauthentication(result: Outcome, next: string) 
   expect(destination.pathname + destination.search + destination.hash).toBe(next);
 }
 
-export function expectOpenPageReauthentication(result: Outcome, next: string) {
+export function expectOperatorPageReauthentication(result: Outcome, next: string) {
   expect(result.status).toBe(302);
   const login = new URL(result.location ?? "", BASE);
   expect(login.origin).toBe(BASE);
   expect(login.pathname).toBe("/login");
-  expect(login.searchParams.get("reauth")).toBe("open-page");
+  expect(login.searchParams.get("reauth")).toBe("operator");
   expect(login.searchParams.get("next")).toBe(next);
 }
 

@@ -179,23 +179,23 @@ describe("requireOperator (the route gate) uses the roles", () => {
     expect(await h.outcome(() => action(h.args(h.request("/admin/roles", { as: "hana", form: { intent: "grant", userId: h.ids.taro, lang: "xx" } }))))).toMatchObject({ status: 400 });
   });
 
-  it("a stale operator can read roles but must sign in again before granting a role", async () => {
+  it("checks operator proof before reading roles or granting a role", async () => {
     const { loader, action } = await import("~/routes/admin-roles");
     process.env.OPERATOR_EMAILS = "hana@example.com";
-    const setAge = (age: number) => h.db.update(session).set({ createdAt: new Date(Date.now() - age) }).where(eq(session.userId, h.ids.hana));
+    const setAge = (age: number) => h.db.update(session).set({ reauthenticatedAt: new Date(Date.now() - age) }).where(eq(session.userId, h.ids.hana));
     const path = "/admin/roles?q=taro";
     const form = { intent: "grant", userId: h.ids.taro, lang: "fr", q: "taro" };
     const moderatorLangs = async () => (await getModScope(h.db, { id: h.ids.taro, email: "taro@example.com" }, null)).langs;
     await setAge(CREDENTIAL_FRESH_MS + 60_000);
     try {
-      expect(await h.outcome(() => loader(h.args(h.request(path, { as: "hana" }))))).toMatchObject({ status: 200 });
+      expect(await h.outcome(() => loader(h.args(h.request(path, { as: "hana" }))))).toMatchObject({ status: 302, location: "/login?reauth=operator&next=%2Fadmin%2Froles%3Fq%3Dtaro" });
       const request = h.request("/admin/roles.data?q=taro&_routes=routes%2Fadmin-roles", { as: "hana", form, headers: { referer: "https://example.invalid/elsewhere" } });
-      expect(await h.outcome(() => action(h.args(request)))).toMatchObject({ status: 303, location: "/login?reauth=moderation&next=%2Fadmin%2Froles%3Fq%3Dtaro%26reverified%3D1" });
+      expect(await h.outcome(() => action(h.args(request)))).toMatchObject({ status: 303, location: "/login?reauth=operator&next=%2Fadmin%2Froles%3Fq%3Dtaro%26reverified%3D1" });
       const { action: moderate } = await import("~/routes/mod");
       const anchor = "/t/12?page=2#c-34";
       const send = (returnTo: string) => h.outcome(() => moderate(h.args(h.request("/mod.data", { as: "hana", form: { intent: "hide", entryId: "34", returnTo } }))));
-      expect(await send(anchor)).toMatchObject({ status: 303, location: `/login?reauth=moderation&next=${encodeURIComponent("/t/12?page=2&reverified=1#c-34")}` });
-      expect(await send("/a/..//elsewhere.example/#c-34")).toMatchObject({ status: 303, location: "/login?reauth=moderation&next=%2Fmod%3Freverified%3D1" });
+      expect(await send(anchor)).toMatchObject({ status: 303, location: `/login?reauth=operator&next=${encodeURIComponent("/t/12?page=2&reverified=1#c-34")}` });
+      expect(await send("/a/..//elsewhere.example/#c-34")).toMatchObject({ status: 303, location: "/login?reauth=operator&next=%2Fmod%3Freverified%3D1" });
       expect(await moderatorLangs()).toEqual([]);
     } finally { await setAge(0); }
     expect(await h.outcome(() => action(h.args(h.request(path, { as: "hana", form }))))).toMatchObject({ status: 302, location: "/admin/roles?q=taro&saved=granted" });

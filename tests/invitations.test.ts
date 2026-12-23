@@ -206,7 +206,7 @@ describe("the operator's invitation list", () => {
   const saved = process.env.OPERATOR_EMAILS;
   beforeAll(async () => {
     h = await setupRouteHarness();
-    await h.signIn("hana", { homeArea: "ja" });
+    await h.signIn("hana", { passkey: true, homeArea: "ja" });
     await h.signIn("somchai", { homeArea: "th", readLangs: ["th"] });
   });
   afterAll(() => {

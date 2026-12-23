@@ -9,7 +9,7 @@ import { ensureOperatorRow, getModScope, isModerator, type ModScope } from "~/li
 import { isOperatorEmail } from "~/lib/operators.server";
 import { checkLoginReauthentication, readSessionEvidence } from "./login-reauthentication.server";
 import { getAuth } from "./auth.server";
-import { isCredentialSessionFresh, reauthenticationUrl } from "./credential-session.server";
+import { isCredentialSessionFresh } from "./credential-session.server";
 import { safeLocalPath } from "~/lib/display-lang.server";
 import { collectSessionCookies } from "./session-cookies.server";
 import { hitBrowserReadLimit, hitPublicReadLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
@@ -138,15 +138,9 @@ function isDraftPreviewRead(request: Request): boolean {
 
 type PrivilegedWriteReturn = { preserveFormAnchor?: boolean; fallbackPath?: string };
 
-export async function requireFreshSessionToOpen(request: Request): Promise<void> {
-  if (await getCredentialSessionFresh(request)) return;
+async function requestVerification(request: Request, mode: "operator" | "moderation", options: PrivilegedWriteReturn): Promise<never> {
   const target = documentUrl(request);
-  throw redirect(reauthenticationUrl(target.pathname + target.search, "open-page"));
-}
-
-export async function requirePrivilegedWriteSession(request: Request, options: PrivilegedWriteReturn = {}): Promise<void> {
-  if (request.method === "GET" || request.method === "HEAD" || await getCredentialSessionFresh(request)) return;
-  const target = documentUrl(request);
+  if (request.method === "GET" || request.method === "HEAD") throw redirect(reauthenticationPath(target.pathname + target.search, mode));
   // Some forms submit to another route, such as suspension from the roles page.
   const referrer = URL.parse(request.headers.get("referer") ?? "");
   let back = referrer?.origin === target.origin ? referrer.pathname + referrer.search : options.fallbackPath ?? target.pathname + target.search;
@@ -159,18 +153,25 @@ export async function requirePrivilegedWriteSession(request: Request, options: P
   }
   const returnUrl = new URL(safeLocalPath(back), target.origin);
   returnUrl.searchParams.set(REAUTH_RETURN_PARAM, "1");
-  throw redirect(reauthenticationPath(returnUrl.pathname + returnUrl.search + returnUrl.hash, "moderation"), 303);
+  throw redirect(reauthenticationPath(returnUrl.pathname + returnUrl.search + returnUrl.hash, mode), 303);
 }
 
-// For operator-only screens and operations (addresses in OPERATOR_EMAILS; getModScope in roles.server.ts). Send logged-out users to login.
-// Return 404 for non-operator members, including suspended members, to avoid revealing the screen. Suspended operators go to /suspended, as at other write entry points
-// (operators cannot be suspended through the UI, but a suspended member could later be added to OPERATOR_EMAILS).
-export async function requireOperator(request: Request): Promise<{ user: SessionUser; profile: Profile; db: Db }> {
+export async function requirePrivilegedWriteSession(request: Request, options: PrivilegedWriteReturn = {}): Promise<void> {
+  if (request.method === "GET" || request.method === "HEAD" || (await getMemberScope(request)).operator || await getCredentialSessionFresh(request)) return;
+  await requestVerification(request, "moderation", options);
+}
+
+// Shared invitation revocation remains available to suspended issuers.
+export async function requireOperatorAccess(request: Request, options: PrivilegedWriteReturn = {}): Promise<Member> {
   const member = await requireMember(request);
-  if (!(await getMemberScope(request)).operator) throw data("Not found", { status: 404 });
-  await requireWriter(request);
-  await requirePrivilegedWriteSession(request);
+  if (!isOperatorEmail(member.user.email)) throw data("Not found", { status: 404 });
+  if (!(await getMemberScope(request)).operator) return requestVerification(request, "operator", options);
   return member;
+}
+
+export async function requireOperator(request: Request, options?: PrivilegedWriteReturn): Promise<Member> {
+  await requireOperatorAccess(request, options);
+  return requireWriter(request);
 }
 
 // For screens and moderation actions restricted to moderators (with assigned languages) or operators. Return 404 for other members to avoid revealing the screen.
@@ -178,7 +179,7 @@ export async function requireOperator(request: Request): Promise<{ user: Session
 export async function requireModerator(request: Request, options?: PrivilegedWriteReturn): Promise<Member & { scope: ModScope }> {
   const member = await requireMember(request);
   const scope = await getMemberScope(request);
-  if (!isModerator(scope)) throw data("Not found", { status: 404 });
+  if (!isModerator(scope)) await requireOperatorAccess(request, options);
   await requireWriter(request);
   await requirePrivilegedWriteSession(request, options);
   return { ...member, scope };

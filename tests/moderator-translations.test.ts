@@ -21,7 +21,7 @@ beforeAll(async () => {
   await h.signIn("hana", { homeArea: "ja", readLangs: ["ja", "en"] });
   await h.signIn("frmod", { homeArea: "ja", readLangs: ["ja"] });
   await h.signIn("enmod", { homeArea: "ja", readLangs: ["ja"] });
-  await h.signIn("opal", { homeArea: "ja", readLangs: ["ja"] });
+  await h.signIn("opal", { passkey: true, homeArea: "ja", readLangs: ["ja"] });
   await h.signIn("plain", { homeArea: "ja", readLangs: ["ja"] });
   await grantModerator(h.db, h.ids.opal, h.ids.frmod, "fr");
   await grantModerator(h.db, h.ids.opal, h.ids.enmod, "en");

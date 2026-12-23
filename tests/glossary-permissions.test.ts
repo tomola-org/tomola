@@ -41,7 +41,7 @@ const snapshot = async () => JSON.stringify([await entries(), await h.db.select(
 beforeAll(async () => {
   process.env.OPERATOR_EMAILS = "boss@example.com";
   h = await setupRouteHarness();
-  for (const handle of ["boss", "jamod", "hansmod", "hantmod", "plain", "susmod", "exmod", "jamod2"]) await h.signIn(handle);
+  for (const handle of ["boss", "jamod", "hansmod", "hantmod", "plain", "susmod", "exmod", "jamod2"]) await h.signIn(handle, { passkey: handle === "boss" });
   ids = h.ids;
   for (const [handle, lang] of [["jamod", "ja"], ["jamod2", "ja"], ["hansmod", "zh-Hans"], ["hantmod", "zh-Hant"], ["susmod", "ja"], ["exmod", "ja"]] as const) {
     const res = await grantModerator(h.db, ids.boss, ids[handle], lang);

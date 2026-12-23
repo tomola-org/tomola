@@ -21,7 +21,7 @@ const enable = () => { vi.stubEnv("VILLAGES", "1"); vi.stubEnv("VILLAGE_CHAT", "
 const args = (as: string, kind = "report", id = reportId, form?: Record<string, string>) => h.args(h.request(`/mod/chat/${kind}/${id}`, { as, form }), { kind, caseId: String(id) });
 beforeAll(async () => {
   h = await setupRouteHarness(); enable();
-  for (const id of ["crroute_writer", "crroute_reporter", "crroute_mod", "crroute_wrong", "crroute_op"]) await h.signIn(id);
+  for (const id of ["crroute_writer", "crroute_reporter", "crroute_mod", "crroute_wrong", "crroute_op"]) await h.signIn(id, { passkey: id === "crroute_op" });
   await grantModerator(h.db, h.ids.crroute_op, h.ids.crroute_mod, "en"); await grantModerator(h.db, h.ids.crroute_op, h.ids.crroute_wrong, "ja");
   const [village] = await h.db.insert(villages).values({ slug: "chat-route-review", kind: "open", name: "Review route village" }).returning();
   await h.db.insert(villageMembers).values(["crroute_writer", "crroute_reporter"].map(id => ({ villageId: village.id, userId: h.ids[id] })));

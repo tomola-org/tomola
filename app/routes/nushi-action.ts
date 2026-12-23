@@ -2,7 +2,7 @@ import { privateCacheMiddleware } from "~/lib/http/private-cache.server";
 import { data, redirect } from "react-router";
 import { eq } from "drizzle-orm";
 import type { Route } from "./+types/nushi-action";
-import { getRequestViewer, requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
+import { requireMember, requireOperator, requireWriter } from "~/lib/auth/session.server";
 import { profiles } from "~/lib/db/schema";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { formString } from "~/lib/entry-form.server";
@@ -22,9 +22,7 @@ export async function action({ request }: Route.ActionArgs) {
   const member = intent === "preferences" ? await requireMember(request) : await requireWriter(request);
   const { db, user } = member;
   if (intent === "moderate") {
-    const viewer = await getRequestViewer(request);
-    if (!viewer.scope.operator) throw data("Forbidden", { status: 403 });
-    await requirePrivilegedWriteSession(request, { fallbackPath: "/nushi/reports" });
+    await requireOperator(request, { fallbackPath: "/nushi/reports" });
   }
   const rate = await hitMemberLimit(db, intent === "report" ? "report" : "edit", user.id);
   if (!rate.allowed) throw data("Too many requests", { status: 429, headers: rateLimitHeaders(rate) });

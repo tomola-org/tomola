@@ -3,13 +3,13 @@ import type { BetterAuthOptions } from "better-auth";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { LOGIN_METHOD_FRESH_MS, markVerifiedLogin } from "./login-method.server";
 import { safeLocalPath } from "~/lib/display-lang.server";
-import { loginMethodReauthenticationPath, type LoginMethodPurpose } from "~/lib/reauth";
+import { reauthenticationPath, loginMethodReauthenticationPath, type LoginMethodPurpose } from "~/lib/reauth";
 
 import { clearInvitationCookie, readInvitationCookie } from "./invitation-cookie.server";
 import { parseInvitationRef, sameInvitation, type InvitationRef } from "./invitation-ref.server";
 
 type BeforeContext = Parameters<typeof validateGoogleUser>[1];
-export type GoogleReauthentication = { userId: string; sessionId: string; purpose?: LoginMethodPurpose; remaining?: boolean };
+export type GoogleReauthentication = { userId: string; sessionId: string; operator?: boolean; purpose?: LoginMethodPurpose; remaining?: boolean };
 export const googleReauthenticationContext = new AsyncLocalStorage<GoogleReauthentication & { next: string }>();
 export const googleInvitationContext = new AsyncLocalStorage<InvitationRef | null>();
 
@@ -66,7 +66,7 @@ export async function prepareGoogleFlow(ctx: BeforeContext, enabled: boolean, re
     provider: "google", callbackURL: ctx.path === "/link-social" ? "/settings#settings-google" : reauth?.next ?? callbackURL, newUserCallbackURL: "/onboarding",
     ...(ctx.path === "/sign-in/social" && reauth ? { additionalParams: { prompt: "select_account" } } : {}),
     errorCallbackURL: ctx.path === "/link-social" ? "/settings?google=1#settings-google" : reauth
-      ? `${loginMethodReauthenticationPath(reauth.next, reauth.purpose, reauth.remaining ? "remaining" : undefined)}&google=1`
+      ? `${reauth.operator ? reauthenticationPath(reauth.next, "operator") : loginMethodReauthenticationPath(reauth.next, reauth.purpose, reauth.remaining ? "remaining" : undefined)}&google=1`
       : invitation ? "/invite?google=1" : "/login?google=1",
   });
 }

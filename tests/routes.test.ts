@@ -1,3 +1,4 @@
+import { seedPasskeySession } from "./helpers/route-harness";
 import { acceptTrialFixture } from "./helpers/trial";
 import { draftScreenForm } from "./helpers/draft-form";
 import { seedReportTranslation } from "./helpers/translation-report";
@@ -50,6 +51,7 @@ async function signIn(email: string, handle: string) {
   const [u] = await db.select({ id: user.id }).from(user).where(eq(user.email, email));
   await createProfile(db, u.id, { handle, homeArea: "ja", readLangs: ["ja"] });
   await acceptTrialFixture(db, u.id);
+  if (handle === "hana") await seedPasskeySession(db, u.id, (await auth.api.getSession({ headers: new Headers({ cookie }) }))!.session.id);
   cookies[handle] = cookie;
   ids[handle] = u.id;
 }

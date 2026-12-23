@@ -26,7 +26,7 @@ const now = () => new Date(start + ++sequence * 1_000);
 const display = { readLangs: ["en"] as const, displayLang: "en" as const, lang: "ja" as const };
 beforeAll(async () => {
   h = await setupRouteHarness();
-  for (const handle of ["related_author", "related_reader", "related_operator"]) await h.signIn(handle, { homeArea: "en", readLangs: ["en"] });
+  for (const handle of ["related_author", "related_reader", "related_operator"]) await h.signIn(handle, { passkey: handle === "related_operator", homeArea: "en", readLangs: ["en"] });
 });
 afterAll(() => { h.restore(); vi.unstubAllEnvs(); });
 async function topic(body = "Original discussion", author = h.ids.related_author, title = `Related topic ${sequence}`) {

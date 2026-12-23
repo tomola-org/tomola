@@ -50,7 +50,7 @@ type PageData = { query: { from: string | null; to: string | null; deleted: bool
 beforeAll(async () => {
   process.env.OPERATOR_EMAILS = "boss@example.com";
   h = await setupRouteHarness();
-  await h.signIn("boss", { homeArea: "ja", readLangs: ["ja"] });
+  await h.signIn("boss", { passkey: true, homeArea: "ja", readLangs: ["ja"] });
   await h.signIn("jamod", { homeArea: "ja", readLangs: ["ja"] });
   await h.signIn("aki", { homeArea: "ja", readLangs: ["ja"] });
   await h.signIn("ben", { homeArea: "en", readLangs: ["en", "ja"] });

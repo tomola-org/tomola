@@ -51,7 +51,7 @@ export const searchData = loaderFixture<SearchRoute.ComponentProps["loaderData"]
 type MemberNavigation = Extract<MemberLayoutRoute.ComponentProps["loaderData"], { reader: false }>;
 export const memberNavigationData = loaderFixture<MemberNavigation>(() => ({
   reader: false, userId: "fixture", handle: "fixture", passkeyPrompt: { cookieName: "fixture.prompt", deferred: false },
-  hasPasskey: true, credentialFresh: false, passkeyEnrollmentFresh: false, passkeyEnrollmentAllowed: true, isOperator: false, canInvite: false,
+  hasPasskey: true, credentialFresh: false, passkeyEnrollmentFresh: false, passkeyEnrollmentAllowed: true, isOperator: false, canVerifyOperator: false, canInvite: false,
   isModerator: false, apiDrafts: 0, previewedDrafts: 0, apiDraftLabel: "", previewedDraftLabel: "",
   unreadNotifications: 0, followedUnread: false, welcome: null,
 }));

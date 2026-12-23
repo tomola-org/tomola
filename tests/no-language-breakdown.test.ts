@@ -46,7 +46,7 @@ beforeAll(async () => {
   for (const [handle, area] of PEOPLE) await h.signIn(handle, { homeArea: area, readLangs: [area] });
   await h.signIn("watcher", { homeArea: "ja" });
   await h.signIn("jamod", { homeArea: "ja" });
-  await h.signIn("opal", { homeArea: "ja", email: "operator-nlb@example.com" });
+  await h.signIn("opal", { passkey: true, homeArea: "ja", email: "operator-nlb@example.com" });
   expect((await grantModerator(h.db, h.ids.opal, h.ids.jamod, "ja")).ok).toBe(true);
   const question = await createTopic(h.db, h.ids.hana, { lang: "ja", title: "共生は制御の代替になりうる", body: "命題です。", asksStance: true }, { now: t(0) });
   if (!question.ok) throw new Error("question failed");
@@ -341,7 +341,7 @@ describe("Insightful: the same totals and the same number of languages from a di
       for (const [handle, area] of MEMBERS) await w.signIn(handle, { homeArea: area, readLangs: [area] });
       await w.signIn("watcher", { homeArea: "ja" });
       await w.signIn("jamod", { homeArea: "ja" });
-      await w.signIn("opal", { homeArea: "ja", email: "operator-nlb@example.com" });
+      await w.signIn("opal", { passkey: true, homeArea: "ja", email: "operator-nlb@example.com" });
       // The same logical members keep their public identities across worlds, including their generated avatars.
       for (const [handle, userId] of Object.entries(w.ids)) {
         await w.db.update(profiles).set({ publicId: createHash("sha256").update(handle).digest("hex").slice(0, 12) }).where(eq(profiles.userId, userId));

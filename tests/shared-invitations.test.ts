@@ -16,7 +16,7 @@ import { action as sharedAction, headers as sharedHeaders, loader as sharedLoade
 import { action as adminAction, loader as adminLoader } from "~/routes/admin-invitations";
 import { seedRateLimit } from "./helpers/fixtures";
 import { setupRouteHarness } from "./helpers/route-harness";
-import { expectModerationReauthentication, expectOpenPageReauthentication, withStaleSession } from "./helpers/reauth";
+import { expectModerationReauthentication, expectOperatorPageReauthentication, withStaleSession } from "./helpers/reauth";
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -72,7 +72,7 @@ it("loads only the operator's registrations on the shared page and all registrat
   try {
     const memberId = await h.signIn("shared_recipient");
     for (const operator of [issuer, other]) {
-      const id = await h.signIn(operator.id);
+      const id = await h.signIn(operator.id, { passkey: true });
       const link = await createSharedInvitation(h.db, operatorViewer(id), linkForm(operator.id));
       if (link.error) throw new Error(link.error);
       expect(await h.db.transaction(tx => consumeSharedInvitation(tx, link.id, memberId))).toBe(true);
@@ -82,7 +82,7 @@ it("loads only the operator's registrations on the shared page and all registrat
     expect(own).toMatchObject({ sharedInvitationUses: [{ label: issuer.id, usedByHandle: "shared_recipient" }] });
     await withStaleSession(h, issuer.id, async () => {
       for (const path of ["/invites/shared?lang=en", "/invites/shared.data?lang=en&_routes=routes%2Finvites-shared"]) {
-        expectOpenPageReauthentication(await h.outcome(() => sharedLoader(request(path))), "/invites/shared?lang=en");
+        expectOperatorPageReauthentication(await h.outcome(() => sharedLoader(request(path))), "/invites/shared?lang=en");
       }
     });
     const all = await adminLoader(request("/admin/invitations"));
@@ -90,12 +90,12 @@ it("loads only the operator's registrations on the shared page and all registrat
   } finally { h.restore(); }
 });
 
-it("redirects both legacy operator submissions without creating or revoking a link", async () => {
+it("requires verification on both legacy submissions without creating or revoking a link", async () => {
   vi.stubEnv("OPERATOR_EMAILS", issuer.email);
   const h = await setupRouteHarness();
   try {
     const as = issuer.id;
-    const id = await h.signIn(as);
+    const id = await h.signIn(as, { passkey: true });
     const created = await createSharedInvitation(h.db, operatorViewer(id), linkForm("Existing link"));
     if (created.error) throw new Error(created.error);
     await withStaleSession(h, as, async () => {
@@ -104,10 +104,8 @@ it("redirects both legacy operator submissions without creating or revoking a li
         { intent: "revoke-shared", id: created.id },
       ];
       for (const form of forms) {
-        const response = await invitesAction(h.args(h.request("/invites/new", { as, form })));
-        expect(response).toBeInstanceOf(Response);
-        expect(response).toMatchObject({ status: 303 });
-        if (response instanceof Response) expect(response.headers.get("Location")).toBe("/invites/shared");
+        const response = await h.outcome(() => invitesAction(h.args(h.request("/invites/new", { as, form }))));
+        expectModerationReauthentication(response, "/invites/new", "operator");
       }
     });
     expect(await h.db.select({ id: sharedInvitations.id, revokedAt: sharedInvitations.revokedAt }).from(sharedInvitations))
@@ -122,7 +120,7 @@ it("requires a fresh operator session for shared writes and a writer for creatio
   const h = await setupRouteHarness();
   try {
     const as = issuer.id;
-    const id = await h.signIn(as);
+    const id = await h.signIn(as, { passkey: true });
     const post = (form: Record<string, string>) => h.outcome(() => sharedAction(h.args(h.request("/invites/shared", { as, form }))));
     const create = { intent: "create-shared", label: "New link", maxUses: "1", ttlDays: "14" };
     const created = await createSharedInvitation(h.db, operatorViewer(id), linkForm("Existing link"));
@@ -130,8 +128,8 @@ it("requires a fresh operator session for shared writes and a writer for creatio
     const revoke = { intent: "revoke-shared", id: created.id };
 
     await withStaleSession(h, as, async () => {
-      expectModerationReauthentication(await post(create), "/invites/shared");
-      expectModerationReauthentication(await post(revoke), "/invites/shared");
+      expectModerationReauthentication(await post(create), "/invites/shared", "operator");
+      expectModerationReauthentication(await post(revoke), "/invites/shared", "operator");
     });
     await h.db.update(profiles).set({ suspendedUntil: new Date(Date.now() + 86_400_000) }).where(eq(profiles.userId, id));
     expect(await post(create)).toMatchObject({ status: 302, location: "/suspended" });

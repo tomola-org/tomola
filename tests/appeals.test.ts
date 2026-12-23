@@ -355,7 +355,7 @@ describe("the routes", () => {
     h = await setupRouteHarness();
     await h.signIn("hana", { homeArea: "ja" });
     await h.signIn("taro", { homeArea: "ja" });
-    await h.signIn("opal", { homeArea: "ja" });
+    await h.signIn("opal", { passkey: true, homeArea: "ja" });
     await h.signIn("rina", { homeArea: "ja" });
     const { grantModerator } = await import("~/lib/roles.server");
     await grantModerator(h.db, h.ids.opal, h.ids.rina, "th");

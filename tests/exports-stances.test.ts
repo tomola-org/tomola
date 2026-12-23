@@ -34,7 +34,7 @@ beforeAll(async () => {
   await h.signIn("tia_stance_only", { homeArea: "th", readLangs: ["th", "en"], email: "tia-x.secret@example.com" });
   await h.signIn("sam_stance_only", { homeArea: "en", readLangs: ["en"], email: "sam-x.secret@example.com" });
   await h.signIn("exm_excluded", { homeArea: "en", readLangs: ["en"], email: "exm-x.secret@example.com" });
-  await h.signIn("opal_x", { homeArea: "en", readLangs: ["en"], email: "opal-x@example.com" });
+  await h.signIn("opal_x", { passkey: true, homeArea: "en", readLangs: ["en"], email: "opal-x@example.com" });
   OP.id = h.ids.opal_x;
   const topic = async (as: string, input: Record<string, unknown>, at: Date) => {
     const res = await createTopic(h.db, h.ids[as], input, { now: at });

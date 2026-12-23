@@ -12,6 +12,7 @@ export const middleware: Route.MiddlewareFunction[] = [privateCacheMiddleware, a
   // Check before the member layout can redirect visitors to sign in.
   const user = await getSessionUser(request);
   if (!user || !isOperatorEmail(user.email)) throw new Response("Not found", { status: 404, headers: diagnosticHeaders });
+  await requireOperator(request);
   return next();
 }];
 

@@ -19,7 +19,7 @@ let q2: number;
 beforeAll(async () => {
   process.env.OPERATOR_EMAILS = "opal-agg@example.com";
   h = await setupRouteHarness();
-  await h.signIn("opal", { homeArea: "ja", email: "opal-agg@example.com" });
+  await h.signIn("opal", { passkey: true, homeArea: "ja", email: "opal-agg@example.com" });
   await h.signIn("hana", { homeArea: "ja", readLangs: ["ja", "en"] });
   await h.signIn("ja2", { homeArea: "ja" });
   await h.signIn("en1", { homeArea: "en", readLangs: ["en", "ja"] });

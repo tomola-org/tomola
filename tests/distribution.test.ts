@@ -341,7 +341,7 @@ describe("through every path of the application (the route harness)", () => {
     await h.signIn("bob", { homeArea: "en", readLangs: ["en", "ja"] });
     await h.signIn("cid", { homeArea: "fr", readLangs: ["fr", "ja"] });
     await h.signIn("jamod", { homeArea: "ja" });
-    await h.signIn("opal", { homeArea: "ja", email: "operator-dist@example.com" });
+    await h.signIn("opal", { passkey: true, homeArea: "ja", email: "operator-dist@example.com" });
     await h.signIn("halfway", { profile: false });
     expect((await grantModerator(h.db, h.ids.opal, h.ids.jamod, "ja")).ok).toBe(true);
   });

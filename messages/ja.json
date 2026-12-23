@@ -2560,5 +2560,10 @@
   "nushi_workshop_send": "ヌシに書きかけの文を送る",
   "nushi_workshop_return": "執筆欄に戻り、前提を自分の言葉で書き足してください。",
   "nushi_private_report_consent": "この質問または書きかけの文と、その回答・対象を、運営者に確認のため送信し、{days}日間保存することに同意します。",
-  "nushi_back_village": "ビレッジに戻る"
+  "nushi_back_village": "ビレッジに戻る",
+  "nav_open_operator": "運営の画面を開く",
+  "invites_use_operator": "運営者の機能を使う",
+  "reauth_for_operator": "運営のため、{who} さんの本人確認をします。",
+  "operator_contact_admin": "本人確認に使える方法がありません。サーバーの管理者にご連絡ください。",
+  "operator_last_method": "運営者は、本人確認に使えるパスキーか Google との連携を少なくとも1つ残してください。"
 }

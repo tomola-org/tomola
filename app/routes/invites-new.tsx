@@ -8,9 +8,9 @@ import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
 import { LocalTime } from "~/components/local-time";
 import { Button } from "~/components/ui/button";
-import { data, Form, redirect, useNavigation } from "react-router";
+import { data, Form, Link, redirect, useNavigation } from "react-router";
 import type { Route } from "./+types/invites-new";
-import { requireFreshSessionToOpen, requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
+import { getMemberScope, requireMember, requireOperatorAccess, requireWriter } from "~/lib/auth/session.server";
 import { parseEmail } from "~/lib/email";
 import { INVITATION_TTL_DAYS, listInvitations, normalizeEmail, revokeInvitation } from "~/lib/invitations.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
@@ -23,6 +23,7 @@ import { createSignupInvitation, signupVillageChoices } from "~/lib/signup-villa
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { invitationNoteText, INVITATION_NOTE_MAX } from "~/lib/invitation-note";
 import { canCreateInvitations } from "~/lib/invitation-permissions.server";
+import { reauthenticationPath } from "~/lib/reauth";
 import { isOperatorEmail } from "~/lib/operators.server";
 import { createOperatorInvitations, OPERATOR_INVITATION_BATCH_MAX, parseInvitationEmails, type OperatorInvitationStatus } from "~/lib/operator-invitations.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
@@ -35,12 +36,11 @@ export const headers = () => privatePageHeaders;
 
 async function loaderImplementation({ request }: Route.LoaderArgs) {
   const { db, user } = await requireMember(request);
-  const operator = isOperatorEmail(user.email);
-  if (!canCreateInvitations(operator)) throw data("Not found", { status: 404 });
-  if (operator) await requireFreshSessionToOpen(request);
+  const { operator } = await getMemberScope(request);
+  if (!canCreateInvitations(operator)) await requireOperatorAccess(request);
   const rows = await listInvitations(db, { createdBy: user.id, includeUnresolved: operator });
   // Account identities linked to recipient addresses are operator-only data.
-  return { operator, mailLanguages: operator ? enabledLangs() : [], locale: getLocale(), batchMax: OPERATOR_INVITATION_BATCH_MAX,
+  return { operator, canVerifyOperator: !operator && isOperatorEmail(user.email), mailLanguages: operator ? enabledLangs() : [], locale: getLocale(), batchMax: OPERATOR_INVITATION_BATCH_MAX,
     villages: await signupVillageChoices(db, user.id), ttlDays: INVITATION_TTL_DAYS, invitations: rows.map(({ id, email, status, deliveryStatus, createdAt, expiresAt }) => ({
       id, email, status, deliveryStatus: operator ? deliveryStatus : null, createdAt: createdAt.toISOString(), expiresAt: expiresAt.toISOString() })) };
 }
@@ -49,10 +49,10 @@ export async function action({ request }: Route.ActionArgs) {
   assertSameOrigin(request);
   const { user, db } = await requireMember(request);
   const form = await request.formData();
-  const operator = isOperatorEmail(user.email);
+  const { operator } = await getMemberScope(request);
   const intent = form.get("intent");
   if (intent === "create-shared" || intent === "revoke-shared") {
-    if (!operator) throw data("Not found", { status: 404 });
+    await requireOperatorAccess(request);
     return redirect("/invites/shared", { status: 303, headers: headers() });
   }
   const emailValues = form.getAll("email").map(String);
@@ -60,17 +60,16 @@ export async function action({ request }: Route.ActionArgs) {
   const emails = parseInvitationEmails(emailValues);
   // Reject forged operator fields before the ordinary invitation-visibility gate.
   if (!operator && (intent === "reissue" || multipleEmails || form.has("sendEmail") || form.has("mailLocale"))) {
+    if (isOperatorEmail(user.email)) await requireOperatorAccess(request);
     return data({ url: null, error: "invalid_operator_request" as const }, { status: 400 });
   }
-  if (!canCreateInvitations(operator)) throw data("Not found", { status: 404 });
+  if (!canCreateInvitations(operator)) await requireOperatorAccess(request);
   if (intent === "revoke") {
-    if (operator) await requirePrivilegedWriteSession(request);
     if (!await revokeInvitation(db, user.id, String(form.get("id") ?? ""))) throw data("Not found", { status: 404 });
     return { url: null, error: null };
   }
   await requireWriter(request);
   if (operator) {
-    await requirePrivilegedWriteSession(request);
     const reissue = intent === "reissue";
     let input;
     if (reissue) {
@@ -124,6 +123,7 @@ export default function InvitesNew({ actionData, loaderData }: Route.ComponentPr
   return (
     <main className="space-y-4">
       <h1 className="text-2xl font-bold">{m.invites_title()}</h1>
+      {loaderData.canVerifyOperator && <Link className="link-ui" to={reauthenticationPath("/invites/new", "operator")}>{m.invites_use_operator()}</Link>}
       {loaderData.operator && <InvitationTabs current="email" />}
       <Form ref={formRef} method="post" className="space-y-2">
         <Field className="min-w-0 w-auto"><FieldLabel className="block">

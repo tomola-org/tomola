@@ -38,7 +38,7 @@ async function thread(id: number, query = "", as: string | null = "reader") {
 beforeAll(async () => {
   vi.stubEnv("OPERATOR_EMAILS", "boss@example.com");
   h = await setupRouteHarness();
-  for (const who of ["writer", "reader", "boss", "engmod"]) await h.signIn(who, { homeArea: "en", readLangs: ["en"] });
+  for (const who of ["writer", "reader", "boss", "engmod"]) await h.signIn(who, { passkey: who === "boss", homeArea: "en", readLangs: ["en"] });
   await h.db.insert(roles).values({ userId: h.ids.engmod, role: "moderator", lang: "en" });
   ids.empty = await topic("No replies");
   ids.withheld = await topic("All replies withheld");

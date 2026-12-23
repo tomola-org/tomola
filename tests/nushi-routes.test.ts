@@ -20,7 +20,7 @@ beforeAll(async () => {
   vi.stubEnv("VILLAGE_NUSHI", "1"); vi.stubEnv("VILLAGES", "1"); vi.stubEnv("PUBLIC_READING", "1");
   await h.signIn("znushi_route_owner", { homeArea: "en", readLangs: ["en"] });
   await h.signIn("znushi_route_reader", { homeArea: "en", readLangs: ["en"] });
-  await h.signIn("znushi_route_operator", { homeArea: "en", readLangs: ["en"] });
+  await h.signIn("znushi_route_operator", { passkey: true, homeArea: "en", readLangs: ["en"] });
   const village = await personalVillage(h.db, h.ids.znushi_route_owner);
   await setVillageNushi(h.db, h.ids.znushi_route_owner, village!.id, true);
   await createTopic(h.db, h.ids.znushi_route_owner, { body: "Orchard public source for the route boundary.", lang: "en" });
@@ -105,7 +105,7 @@ it("saves no error evidence without consent, and keeps moderation behind the ope
   expect((await h.outcome(() => action(h.args(h.request("/nushi/action", { as: "znushi_route_reader", form: { ...form, consent: "1" } }))))).status).toBe(302);
   const [report] = await h.db.select().from(nushiReports); expect(report.evidence).toBeTruthy();
   const denied = await h.outcome(() => action(h.args(h.request("/nushi/action", { as: "znushi_route_reader", form: { intent: "moderate", reportId: String(report.id), hide: "1", note: "A proposed resolution." } }))));
-  expect(denied.status).toBe(403);
+  expect(denied.status).toBe(404);
   const own = await reports(h.args(h.request(`/nushi/reports?evidence=${report.id}`, { as: "znushi_route_reader" })));
   expect(own.evidence).toBeNull(); expect(own.reports).toHaveLength(1);
   vi.stubEnv("OPERATOR_EMAILS", "znushi_route_operator@example.com");
@@ -255,7 +255,7 @@ it("requires a recent sign-in before resolving a Nushi report", async () => {
   const rateBefore = await rates();
   const form = { intent: "moderate", reportId: String(report.id), hide: "1", note: "Hide after review" };
   await withStaleSession(h, "znushi_route_operator", async () => {
-    expectModerationReauthentication(await submit("znushi_route_operator", form), "/nushi/reports");
+    expectModerationReauthentication(await submit("znushi_route_operator", form), "/nushi/reports", "operator");
     expect(await answers()).toEqual([answer]);
     expect(await reports()).toEqual([report]);
     expect(await log()).toEqual([]);

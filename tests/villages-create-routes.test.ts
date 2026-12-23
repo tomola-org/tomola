@@ -17,7 +17,7 @@ beforeAll(async () => {
   vi.stubEnv("VILLAGES", "1");
   h = await setupRouteHarness();
   await ensureLanguageVillages(h.db);
-  for (const name of ["vcr_owner", "vcr_guest", "vcr_suspended"]) await h.signIn(name, { homeArea: "en" });
+  for (const name of ["vcr_owner", "vcr_guest", "vcr_suspended"]) await h.signIn(name, { passkey: name === "vcr_guest" || name === "vcr_owner", homeArea: "en" });
   await h.signIn("vcr_halfway", { profile: false });
   await h.db.update(profiles).set({ suspendedUntil: new Date("2100-01-01") }).where(eq(profiles.userId, h.ids.vcr_suspended));
   await createVillage(h.db, h.ids.vcr_owner, { slug: "route-club", name: "Public invited village", description: "<b>plain description</b>", kind: "invite_public" });
@@ -43,7 +43,7 @@ it("requires a recent sign-in for language-village edits that use operator autho
   const resolve = { ...edit, resolveReportId: String(report.id) };
   await withStaleSession(h, "vcr_guest", async () => {
     for (const form of [edit, resolve]) {
-      expectModerationReauthentication(await post("vcr_guest", form, "en"), "/v/en");
+      expectModerationReauthentication(await post("vcr_guest", form, "en"), "/v/en", "operator");
       expect(await snapshot()).toEqual(before);
     }
   });

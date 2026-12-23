@@ -8,11 +8,10 @@ import { SharedInvitationsTable } from "~/components/shared-invitations-table";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { getRequestViewer, requireFreshSessionToOpen, requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
+import { getRequestViewer, requireOperatorAccess, requireWriter } from "~/lib/auth/session.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { privatePageHeaders, privatePageReferrerMiddleware } from "~/lib/http/private-page.server";
 import { withMarkdownRead } from "~/lib/markdown-budget.server";
-import { isOperatorEmail } from "~/lib/operators.server";
 import { createSharedInvitation, listSharedInvitations, listSharedInvitationUses, revokeSharedInvitation, SHARED_INVITATION_LIST_LIMIT } from "~/lib/shared-invitations.server";
 import { signupVillageChoices } from "~/lib/signup-village.server";
 import { inviteUrl } from "~/lib/site-url";
@@ -24,9 +23,7 @@ export const headers = () => privatePageHeaders;
 
 export function loader({ request }: Route.LoaderArgs) {
   return withMarkdownRead(async () => {
-    const { db, user } = await requireMember(request);
-    if (!isOperatorEmail(user.email)) throw data("Not found", { status: 404 });
-    await requireFreshSessionToOpen(request);
+    const { db, user } = await requireOperatorAccess(request);
     const scope = { createdBy: user.id };
     const sharedInvitations = await listSharedInvitations(db, scope);
     const sharedInvitationUses = await listSharedInvitationUses(db, scope);
@@ -37,13 +34,11 @@ export function loader({ request }: Route.LoaderArgs) {
 
 export async function action({ request }: Route.ActionArgs) {
   assertSameOrigin(request);
-  const { user, db } = await requireMember(request);
-  if (!isOperatorEmail(user.email)) throw data("Not found", { status: 404 });
+  const { user, db } = await requireOperatorAccess(request);
   const form = await request.formData();
   const intent = form.get("intent");
   if (intent !== "create-shared" && intent !== "revoke-shared") throw data("Bad request", { status: 400 });
   if (intent === "create-shared") await requireWriter(request);
-  await requirePrivilegedWriteSession(request);
   if (intent === "revoke-shared") {
     if (!await revokeSharedInvitation(db, String(form.get("id") ?? ""), user.id)) throw data("Not found", { status: 404 });
     return data(null, { headers: headers() });

@@ -31,6 +31,7 @@ import { getLocale } from "~/paraglide/runtime.js";
 import { hasLogoutNotice } from "~/lib/auth/logout-notice.server";
 import { safeLocalPath } from "~/lib/display-lang.server";
 import { reauthenticationCancelPath } from "~/lib/auth/credential-session.server";
+import { isOperatorEmail } from "~/lib/operators.server";
 import { isLoginMethodReturn, isReauthentication, loginMethodPurpose } from "~/lib/reauth";
 import { googleLoginConfig } from "~/lib/auth/google-config.server";
 import { googleBrowserFromRequest } from "~/lib/auth/google-browser";
@@ -48,6 +49,7 @@ const reauthMessages = {
   google: m.google_reauth_for,
   mcp: m.reauth_for_mcp,
   moderation: m.reauth_for_moderation,
+  operator: m.reauth_for_operator,
   "open-page": m.reauth_for_open_page,
   passkey: m.reauth_for_passkey,
   "add-passkey": m.reauth_for_passkey,
@@ -70,6 +72,12 @@ function reauthPurpose(next: string): "google" | "tokens" | "mcp" | "passkey" {
   return "passkey";
 }
 
+function operatorVerification(mode: unknown, next: string, member: { email: string } | null) {
+  const listed = member && isOperatorEmail(member.email);
+  if (mode === "operator" && !listed) throw new Response("Not found", { status: 404 });
+  return mode === "operator" || (!!listed && mode === "1" && isLoginMethodReturn(next));
+}
+
 async function loaderImplementation({ request }: Route.LoaderArgs) {
   const url = new URL(request.url);
   const next = safeLocalPath(url.searchParams.get("next"));
@@ -77,7 +85,8 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   const reauth = isReauthentication(mode);
   const member = await getSessionUser(request);
   const db = await getDb();
-  const codePending = await pendingLoginScreen(db, request);
+  const strongOnly = operatorVerification(mode, next, member);
+  const codePending = strongOnly ? null : await pendingLoginScreen(db, request);
   if (!reauth && member && (!codePending || parseEmail(codePending.email) === parseEmail(member.email))) throw redirect(next);
   // A re-verification is for a member who is logged in: the screen names them and what it is for, and puts the passkey first when they have one.
   const profile = reauth && member ? await getProfile(db, member.id) : null;
@@ -88,7 +97,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   const verifying = reauth && member && (passkeyOnly || !codePending || parseEmail(codePending.email) === parseEmail(member.email)) ? {
     email: member.email,
     handle: profile?.handle ?? null,
-    passkeyOnly, remaining,
+    passkeyOnly, remaining, ...(strongOnly ? { strongOnly: true } : {}),
     purpose: mode === "1" ? (loginMethodChange ? loginMethodPurpose(url.searchParams.get("purpose")) : undefined) ?? reauthPurpose(next) : mode,
     // During an AI connection the check is for the account that is logged in; someone who wants another account can leave and return to the same request (the logout screen allows only /mcp/login).
     ...(next.startsWith("/mcp/consent?") ? { switchNext: `/mcp/login?${next.slice("/mcp/consent?".length)}` } : {}),
@@ -99,7 +108,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
     next, reauth, codePending: passkeyOnly ? null : codePending, loggedOut: hasLogoutNotice(request),
     ...(reauth ? { reauthMode: mode, cancelTo: reauthenticationCancelPath(next, mode) } : {}),
     ...(reauth && googleError === "google_reauth" ? { googleReauthenticationFailed: true } : {}),
-    ...(googleLoginConfig() && (!reauth || loginMethodChange && googleError !== "google_reauth" && !passkeyOnly && !!member && await linkedGoogle(db, member.id)) ? { google: { browser: googleBrowserFromRequest(request), error: googleError } } : {}),
+    ...(googleLoginConfig() && (!reauth || (strongOnly || loginMethodChange && googleError !== "google_reauth") && !passkeyOnly && !!member && await linkedGoogle(db, member.id)) ? { google: { browser: googleBrowserFromRequest(request), error: googleError } } : {}),
     ...(verifying ? { verifying } : {}),
     ...(publicReading() ? { publicReading: true } : {}),
     ...(/^\/u\//.test(next) ? { membersOnlyTarget: true } : {}),
@@ -114,26 +123,30 @@ export async function action({ request }: Route.ActionArgs) {
   const remembered = intent === "login-resend" || intent === "login-code" || intent === "login-restart";
   const email = remembered ? rememberedLoginEmail(request)?.email : parseEmail(String(form.get("email") ?? ""));
   const member = await getSessionUser(request);
-  const reauth = isReauthentication(form.get("reauth")) || isReauthentication(new URL(request.url).searchParams.get("reauth"));
+  const source = new URL(request.url);
+  const modes = [source.searchParams.get("reauth"), form.get("reauth")];
+  const mode = modes.includes("operator") ? "operator" : modes.find(isReauthentication);
+  const reauth = !!mode;
+  const next = safeLocalPath(String(form.get("next") ?? source.searchParams.get("next") ?? ""));
+  if (operatorVerification(mode, next, member) && intent !== "google-login") throw new Response("Not found", { status: 404 });
   if (!reauth && member && (!email || email === parseEmail(member.email))) {
     throw redirect(safeLocalPath(String(form.get("next") ?? "")));
   }
   await enforceIpLimit(await getDb(), request, "auth-page");
   if (intent === "google-login") {
-    const next = safeLocalPath(String(form.get("next") ?? ""));
     if (!reauth) return startGoogleSignIn(request, next);
     const db = await getDb();
     const profile = member && await getProfile(db, member.id);
-    const source = new URL(request.url);
     if (!member || !profile || protectedLogin(profile) || source.searchParams.get("method") === "passkey"
-      || !isLoginMethodReturn(next) || !await linkedGoogle(db, member.id)) throw new Response("Not found", { status: 404 });
+      || (mode !== "operator" && !isLoginMethodReturn(next)) || !await linkedGoogle(db, member.id)) throw new Response("Not found", { status: 404 });
+    const sessionId = await loginManagementSession(request);
+    if (!sessionId) throw new Response("Not found", { status: 404 });
+    if (mode === "operator") return startGoogleSignIn(request, next, null, { userId: member.id, sessionId, operator: true });
     const target = new URL(next, "https://return.invalid");
     const marker = target.searchParams.get("passkey");
     target.search = "";
     if (!/^#settings-(?:login(?:-methods)?|passkeys|google)$/.test(target.hash)) target.hash = "";
     if (marker === "continue" || marker === "continue-settings") target.searchParams.set("passkey", marker);
-    const sessionId = await loginManagementSession(request);
-    if (!sessionId) throw new Response("Not found", { status: 404 });
     return startGoogleSignIn(request, target.pathname + target.search + target.hash, null, {
       userId: member.id, sessionId, purpose: loginMethodPurpose(source.searchParams.get("purpose")), remaining: source.searchParams.get("method") === "remaining",
     });
@@ -141,7 +154,6 @@ export async function action({ request }: Route.ActionArgs) {
   if (intent === "login-restart") return restartLoginCode(request);
   if (intent === "login-code") return submitLoginCode(request, form, { reauthenticate: reauth });
   const resent = intent === "login-resend";
-  const next = safeLocalPath(String(form.get("next") ?? ""));
   if (!email) return { status: "invalid" as const };
   const auth = await getAuth();
   const pending = prepareLoginCode(request, email, resent);
@@ -219,6 +231,7 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
   }, [revalidator]);
   const verifying = "verifying" in loaderData ? loaderData.verifying : null;
   const reauthValue = loaderData.reauthMode;
+  const hideEmail = verifying?.passkeyOnly || verifying?.strongOnly;
   const heading = verifying ? m.reauth_title() : loaderData.codePending ? m.login_code_heading() : m.login_title();
   return (
     <>
@@ -231,8 +244,9 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
       {verifying && <p>{reauthMessages[verifying.purpose]({ who: verifying.handle ? `@${verifying.handle}` : verifying.email })}</p>}
       {loaderData.googleReauthenticationFailed && <p role="alert" className="text-destructive">{m.google_failed()}</p>}
       {!verifying && !loaderData.codePending && <p>{m.entry_intro()}</p>}
-      {verifying?.passkeyOnly && !verifying.hasPasskey && <p>{m.settings_passkeys_recovery_required()}</p>}
-      {!verifying?.passkeyOnly && <IosStandaloneLoginNote />}
+      {verifying?.strongOnly && (!verifying.hasPasskey || verifying.remaining) && !loaderData.google && <p>{m.operator_contact_admin()}</p>}
+      {!verifying?.strongOnly && verifying?.passkeyOnly && !verifying.hasPasskey && <p>{m.settings_passkeys_recovery_required()}</p>}
+      {!hideEmail && <IosStandaloneLoginNote />}
       {!loaderData.codePending && screenAction?.status === "code_invalid" && <p role="alert" className="text-destructive">{m.login_code_invalid()}</p>}
       {loaderData.codePending ? <>
         <LoginRequestNotice status={screenAction?.status} />
@@ -240,9 +254,9 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
         <LoginCodeForm key={loaderData.codePending.revision} state={loaderData.codePending} resentNotice={screenAction?.status !== "later"} invalid={screenAction?.status === "code_invalid"} limited={screenAction && "limited" in screenAction ? screenAction.limited : undefined} hiddenFields={{ next: loaderData.next, ...(loaderData.reauth ? { reauth: reauthValue } : {}) }} />
         {screenAction?.status === "origin_mismatch" && <p role="alert" className="text-destructive">{m.auth_origin_mismatch()}</p>}
       </> : <>
-      {verifying?.hasPasskey && !verifying.remaining && <PasskeyLogin next={loaderData.next} or={verifying.passkeyOnly ? undefined : "after"} failureMessage={verifying.passkeyOnly ? m.signing_failed() : undefined} />}
-      {loaderData.google && <><GoogleLoginError error={loaderData.google.error} /><GoogleLogin browser={loaderData.google.browser} next={loaderData.next} reauth={loaderData.reauth} /></>}
-      {!verifying?.passkeyOnly && <Form method="post" className="space-y-2">
+      {verifying?.hasPasskey && !verifying.remaining && <PasskeyLogin next={loaderData.next} or={hideEmail && !loaderData.google ? undefined : "after"} failureMessage={hideEmail ? m.signing_failed() : undefined} />}
+      {loaderData.google && <>{hideEmail ? loaderData.google.error && !loaderData.googleReauthenticationFailed && <p role="alert">{m.google_failed()}</p> : <GoogleLoginError error={loaderData.google.error} />}<GoogleLogin browser={loaderData.google.browser} next={loaderData.next} reauth={loaderData.reauth} /></>}
+      {!hideEmail && <Form method="post" className="space-y-2">
           <input type="hidden" name="next" value={loaderData.next} />
           {loaderData.reauth && <input type="hidden" name="reauth" value={reauthValue} />}
           <Field className="min-w-0 w-auto"><FieldLabel className="block">

@@ -3310,5 +3310,10 @@
   "nushi_workshop_send": "Gửi bản nháp cho Nushi",
   "nushi_workshop_return": "Quay lại khung soạn thảo và giải thích các giả định bằng từ ngữ của chính bạn.",
   "nushi_private_report_consent": "Tôi đồng ý gửi câu hỏi hoặc bản nháp này cùng câu trả lời và nơi đăng tới bên vận hành để xem xét và lưu trữ trong {days} ngày.",
-  "nushi_back_village": "Quay lại làng"
+  "nushi_back_village": "Quay lại làng",
+  "nav_open_operator": "Mở trang điều hành",
+  "invites_use_operator": "Dùng chức năng điều hành",
+  "reauth_for_operator": "Hãy xác nhận bạn là {who} để dùng chức năng điều hành.",
+  "operator_contact_admin": "Không có phương thức xác minh nào dùng được. Hãy liên hệ với quản trị viên máy chủ.",
+  "operator_last_method": "Người điều hành phải giữ ít nhất một khoá truy cập hoặc tài khoản Google đã liên kết có thể sử dụng được."
 }

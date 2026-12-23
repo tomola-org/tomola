@@ -18,6 +18,8 @@ export function reauthenticationCancelPath(next: string, mode: Reauthentication)
   if (mode === "open-page") return "/";
   const local = safeLocalPath(next);
   const url = new URL(local, "https://return.invalid");
+  // An operator-only destination would immediately reopen the verification screen.
+  if (mode === "operator" && /^\/(?:admin|mod|invites\/shared)(?:\/|$)/i.test(url.pathname)) return "/";
   if (!url.searchParams.has(REAUTH_RETURN_PARAM)) return local;
   url.searchParams.delete(REAUTH_RETURN_PARAM);
   return url.pathname + url.search + url.hash;

@@ -342,7 +342,7 @@ describe("browser-only route", () => {
   });
   it.each(["member", "moderator", "operator", "anonymous"])("keeps an author's first display out of lifetime reach until a later %s reads the same version", async role => {
     const id = await seed();
-    await h.signIn("reach_reader");
+    await h.signIn("reach_reader", { passkey: role === "operator" });
     if (role === "anonymous") vi.stubEnv("PUBLIC_READING", "1");
     if (role === "operator") vi.stubEnv("OPERATOR_EMAILS", "reach_reader@example.com");
     if (role === "moderator") await h.db.insert(roles).values({ userId: h.ids.reach_reader, role: "moderator", lang: "fr" });

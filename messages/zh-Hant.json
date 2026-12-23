@@ -2706,5 +2706,10 @@
   "nushi_workshop_send": "發送草稿給 Nushi",
   "nushi_workshop_return": "返回編輯器，並用您自己的話說明您的前提假設。",
   "nushi_private_report_consent": "我同意將此問題或草稿及其回答與發布目的地發送給營運方進行審查，並儲存 {days} 天。",
-  "nushi_back_village": "返回此村"
+  "nushi_back_village": "返回此村",
+  "nav_open_operator": "開啟營運管理頁面",
+  "invites_use_operator": "使用營運管理功能",
+  "reauth_for_operator": "請驗證您是 {who}，以使用營運管理功能。",
+  "operator_contact_admin": "沒有可用的身分驗證方式。請聯絡伺服器管理員。",
+  "operator_last_method": "營運人員須保留至少一組可用的通行金鑰或已連結的 Google 帳戶。"
 }

@@ -23,7 +23,7 @@ const operatorEmails = process.env.OPERATOR_EMAILS;
 beforeAll(async () => {
   process.env.OPERATOR_EMAILS = "operator@example.com";
   h = await setupRouteHarness();
-  for (const name of ["author", "reader", "moriko", "opal"]) await h.signIn(name, name === "opal" ? { email: "operator@example.com" } : {});
+  for (const name of ["author", "reader", "moriko", "opal"]) await h.signIn(name, name === "opal" ? { passkey: true, email: "operator@example.com" } : {});
   await grantModerator(h.db, h.ids.opal, h.ids.moriko, "ja");
   const topic = await createTopic(h.db, h.ids.author, { lang: "ja", title: "Topic", body: "Body", asksStance: true });
   if (!topic.ok) throw new Error("topic failed");

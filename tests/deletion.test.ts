@@ -173,7 +173,7 @@ describe("the thread and the twin after a deletion", () => {
     h = await setupRouteHarness();
     await h.signIn("hana", { homeArea: "ja", readLangs: ["ja"] });
     await h.signIn("taro", { homeArea: "ja", readLangs: ["ja"] });
-    await h.signIn("opal", { homeArea: "ja", readLangs: ["ja"] });
+    await h.signIn("opal", { passkey: true, homeArea: "ja", readLangs: ["ja"] });
     const t = await createTopic(h.db, h.ids.hana, { lang: "ja", title: "話題", body: "本文" });
     if (!t.ok) throw new Error("topic failed");
     topic = t.id;

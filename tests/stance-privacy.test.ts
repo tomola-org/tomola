@@ -31,7 +31,7 @@ beforeAll(async () => {
   beta = await h.signIn("beta_priv", { homeArea: "en", readLangs: ["en", "ja"] });
   await h.signIn("carol", { homeArea: "fr", readLangs: ["fr", "ja"] });
   await h.signIn("jamod", { homeArea: "ja" });
-  await h.signIn("opal", { homeArea: "ja", email: "operator-priv@example.com" });
+  await h.signIn("opal", { passkey: true, homeArea: "ja", email: "operator-priv@example.com" });
   expect((await grantModerator(h.db, h.ids.opal, h.ids.jamod, "ja")).ok).toBe(true);
   const question = await createTopic(h.db, h.ids.hana, { lang: "ja", title: "共生は制御の代替になりうる", body: "命題です。", asksStance: true }, { now: t(0) });
   if (!question.ok) throw new Error("question failed");

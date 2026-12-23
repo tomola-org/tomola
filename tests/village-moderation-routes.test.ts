@@ -29,7 +29,7 @@ beforeAll(async () => {
   vi.stubEnv("VILLAGES", "1"); vi.stubEnv("PUBLIC_READING", "1");
   h = await setupRouteHarness();
   await ensureLanguageVillages(h.db);
-  for (const name of ["vr_owner", "vr_reporter", "vr_operator", "vr_suspended"]) await h.signIn(name, { homeArea: "en" });
+  for (const name of ["vr_owner", "vr_reporter", "vr_operator", "vr_suspended"]) await h.signIn(name, { passkey: name === "vr_operator" || name === "vr_suspended", homeArea: "en" });
   await h.signIn("vr_halfway", { profile: false });
   await h.db.update(profiles).set({ suspendedUntil: new Date("2100-01-01") }).where(eq(profiles.userId, h.ids.vr_suspended));
   await createVillage(h.db, h.ids.vr_owner, { slug: "reported-route", name: "Reported route", kind: "open", description: "Public description" });

@@ -1,3 +1,4 @@
+import { reauthenticationPath } from "~/lib/reauth";
 import { pathWithoutNoticeParams } from "~/lib/notice-params";
 import { useShellLabels } from "~/lib/use-shell-labels";
 import { Form, Link, useLocation, useRouteLoaderData } from "react-router";
@@ -94,6 +95,7 @@ export function MemberHeader({ data, sideNavigation = false, whyLink = false }: 
           <DropdownMenuItem render={<Link to="/settings/stances" />}>{labels.nav_stances}</DropdownMenuItem>
           <DropdownMenuItem render={<Link to={withSettingsReturn("/settings", settingsReturnTo)} />}>{labels.nav_settings}</DropdownMenuItem>
           {data.canInvite && <DropdownMenuItem render={<Link to="/invites/new" />}>{labels.nav_invite}</DropdownMenuItem>}
+          {data.canVerifyOperator && <DropdownMenuItem render={<Link to={reauthenticationPath("/mod", "operator")} />}>{m.nav_open_operator()}</DropdownMenuItem>}
           <LocaleMenu />
           <Form method="post" action="/logout"><DropdownMenuItem nativeButton render={<button type="submit" />}>{labels.nav_logout}</DropdownMenuItem></Form>
           {data.isModerator && <DropdownMenuGroup className="sm:hidden" data-mobile-admin>

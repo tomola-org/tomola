@@ -33,7 +33,7 @@ describe("Insightful on the question page, in the Markdown twins and in the guid
     await h.signIn("john", { homeArea: "en", readLangs: ["en", "ja"] });
     await h.signIn("lena", { homeArea: "fr", readLangs: ["fr", "ja"] });
     await h.signIn("ken", { homeArea: "ko", readLangs: ["ko", "ja"] });
-    await h.signIn("opal", { homeArea: "ja", email: "operator-ins@example.com" });
+    await h.signIn("opal", { passkey: true, homeArea: "ja", email: "operator-ins@example.com" });
     const question = await createTopic(h.db, h.ids.hana, { lang: "ja", title: "共生は制御の代替になりうる", body: "命題です。", asksStance: true });
     if (!question.ok) throw new Error("question failed");
     q = question.id;

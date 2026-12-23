@@ -24,6 +24,7 @@ import { hasLogoutNotice } from "~/lib/auth/logout-notice.server";
 import { passkeyPromptPreference } from "~/lib/passkey-prompt.server";
 import { data, Outlet, useLocation, useMatches } from "react-router";
 import type { Route } from "./+types/member-layout";
+import { isOperatorEmail } from "~/lib/operators.server";
 import { getReader, getMemberScope, getCredentialSessionFresh, getLoginReauthentication } from "~/lib/auth/session.server";
 import { readerLoginHref } from "~/lib/public-reading";
 import { countDraftBadges } from "~/lib/drafts.server";
@@ -46,7 +47,6 @@ export async function loader({ request }: { request: Request }) {
   const { user, profile, db } = await getReader(request);
   // loggedOut: the notice left by logging out, which now lands on the posts where reading needs no login (the middleware clears it after this read).
   if (!user) return { reader: true as const, ...(hasLogoutNotice(request) ? { loggedOut: true as const } : {}) };
-  // isOperator: operator status (OPERATOR_EMAILS; roles.server.ts).
   const scopePromise = getMemberScope(request);
   // Initialize a missing display preference without adopting a shared link's language.
   const ui = negotiateUiLocale(request, enabledLangs(), profile.uiLocale);
@@ -70,6 +70,7 @@ export async function loader({ request }: { request: Request }) {
     passkeyEnrollmentAllowed: !(protectedLogin(profile) && profile.passkeyEnrolledAt !== null),
     handle: profile.handle,
     isOperator: scope.operator,
+    canVerifyOperator: !scope.operator && isOperatorEmail(user.email),
     canInvite: canCreateInvitations(scope.operator),
     isModerator: isModerator(scope),
     ...draftBadges,
