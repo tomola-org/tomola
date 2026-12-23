@@ -20,6 +20,9 @@ import { runRetentionCleanup } from "~/lib/retention.server";
 import { readMentionBindings } from "~/lib/mentions.server";
 import { createAppeal, decideAppeal, getAppealableAction, listOpenAppeals } from "~/lib/appeals.server";
 import { fixEntry } from "~/lib/moderation.server";
+import { grantModerator } from "~/lib/roles.server";
+import { renderInRouter } from "./helpers/render-in-router";
+import { routeElement } from "./helpers/route-fixtures";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { PG_MODE } from "./helpers/pg-test";
 import { getMd, parseBlocks } from "./helpers/md";
@@ -44,7 +47,9 @@ const revisions = (id: number) => h.db.select().from(entryRevisions).where(eq(en
 
 beforeAll(async () => {
   h = await setupRouteHarness();
-  author = await h.signIn("history_author"); reader = await h.signIn("history_reader"); operator = await h.signIn("history_operator");
+  author = await h.signIn("history_author"); reader = await h.signIn("history_reader"); operator = await h.signIn("history_operator", { passkey: true });
+  await grantModerator(h.db, operator, await h.signIn("history_mod"), "en");
+  await grantModerator(h.db, operator, await h.signIn("other_mod"), "ja");
 });
 afterAll(() => { vi.unstubAllEnvs(); h.restore(); });
 
@@ -264,7 +269,34 @@ describe("published edit history", () => {
     expect(await deleteEntryRevision(h.db, author, target, revision.id)).toEqual({ ok: true });
     await pruneReviewCopies(h.db);
     expect((await revisions(target))[0].reviewCopy?.body).toBe(revision.body);
+    const route = await import("~/routes/entry-history");
+    const path = `/${reply ? "c" : "t"}/${target}/history/${revision.id}`;
+    const load = (as?: string) => route.loader(h.args(h.request(path, { as }), { id: String(target), version: String(revision.id) }));
+    vi.stubEnv("PUBLIC_READING", "1");
+    vi.stubEnv("OPERATOR_EMAILS", "history_operator@example.com");
+    try {
+      for (const as of ["history_mod", "history_operator"]) {
+        const page = await load(as);
+        expect(page.history.selected).toMatchObject({ deleted: true, title: revision.title, body: revision.body });
+        expect(page.history.selected).not.toHaveProperty("bindings");
+        expect(page.diff).toBeNull();
+        const html = await renderInRouter(() => routeElement(route.default, { loaderData: page }), path);
+        expect(html).toContain(revision.body);
+        if (revision.title) expect(html).toContain(revision.title);
+        expect(await buildHistoryMarkdown(h.db, target, String(revision.id), h.ids[as], null)).toBeNull();
+      }
+      expect((await load("history_author")).history.selected).toBeNull();
+      for (const as of ["history_reader", "other_mod", undefined]) {
+        expect((await h.outcome(() => load(as))).status).toBe(404);
+      }
+      if (hidden === "root") {
+        await h.db.update(entries).set({ lang: "ja" }).where(eq(entries.id, id));
+        expect((await load("other_mod")).history.selected).toBeNull();
+        expect((await h.outcome(() => load("history_mod"))).status).toBe(404);
+      }
+    } finally { vi.unstubAllEnvs(); }
     await h.db.update(entries).set({ hiddenAt: null }).where(eq(entries.id, hidden === "reply" ? target : id));
+    expect((await load("history_mod")).history.selected).toBeNull();
     await pruneReviewCopies(h.db);
     expect((await revisions(target))[0].reviewCopy).toBeNull();
   });
@@ -294,7 +326,29 @@ describe("published edit history", () => {
     }
     await pruneReviewCopies(h.db);
     expect((await revisions(id)).every(r => r.reviewCopy)).toBe(true);
+    const version = String((await revisions(id))[0].id);
+    const read = (viewer: string | null, selected = version) => readEntryHistory(h.db, id, viewer, null, selected, true);
+    const mod = h.ids.history_mod;
+    expect((await read(mod))?.selected?.body).toBe(body);
+    expect((await read(mod, "current"))?.selected?.previous).toBeNull();
+    expect(JSON.stringify(await readEntryHistory(h.db, id, mod, null, undefined, true))).not.toContain("First sentence.");
+    for (const viewer of [author, reader, null, h.ids.other_mod]) {
+      const history = await read(viewer);
+      expect(history?.selected).toBeNull();
+      expect(history?.versions[0].deleted).toBe(true);
+      expect(JSON.stringify(history)).not.toContain("First sentence.");
+    }
+    const token = await createApiToken(h.db, mod, { name: "moderator", kind: "read" });
+    if (!token.ok) throw new Error(token.error);
+    const api = await serveHistoryMarkdown(h.request(`/t/${id}/history/${version}.md`, {
+      headers: { authorization: `Bearer ${token.token}` },
+    }), String(id), version);
+    expect(api.status).toBe(200);
+    const markdown = await api.text();
+    expect(parseBlocks(markdown)[0].fm.deleted).toBe(true);
+    expect(markdown).not.toContain(body);
     await h.db.update(appeals).set({ status: "upheld", decidedBy: reader, decidedAt: minute(33), decisionNote: "Reviewed." }).where(eq(appeals.id, appeal.id));
+    expect((await read(mod))?.selected).toBeNull();
     await pruneReviewCopies(h.db);
     expect((await revisions(id)).map(r => r.reviewCopy)).toEqual([null, null]);
   });
@@ -340,7 +394,7 @@ describe("published edit history", () => {
     expect(stored).toMatchObject({ title: null, body: "", reviewCopy: original });
     expect(stored.deletedAt).not.toBeNull();
     expect(await h.db.select().from(entryMentionSnapshots).where(and(eq(entryMentionSnapshots.entryId, q.id), eq(entryMentionSnapshots.revision, stored.mentionRevision)))).toEqual([]);
-    for (const as of ["history_author", "history_reader", "history_operator"]) {
+    for (const as of ["history_author", "history_reader", "history_operator", "history_mod"]) {
       const past = await load(as), current = await load(as, "current");
       expect(past.history.selected).toBeNull();
       expect(current.diff).toBeNull();

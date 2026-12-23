@@ -2707,6 +2707,7 @@
   "history_posted": "Publié",
   "history_updated": "Mis à jour",
   "history_deleted": "Supprimé",
+  "history_withdrawn": "Version retirée de la publication (copie pour examen)",
   "history_current": "Version actuelle",
   "history_diff": "Modifications par rapport à la version précédente",
   "history_added": "Ajouté",

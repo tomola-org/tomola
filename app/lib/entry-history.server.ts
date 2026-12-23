@@ -5,7 +5,7 @@ import { isSharedVillageKind } from "./villages";
 import { villagesEnabled } from "./villages-enabled.server";
 import type { Db } from "./db/client.server";
 import { entries, entryMentionSnapshots, entryRevisions, memberSignatures, translationRevisions, translations, user, topicMoves, villages } from "./db/schema";
-import { protectedRevision } from "./revision-protection.server";
+import { hasOpenEntryAppeal, protectedRevision } from "./revision-protection.server";
 import { sourceHash } from "./source-hash.server";
 import { canSeeHidden, getViewer } from "./roles.server";
 import { publicTopicPlace, rootTopic, rootTopicOn } from "./visibility.server";
@@ -33,7 +33,7 @@ async function readMoves(db: Db, id: number) {
   });
 }
 
-export type HistoryVersion = { id: string; at: string; current: boolean; deleted: boolean; protected: boolean };
+export type HistoryVersion = { id: string; at: string; current: boolean; deleted: boolean; protected: boolean; reviewCopy: boolean };
 export type EntryHistory = {
   id: number; kind: string; threadId: number; owner: boolean; path: string;
   versions: HistoryVersion[];
@@ -41,8 +41,8 @@ export type EntryHistory = {
   selected: (HistoryVersion & { title: string | null; body: string; previous: { title: string | null; body: string } | null }) | null;
 };
 
-// Only the selected surviving version and its surviving predecessor leave the
-// server. Tombstones and the index never carry original text or mention data.
+// The index never carries text. Review copies can only be selected explicitly
+// on the reviewer's history screen and never participate in comparisons.
 export function readEntryHistory(db: Db, id: number, viewerId: string | null, evidence: SessionEvidence, version?: string, screen = false): Promise<EntryHistory | null> {
   // One snapshot keeps current text, revision times and tombstones consistent
   // without introducing reader locks into the topic → reply write order.
@@ -53,28 +53,41 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
   const [row] = await db.select({
     entry: { kind: entries.kind, authorId: entries.authorId, lang: entries.lang, threadId: entries.threadId, hiddenAt: entries.hiddenAt, createdAt: entries.createdAt },
     topic: { authorId: rootTopic.authorId, lang: rootTopic.lang, hiddenAt: rootTopic.hiddenAt },
+    openAppeal: screen && viewerId ? hasOpenEntryAppeal(entries.id) : sql<boolean>`false`,
   })
     .from(entries).innerJoin(rootTopic, rootTopicOn()).where(and(eq(entries.id, id), isNull(entries.deletedAt), isNull(rootTopic.deletedAt), publicTopicPlace(rootTopic)));
   if (!row) return null;
   const { entry, topic } = row;
-  if (entry.hiddenAt || topic.hiddenAt) {
-    if (!screen || !viewerId) return null;
+  const owner = entry.authorId === viewerId;
+  const hidden = entry.hiddenAt || topic.hiddenAt;
+  let canReview = false;
+  if (hidden && (!screen || !viewerId)) return null;
+  if (screen && viewerId && (hidden || (!owner && row.openAppeal))) {
     const [account] = await db.select({ id: user.id, email: user.email }).from(user).where(eq(user.id, viewerId));
     if (!account) return null;
     const viewer = await getViewer(db, account, evidence);
     if (entry.hiddenAt && !canSeeHidden(viewer, entry) || topic.hiddenAt && !canSeeHidden(viewer, topic)) return null;
+    // Access to a hidden topic alone does not grant review of its replies.
+    canReview = !owner && canSeeHidden(viewer, entry);
   }
   const revisions = await db.select({ id: entryRevisions.id,
-    editedAt: entryRevisions.editedAt, deletedAt: entryRevisions.deletedAt, protected: protectedRevision })
+    editedAt: entryRevisions.editedAt, deletedAt: entryRevisions.deletedAt, protected: protectedRevision,
+    reviewCopy: canReview ? sql<boolean>`${entryRevisions.reviewCopy} is not null` : sql<boolean>`false` })
     .from(entryRevisions).where(eq(entryRevisions.entryId, id)).orderBy(asc(entryRevisions.id));
   const versions: HistoryVersion[] = revisions.map((r, i) => ({ id: String(r.id), at: (i ? revisions[i - 1].editedAt : entry.createdAt).toISOString(),
-    current: false, deleted: !!r.deletedAt, protected: !r.deletedAt && entry.authorId === viewerId && r.protected }));
-  versions.push({ id: "current", at: (revisions.at(-1)?.editedAt ?? entry.createdAt).toISOString(), current: true, deleted: false, protected: false });
+    current: false, deleted: !!r.deletedAt, protected: !r.deletedAt && owner && r.protected, reviewCopy: !!r.deletedAt && r.reviewCopy && r.protected }));
+  versions.push({ id: "current", at: (revisions.at(-1)?.editedAt ?? entry.createdAt).toISOString(), current: true, deleted: false, protected: false, reviewCopy: false });
   let selected: EntryHistory["selected"] = null;
   if (version !== undefined) {
     const i = versions.findIndex(v => v.id === version);
     if (i < 0) return null;
-    if (!versions[i].deleted) {
+    if (versions[i].reviewCopy) {
+      const [text] = await db.select({
+        title: sql<string | null>`${entryRevisions.reviewCopy}->>'title'`,
+        body: sql<string>`${entryRevisions.reviewCopy}->>'body'`,
+      }).from(entryRevisions).where(and(eq(entryRevisions.entryId, id), eq(entryRevisions.id, revisions[i].id)));
+      selected = { ...versions[i], ...text, previous: null };
+    } else if (!versions[i].deleted) {
       let previous = i - 1;
       while (previous >= 0 && versions[previous].deleted) previous--;
       const [text, previousText] = await Promise.all([
@@ -85,7 +98,7 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
     }
   }
   const moves = entry.kind === "topic" && villagesEnabled() ? await readMoves(db, id) : [];
-  return { id, moves, kind: entry.kind, threadId: entry.threadId ?? id, owner: entry.authorId === viewerId, path: historyPath(entry.kind, id), versions, selected };
+  return { id, moves, kind: entry.kind, threadId: entry.threadId ?? id, owner, path: historyPath(entry.kind, id), versions, selected };
 }
 
 async function readVersionText(db: Db, entryId: number, revisionId: number | undefined) {

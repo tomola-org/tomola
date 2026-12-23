@@ -2605,6 +2605,7 @@
   "history_posted": "โพสต์แล้ว",
   "history_updated": "อัปเดตแล้ว",
   "history_deleted": "ลบแล้ว",
+  "history_withdrawn": "เวอร์ชันที่เลิกเผยแพร่แล้ว (สำเนาสำหรับตรวจสอบ)",
   "history_current": "เวอร์ชันปัจจุบัน",
   "history_diff": "การเปลี่ยนแปลงจากเวอร์ชันก่อนหน้า",
   "history_added": "เพิ่มแล้ว",

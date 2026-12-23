@@ -2654,6 +2654,7 @@
   "history_posted": "Posted",
   "history_updated": "Updated",
   "history_deleted": "Deleted",
+  "history_withdrawn": "Version removed from public view (review copy)",
   "history_current": "Current version",
   "history_diff": "Changes from the previous version",
   "history_added": "Added",

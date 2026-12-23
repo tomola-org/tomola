@@ -1890,6 +1890,7 @@
   "history_posted": "投稿",
   "history_updated": "更新",
   "history_deleted": "削除済み",
+  "history_withdrawn": "公開から下げられた版（審査用の写し）",
   "history_current": "現在の版",
   "history_diff": "前の版との差分",
   "history_added": "追加",

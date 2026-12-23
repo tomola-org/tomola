@@ -1,9 +1,14 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql, type SQLWrapper } from "drizzle-orm";
 import type { Db } from "./db/client.server";
 import { entries, entryRevisions } from "./db/schema";
 import { countRetentionRows, drainRetentionBatches, type RetentionResults } from "./retention-batch.server";
 import { RETENTION_BATCH_SIZE } from "./retention";
 import { rootTopic, rootTopicOn } from "./visibility.server";
+
+export function hasOpenEntryAppeal(entryId: SQLWrapper) {
+  return sql<boolean>`exists (select 1 from moderation_actions action join appeals appeal on appeal.action_id = action.id
+    where action.target_entry_id = ${entryId} and appeal.status = 'open')`;
+}
 
 // Of the actions that reference a revision, only a correction can be appealed.
 // Its reversal will never have an appeal of its own.
@@ -15,8 +20,7 @@ export const protectedRevision = sql<boolean>`exists (select 1 from moderation_a
     left join entries topic on topic.id = evidence.thread_id
     where evidence.id = entry_revisions.entry_id and (
       evidence.hidden_at is not null or topic.hidden_at is not null
-      or exists (select 1 from moderation_actions action join appeals appeal on appeal.action_id = action.id
-        where action.target_entry_id = evidence.id and appeal.status = 'open')
+      or ${hasOpenEntryAppeal(sql`evidence.id`)}
     ))`;
 
 // Lock the source and root as well as the revision, then recheck protection

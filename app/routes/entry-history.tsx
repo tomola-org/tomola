@@ -65,7 +65,7 @@ export default function EntryHistory({ loaderData }: Route.ComponentProps) {
     <ol className="space-y-3" aria-label={m.history_title()}>{history.versions.map((v, i) => <li key={v.id}>
       <Link to={`${history.path}/${v.id}`} className={selectedId === v.id ? "underline font-semibold" : "underline"} aria-current={selectedId === v.id ? "page" : undefined}>
         {i === 0 ? m.history_posted() : m.history_updated()} <LocalTime iso={v.at} style="stamp" />
-      </Link>{v.deleted && <> · {m.history_deleted()}</>}{v.current && <> · {m.history_current()}</>}
+      </Link>{v.deleted && <> · {v.reviewCopy ? m.history_withdrawn() : m.history_deleted()}</>}{v.current && <> · {m.history_current()}</>}
     </li>)}</ol>
     {!!history.moves.length && <section id="moves" className="space-y-2">
       <h2 className="font-semibold">{m.topic_move_history()}</h2>
@@ -74,6 +74,7 @@ export default function EntryHistory({ loaderData }: Route.ComponentProps) {
       </li>)}</ol>
     </section>}
     {history.selected && <article className="space-y-4" data-history-original="">
+      {history.selected.reviewCopy && <p className="font-semibold">{m.history_withdrawn()}</p>}
       <p className="ui-meta" data-history-version="">{selectedId === history.versions[0].id ? m.history_posted() : m.history_updated()} <LocalTime iso={history.selected.at} style="stamp" />{history.selected.current && <> · {m.history_current()}</>}</p>
       {history.selected.title && <h2 className="text-xl font-bold whitespace-pre-wrap">{history.selected.title}</h2>}
       <pre className="whitespace-pre-wrap break-words font-[inherit]">{history.selected.body}</pre>

@@ -2601,6 +2601,7 @@
   "history_posted": "Đã đăng",
   "history_updated": "Đã cập nhật",
   "history_deleted": "Đã xóa",
+  "history_withdrawn": "Phiên bản đã ngừng công khai (bản sao để xem xét)",
   "history_current": "Phiên bản hiện tại",
   "history_diff": "Thay đổi so với phiên bản trước",
   "history_added": "Đã thêm",

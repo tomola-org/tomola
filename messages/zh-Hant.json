@@ -2023,6 +2023,7 @@
   "history_posted": "發布",
   "history_updated": "更新",
   "history_deleted": "已刪除",
+  "history_withdrawn": "已撤下的版本（供審查用的副本）",
   "history_current": "目前版本",
   "history_diff": "與上一版本的差異",
   "history_added": "新增",
