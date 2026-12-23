@@ -56,6 +56,14 @@ describe("renderMarkdown", () => {
     expect((await renderMarkdown("$$\n\\int_0^1 x\\,dx\n$$"))).toContain("katex-display");
   });
 
+  it("renders math that produces unpaired low surrogates", async () => {
+    for (const formula of ['\\char"DC00\\char"DC00', "\\text{\uDC00\uDC00}"]) {
+      const html = await renderMarkdown(`before $${formula}$ after`);
+      expect(html).toContain("before ");
+      expect(html).toContain('class="katex');
+    }
+  });
+
   it("renders GFM tables", async () => {
     expect((await renderMarkdown("|a|b|\n|-|-|\n|1|2|"))).toContain("<table>");
   });
