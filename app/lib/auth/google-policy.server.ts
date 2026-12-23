@@ -1,7 +1,7 @@
 import { APIError, addOAuthServerContext, getAuthoritativeSessionFromCtx, getOAuthState } from "better-auth/api";
 import type { BetterAuthOptions } from "better-auth";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { GOOGLE_CLOCK_SKEW_MS, LOGIN_METHOD_FRESH_MS, markVerifiedLogin } from "./login-method.server";
+import { LOGIN_METHOD_FRESH_MS, markVerifiedLogin } from "./login-method.server";
 import { safeLocalPath } from "~/lib/display-lang.server";
 import { loginMethodReauthenticationPath, type LoginMethodPurpose } from "~/lib/reauth";
 
@@ -64,7 +64,7 @@ export async function prepareGoogleFlow(ctx: BeforeContext, enabled: boolean, re
   for (const key of Object.keys(ctx.body)) delete ctx.body[key];
   Object.assign(ctx.body, {
     provider: "google", callbackURL: ctx.path === "/link-social" ? "/settings#settings-google" : reauth?.next ?? callbackURL, newUserCallbackURL: "/onboarding",
-    ...(ctx.path === "/sign-in/social" && reauth ? { additionalParams: { max_age: "0" } } : {}),
+    ...(ctx.path === "/sign-in/social" && reauth ? { additionalParams: { prompt: "select_account" } } : {}),
     errorCallbackURL: ctx.path === "/link-social" ? "/settings?google=1#settings-google" : reauth
       ? `${loginMethodReauthenticationPath(reauth.next, reauth.purpose, reauth.remaining ? "remaining" : undefined)}&google=1`
       : invitation ? "/invite?google=1" : "/login?google=1",
@@ -109,6 +109,8 @@ export async function finishGoogleFlow(ctx: Pick<BeforeContext, "path" | "params
 
 export const validateGoogleUser: NonNullable<NonNullable<BetterAuthOptions["user"]>["validateUserInfo"]> = async ({ source, user }, ctx) => {
   if (source.method !== "oauth" || source.oauth?.providerId !== "google") return;
+  const profile = source.oauth.profile ?? {};
+  if (typeof profile.sub !== "string" || !profile.sub.trim()) return { error: "account_not_linked" };
   if (source.action === "link-account") {
     try {
       const current = await getAuthoritativeSessionFromCtx(ctx);
@@ -118,7 +120,6 @@ export const validateGoogleUser: NonNullable<NonNullable<BetterAuthOptions["user
     return;
   }
   const state = await getOAuthState();
-  const profile = source.oauth?.profile ?? {};
   if (source.action === "create-user") {
     // Match the existing unlinked-account failure before inspecting email claims.
     if (!googleInvitationRef(state)) return { error: "account_not_linked" };
@@ -128,14 +129,12 @@ export const validateGoogleUser: NonNullable<NonNullable<BetterAuthOptions["user
   const expected = state?.serverContext?.reauthUserId;
   if (expected && user.id !== expected) return { error: "account_not_linked" };
   const now = Date.now();
-  const authenticated = typeof profile.auth_time === "number" && Number.isSafeInteger(profile.auth_time) ? profile.auth_time * 1000 : 0;
-  const at = state?.serverContext?.freshLogin === true
-    && authenticated <= now + GOOGLE_CLOCK_SKEW_MS && authenticated >= now - LOGIN_METHOD_FRESH_MS - GOOGLE_CLOCK_SKEW_MS
-    ? new Date(Math.min(authenticated + GOOGLE_CLOCK_SKEW_MS, now)) : null;
-  const sourceSessionId = state?.serverContext?.reauthSessionId;
-  if (expected && (!at || typeof sourceSessionId !== "string")) return { error: "google_reauth" };
   const startedAt = state?.serverContext?.startedAt;
-  const googleStartedAt = typeof startedAt === "number" ? new Date(startedAt)
-    : state?.expiresAt ? new Date(state.expiresAt - LOGIN_METHOD_FRESH_MS) : undefined;
-  markVerifiedLogin(ctx.context, { method: "google", at, googleStartedAt, googleSubject: typeof profile.sub === "string" ? profile.sub : undefined, sourceSessionId: typeof sourceSessionId === "string" ? sourceSessionId : undefined });
+  const sourceSessionId = state?.serverContext?.reauthSessionId;
+  if (state?.serverContext?.freshLogin !== true || typeof startedAt !== "number" || !Number.isSafeInteger(startedAt)
+    || startedAt > now || now - startedAt > LOGIN_METHOD_FRESH_MS
+    || (expected && (typeof sourceSessionId !== "string" || !sourceSessionId))) return { error: "google_reauth" };
+  // This proves completion of the linked account flow, not a new password prompt at Google.
+  markVerifiedLogin(ctx.context, { method: "google", at: new Date(now), googleStartedAt: new Date(startedAt),
+    googleSubject: profile.sub, sourceSessionId: typeof sourceSessionId === "string" ? sourceSessionId : undefined });
 };

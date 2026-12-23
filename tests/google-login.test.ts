@@ -282,19 +282,18 @@ describe("explicit Google connections", () => {
     expect(await h.db.select().from(account)).toHaveLength(0);
   });
 
-  it.each([null, -670, 0])("uses only recent Google auth_time for reauthentication during ordinary login (%s)", async offset => {
+  it("records a completed linked Google sign-in without prompting for an account", async () => {
     const h = await setup(); await h.invite(); const initial = cookies(await h.emailLogin());
     const [member] = await h.db.select().from(user);
     await createProfile(h.db, member.id, { handle: "alice", homeArea: "en", readLangs: ["en"] });
     expect((await h.callback(await h.start(initial, {}, true))).headers.get("location")).toBe("/settings#settings-google");
-    h.claims(offset === null ? {} : { auth_time: Math.floor(Date.now() / 1000) + offset });
     const flow = await h.start();
     expect(flow.url.searchParams.has("prompt")).toBe(false);
     expect(flow.url.searchParams.has("max_age")).toBe(false);
     const signedIn = await h.callback(flow);
     expect(signedIn.headers.get("location")).toBe("/");
     const google = (await h.db.select().from(session)).find(row => row.loginMethod === "google");
-    expect(google).toMatchObject({ reauthenticationMethod: offset === 0 ? "google" : null, reauthenticatedAt: offset === 0 ? expect.any(Date) : null });
+    expect(google).toMatchObject({ reauthenticationMethod: "google", reauthenticatedAt: expect.any(Date) });
     await h.db.update(profiles).set({ passkeyOnly: true }).where(eq(profiles.userId, member.id));
     const denied = await h.callback(await h.start());
     expect(denied.headers.get("location")).toContain("error=account_not_linked");
@@ -385,43 +384,44 @@ describe("explicit Google reauthentication", () => {
     const flow = async () => {
       const response = await startReauthentication();
       const url = new URL(response.headers.get("location")!);
-      expect(url.searchParams.get("max_age")).toBe("0");
-      expect(url.searchParams.has("prompt")).toBe(false);
+      expect(url.searchParams.has("max_age")).toBe(false);
+      expect(url.searchParams.get("prompt")).toBe("select_account");
       return { url, cookie: cookies(response, cookie) };
     };
     return { ...h, cookie, member, origin, startReauthentication, flow };
   }
 
-  it.each([null, -661, 61])("offers another method when Google auth_time is outside the allowed window (%s)", async offset => {
+  it.each([undefined, "", "another-subject"])("creates no session for a missing or unmatched subject (%s)", async sub => {
     const h = await connectedMember();
-    const flow = await h.flow();
-    const now = Math.ceil(Date.now() / 1000) * 1000;
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(now);
-    h.claims(offset === null ? {} : { auth_time: now / 1000 + offset });
-    const result = await h.callback(flow);
-    const fallback = new URL(result.headers.get("location")!, BASE);
-    expect(fallback.pathname).toBe("/login");
-    expect(Object.fromEntries(fallback.searchParams)).toMatchObject({ reauth: "1", method: "remaining", purpose: "remove-passkey", next, error: "google_reauth" });
-    const data = await withAuth(h, () => loginLoader({ request: new Request(fallback, { headers: { cookie: h.cookie } }) } as never));
-    expect(data).toMatchObject({ googleReauthenticationFailed: true, verifying: { remaining: true, purpose: "remove-passkey" } });
-    expect(data).not.toHaveProperty("google");
+    h.claims({ sub });
+    const response = await h.callback(await h.flow());
+    expect(response.headers.getSetCookie().some(value => value.includes("session_token="))).toBe(false);
     expect(await h.db.select().from(session)).toEqual([h.origin]);
   });
 
-  it.each([[-660, -600], [-90, -30], [-30, 0], [60, 0]])("records Google auth_time offset %s as %s, with at most ten minutes of freshness", async (offset, recordedOffset) => {
+  it.each([-1, 600001])("rejects an invalid flow age of %s ms", async age => {
+    const h = await connectedMember();
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    const flow = await h.flow();
+    vi.setSystemTime(now + age);
+    await h.callback(flow);
+    expect(await h.db.select().from(session)).toEqual([h.origin]);
+  });
+
+  it("records completion time without auth_time and replaces the originating session", async () => {
     const h = await connectedMember();
     const flow = await h.flow();
     const now = Math.ceil(Date.now() / 1000) * 1000;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(now);
-    h.claims({ auth_time: now / 1000 + offset });
     const result = await h.callback(flow);
     expect(result.headers.get("location")).toBe(next);
     const [created] = (await h.db.select().from(session)).filter(row => row.id !== h.origin.id);
     expect(await h.auth.api.getSession({ headers: new Headers({ cookie: cookies(result, flow.cookie) }) })).toMatchObject({ session: { id: created.id } });
     expect(await h.auth.api.getSession({ headers: new Headers({ cookie: h.cookie }) })).toBeNull();
-    const recordedAt = new Date(now + recordedOffset * 1000);
+    const recordedAt = new Date(now);
     expect(created).toMatchObject({ userId: h.member.id, loginMethod: "google", reauthenticatedAt: recordedAt });
     const lastFresh = recordedAt.getTime() + 10 * 60_000;
     expect(await loginReauthentication(h.db, h.member.id, created.id, "remaining", new Date(lastFresh))).toMatchObject({ reauthenticationMethod: "google" });
@@ -442,7 +442,7 @@ describe("explicit Google reauthentication", () => {
     const h = await connectedMember();
     await addMember(h.db, "other-google", "other_google");
     await h.db.insert(account).values({ id: "other-google-account", userId: "other-google", providerId: "google", accountId: "other-google-subject" });
-    h.claims({ sub: "other-google-subject", auth_time: Math.floor(Date.now() / 1000) });
+    h.claims({ sub: "other-google-subject" });
     const result = await h.callback(await h.flow());
     const fallback = new URL(result.headers.get("location")!, BASE);
     expect(fallback.pathname).toBe("/login");
@@ -453,7 +453,6 @@ describe("explicit Google reauthentication", () => {
 
   it.each(["revoked", "expired", "absolute expiry"])("rejects the callback when its source session has %s", async reason => {
     const h = await connectedMember();
-    h.claims({ auth_time: Math.floor(Date.now() / 1000) });
     const flow = await h.flow();
     const source = eq(session.id, h.origin.id);
     if (reason === "revoked") await h.db.delete(session).where(source);

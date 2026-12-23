@@ -172,7 +172,7 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
             const [profile] = await tx.select({ passkeyOnly: profiles.passkeyOnly }).from(profiles).where(eq(profiles.userId, value.userId));
             if ((proof.method === "email_link" || proof.method === "email_code") && !await emailLoginIsCurrent(tx, value.userId, proof.emailProof)) throw reject();
             if (profile?.passkeyOnly && proof.method !== "passkey") throw reject();
-            if (proof.method === "google" && (!await linkedGoogle(tx, value.userId, proof.googleSubject)
+            if (proof.method === "google" && (!proof.googleSubject || !await linkedGoogle(tx, value.userId, proof.googleSubject)
               || await googleLoginReassigned(tx, value.userId, proof.googleStartedAt))) throw reject();
             const challenge = proof.credentialId && context ? passkeyChallenges.get(context.context) : undefined;
             if (challenge && ((challenge.userId && challenge.userId !== value.userId) || await passkeyChallengeRevoked(tx, value.userId, challenge.createdAt))) throw reject();
