@@ -41,45 +41,59 @@ export function action() {
   if (!villagesEnabled()) throw data("Not found", { status: 404 });
   throw data("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
 }
+
+function VillageRow({ village, chatUnread, chatMentions }: {
+  village: Route.ComponentProps["loaderData"]["villages"][number];
+  chatUnread?: Record<string, number>;
+  chatMentions?: Record<string, number>;
+}) {
+  const chat = village.kind !== "personal" && village.slug && chatUnread && Object.hasOwn(chatUnread, village.slug);
+  // The made-up description of a language village only says what its name says; one an operator wrote is shown.
+  const description = village.language && !village.description ? null : villageDescription(village);
+  return <li className="space-y-1 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Link to={villagePath(village.slug)} title={villageNameTitle(village)} className="link-ui font-semibold">{villageName(village)}</Link>
+        {village.kind === "invite_public" && <span title={m.village_invite_only_help()} className="rounded border px-1.5 ui-meta text-muted-foreground">{m.village_invite_only()}</span>}
+      </div>
+      {chat && <ChatEntry slug={village.slug!} name={villageName(village)} unread={chatUnread[village.slug!]} mentions={chatMentions?.[village.slug!] ?? 0} />}
+    </div>
+    {description && <p className="line-clamp-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{description}</p>}
+    {village.members !== undefined && <p className="ui-meta text-muted-foreground">{m.village_members({ count: village.members })}</p>}
+  </li>;
+}
+
 export default function Villages({ loaderData }: Route.ComponentProps) {
   const joined = loaderData.member ? loaderData.villages.filter(village => village.joined).sort((a, b) => Number(!!a.language) - Number(!!b.language)) : [];
-  // The rest in one list: villages people made first, then the language villages.
-  const remaining = loaderData.villages.filter(village => !loaderData.member || !village.joined).sort((a, b) => Number(!!a.language) - Number(!!b.language));
+  const remaining = loaderData.villages.filter(village => !loaderData.member || !village.joined);
   const groups = [
-    { id: "joined-villages", label: m.villages_joined_heading(), villages: joined },
+    { id: "joined-villages", label: m.villages_joined_heading(), villages: joined, languageVillages: [] },
     // A signed-out reader sees one list under the heading of the screen, so it needs no heading of its own.
-    { id: "other-villages", label: loaderData.member ? m.villages_others_heading() : null, villages: remaining },
-  ];
+    { id: "other-villages", label: loaderData.member ? m.villages_others_heading() : null, villages: remaining.filter(village => !village.language), languageVillages: remaining.filter(village => village.language) },
+  ].filter(group => group.villages.length > 0 || group.languageVillages.length > 0);
   // The way to make a village is on the row of the first heading (or on a row of its own only when there is no heading), not on a row of its own above the lists.
   const create = loaderData.member ? <Link to="/villages/new" className={buttonVariants({ variant: "outline" })}><Plus aria-hidden="true" className="size-4" />{m.village_create()}</Link> : null;
-  const firstGroup = groups.find(group => group.villages.length > 0)?.id;
+  const firstGroup = groups[0]?.id;
   return <main className="space-y-4">
     <PageHeader title={m.villages_title()} hideTitle />
     <VillageInvites invites={loaderData.invites} />
     {loaderData.villages.length === 0 && <p>{m.villages_empty()}</p>}
     {create && firstGroup === undefined && <div className="flex justify-end">{create}</div>}
-    {groups.filter(group => group.villages.length > 0).map(group => <section key={group.id} aria-labelledby={group.label ? group.id : undefined} aria-label={group.label ? undefined : m.villages_title()}>
+    {groups.map(group => <section key={group.id} aria-labelledby={group.label ? group.id : undefined} aria-label={group.label ? undefined : m.villages_title()}>
       {group.label
         ? <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><h2 id={group.id} className="heading-2">{group.label}</h2>{group.id === firstGroup && create}</div>
         : group.id === firstGroup && create && <div className="flex justify-end">{create}</div>}
-      <ul className="divide-y">
-        {group.villages.map(village => {
-          const chat = village.kind !== "personal" && group.id === "joined-villages" && village.slug && "chatUnread" in loaderData && Object.hasOwn(loaderData.chatUnread, village.slug);
-          // The made-up description of a language village only says what its name says; one an operator wrote is shown.
-          const description = village.language && !village.description ? null : villageDescription(village);
-          return <li key={village.slug} className="space-y-1 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <Link to={villagePath(village.slug)} title={villageNameTitle(village)} className="link-ui font-semibold">{villageName(village)}</Link>
-                {village.kind === "invite_public" && <span title={m.village_invite_only_help()} className="rounded border px-1.5 ui-meta text-muted-foreground">{m.village_invite_only()}</span>}
-              </div>
-              {chat && <ChatEntry slug={village.slug!} name={villageName(village)} unread={loaderData.chatUnread[village.slug!]} mentions={"chatMentions" in loaderData ? loaderData.chatMentions[village.slug!] ?? 0 : 0} />}
-            </div>
-            {description && <p className="line-clamp-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{description}</p>}
-            {village.members !== undefined && <p className="ui-meta text-muted-foreground">{m.village_members({ count: village.members })}</p>}
-          </li>;
-        })}
-      </ul>
+      {group.villages.length > 0 && <ul className="divide-y">
+        {group.villages.map(village => <VillageRow key={village.slug} village={village}
+          chatUnread={group.id === "joined-villages" && "chatUnread" in loaderData ? loaderData.chatUnread : undefined}
+          chatMentions={group.id === "joined-villages" && "chatMentions" in loaderData ? loaderData.chatMentions : undefined} />)}
+      </ul>}
+      {group.languageVillages.length > 0 && <details open={joined.length === 0 && group.villages.length === 0} className={group.villages.length > 0 ? "border-t" : undefined}>
+        <summary className="cursor-pointer min-h-11 py-3">{m.villages_language_group({ count: group.languageVillages.length })}</summary>
+        <ul className="divide-y">
+          {group.languageVillages.map(village => <VillageRow key={village.slug} village={village} />)}
+        </ul>
+      </details>}
     </section>)}
   </main>;
 }

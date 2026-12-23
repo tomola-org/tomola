@@ -61,6 +61,9 @@ test("villages show public reading, placement, ordering and member join/leave", 
     const publicPage = await guest.newPage();
     await publicPage.goto("/villages");
     await expect(publicPage.getByRole("heading", { name: m.villages_title, exact: true })).toBeVisible();
+    const languageGroup = publicPage.locator("main details").filter({ has: publicPage.locator('a[href="/v/en"]') });
+    await expect(languageGroup.locator('a[href="/v/en"]')).toBeHidden();
+    await languageGroup.locator("summary").click();
     await expect(publicPage.getByRole("link", { name: name("en"), exact: true })).toBeVisible();
     await expect(publicPage.getByRole("button", { name: m.village_join, exact: true })).toHaveCount(0);
     const directory = await publicPage.request.get("/villages.md");
@@ -70,7 +73,7 @@ test("villages show public reading, placement, ordering and member join/leave", 
     await useMember(page, "villages_member@example.com", "/villages");
     // The villages the member has joined are listed under their own heading.
     await expect(page.getByRole("heading", { name: m.villages_joined_heading, exact: true })).toBeVisible();
-    await page.locator("main").getByRole("link", { name: name("en"), exact: true }).click();
+    await page.getByRole("region", { name: m.villages_joined_heading, exact: true }).getByRole("link", { name: name("en"), exact: true }).click();
     await expect(page.locator("[data-village-header] summary").filter({ hasText: m.village_joined })).toBeVisible();
     const writers = (view: typeof page) => view.locator("[data-village-header]").getByRole("list", { name: m.village_writers, exact: true });
     const writer = writers(page).locator('a[href="/u/villages_member"]');

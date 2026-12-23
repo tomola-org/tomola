@@ -1738,6 +1738,7 @@
   "search_members": "會員",
   "search_villages": "村",
   "villages_others_heading": "其他村落",
+  "villages_language_group": "按語言劃分的村（{count}）",
   "error_title_not_found": "找不到頁面",
   "error_body_not_found": "網址可能有誤，或是貼文已被移除。",
   "error_title_forbidden": "您無法執行此操作",

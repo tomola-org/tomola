@@ -2368,6 +2368,7 @@
   "search_members": "Members",
   "search_villages": "Villages",
   "villages_others_heading": "Other villages",
+  "villages_language_group": "Villages by language ({count})",
   "error_title_not_found": "Page not found",
   "error_body_not_found": "The address may be wrong, or the post may have been removed.",
   "error_title_forbidden": "You can't do this",

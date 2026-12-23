@@ -2420,6 +2420,7 @@
   "search_members": "Membres",
   "search_villages": "Villages",
   "villages_others_heading": "Autres villages",
+  "villages_language_group": "Villages par langue ({count})",
   "error_title_not_found": "Page introuvable",
   "error_body_not_found": "L’adresse est peut-être incorrecte ou la publication a été supprimée.",
   "error_title_forbidden": "Vous ne pouvez pas effectuer cette action",

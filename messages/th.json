@@ -2320,6 +2320,7 @@
   "search_members": "สมาชิก",
   "search_villages": "หมู่บ้าน",
   "villages_others_heading": "หมู่บ้านอื่นๆ",
+  "villages_language_group": "หมู่บ้านตามภาษา ({count})",
   "error_title_not_found": "ไม่พบหน้า",
   "error_body_not_found": "ที่อยู่อาจไม่ถูกต้อง หรือโพสต์อาจถูกลบไปแล้ว",
   "error_title_forbidden": "คุณไม่สามารถดำเนินการนี้ได้",

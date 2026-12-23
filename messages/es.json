@@ -2420,6 +2420,7 @@
   "search_members": "Miembros",
   "search_villages": "Aldeas",
   "villages_others_heading": "Otras aldeas",
+  "villages_language_group": "Aldeas por idioma ({count})",
   "error_title_not_found": "Página no encontrada",
   "error_body_not_found": "La dirección puede ser incorrecta o es posible que la publicación se haya eliminado.",
   "error_title_forbidden": "No puede hacer esto",

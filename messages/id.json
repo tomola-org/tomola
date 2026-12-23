@@ -2316,6 +2316,7 @@
   "search_members": "Anggota",
   "search_villages": "Desa",
   "villages_others_heading": "Desa lain",
+  "villages_language_group": "Desa berdasarkan bahasa ({count})",
   "error_title_not_found": "Halaman tidak ditemukan",
   "error_body_not_found": "Alamat mungkin salah, atau unggahan tersebut mungkin telah dihapus.",
   "error_title_forbidden": "Anda tidak dapat melakukan ini",

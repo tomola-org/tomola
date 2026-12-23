@@ -1618,6 +1618,7 @@
   "search_members": "会員",
   "search_villages": "ビレッジ",
   "villages_others_heading": "ほかのビレッジ",
+  "villages_language_group": "言語ごとのビレッジ（{count}）",
   "error_title_not_found": "ページが見つかりません",
   "error_body_not_found": "アドレスが違うか、投稿が消された可能性があります。",
   "error_title_forbidden": "この操作はできません",

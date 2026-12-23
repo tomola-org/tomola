@@ -2316,6 +2316,7 @@
   "search_members": "Thành viên",
   "search_villages": "Làng",
   "villages_others_heading": "Các làng khác",
+  "villages_language_group": "Các làng theo ngôn ngữ ({count})",
   "error_title_not_found": "Không tìm thấy trang",
   "error_body_not_found": "Địa chỉ có thể không đúng hoặc bài đăng có thể đã bị xóa.",
   "error_title_forbidden": "Bạn không thể thực hiện thao tác này",
