@@ -29,7 +29,7 @@ import { LocaleSwitcher } from "~/components/locale-switcher";
 import { OpenInAiSettings } from "~/components/open-in-ai-settings";
 import { PasskeySettings } from "~/components/passkey-settings";
 import { PasskeyPrompt } from "~/components/passkey-prompt";
-import { bindAuthToDatabase, getAuth, issuePasskeySession } from "~/lib/auth/auth.server";
+import { getAuth, issuePasskeySession } from "~/lib/auth/auth.server";
 import { googleLoginConfig } from "~/lib/auth/google-config.server";
 import { googleBrowserFromRequest } from "~/lib/auth/google-browser";
 import { GoogleLogin } from "~/components/google-login";
@@ -46,7 +46,7 @@ import { revokeOpenInAiLinks } from "~/lib/open-in-ai.server";
 import { EMAIL_PREFS } from "~/lib/notifications";
 import { changeHandle, changeHomeArea, nextHandleChangeAt, nextHomeAreaChangeAt, setEmailPref, updatePreferences } from "~/lib/profiles.server";
 import { HOME_AREA_CHANGE_DAYS } from "~/lib/profile-settings";
-import { enqueuePasskeyNotice, removeOwnPasskey, setPasskeyOnly } from "~/lib/auth/passkeys.server";
+import { operatorMethodLimits, removeOwnPasskey, setPasskeyOnly } from "~/lib/auth/passkeys.server";
 import { lockSigningMember, SigningError, SigningFailureResponse, withMemberWrite } from "~/lib/signing.server";
 import { hasBackupPasskeys, protectedLogin } from "~/lib/auth/login-method.server";
 import { requireLoginReauthentication } from "~/lib/auth/login-reauthentication.server";
@@ -90,7 +90,9 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
     db.$count(apiTokens, and(eq(apiTokens.userId, user.id), isNull(apiTokens.revokedAt), or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, now)))),
     db.$count(oauthConsent, eq(oauthConsent.userId, user.id)),
   ]);
+  const googleAccounts = googleLoginConfig() ? (await db.select({ id: account.id, createdAt: account.createdAt }).from(account).where(and(eq(account.userId, user.id), eq(account.providerId, "google")))).map(row => ({ id: row.id, date: dateOf(row.createdAt) })) : [];
   const login = {
+    operatorLimits: operatorMethodLimits(user.email, profile.passkeyOnly, passkeys.length, googleAccounts.length),
     fresh: !!current,
     passkeyFresh: current?.reauthenticationMethod === "passkey",
     remainingFresh: !!current && current.reauthenticationMethod !== "passkey",
@@ -130,7 +132,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
     passkeys, login,
     ...(googleLoginConfig() ? { google: {
       browser: googleBrowserFromRequest(request),
-      accounts: (await db.select({ id: account.id, createdAt: account.createdAt }).from(account).where(and(eq(account.userId, user.id), eq(account.providerId, "google")))).map(row => ({ id: row.id, date: dateOf(row.createdAt) })),
+      accounts: googleAccounts,
       failed: new URL(request.url).searchParams.has("error"),
     } } : {}),
     credentialFresh: await getCredentialSessionFresh(request),
@@ -184,16 +186,10 @@ async function settingsAction({ request }: { request: Request }) {
         headers.set("Referrer-Policy", "no-referrer"); headers.set("Cache-Control", "no-store");
         return redirect(response.url, { headers });
       }
-      const sessionId = await loginManagementSession(request);
-      await db.transaction(async tx => {
-        await lockSigningMember(tx, user.id);
-        await requireLoginReauthentication(tx, user.id, sessionId);
-        const [linked] = await tx.select({ id: account.id }).from(account).where(and(eq(account.id, formString(form, "accountId")), eq(account.userId, user.id), eq(account.providerId, "google")));
-        if (!linked) throw new Response("Not found", { status: 404 });
-        await bindAuthToDatabase(auth, tx).api.unlinkAccount({ request, headers: request.headers, asResponse: false, body: { accountId: linked.id } });
-        await enqueuePasskeyNotice(tx, user.id, "google_disconnected", "", new Date());
-      });
+      await auth.api.unlinkAccount({ request, headers: request.headers, asResponse: false, body: { accountId: formString(form, "accountId") } });
     } catch (error) {
+      if (isAPIError(error) && (error.body?.code === "ACCOUNT_NOT_FOUND" || error.body?.code === "google_not_connected")) throw new Response("Not found", { status: 404 });
+      if (isAPIError(error) && error.body?.code === "operator_last_method") return data({ intent, error: "operator_last_method" } as const, { status: 409 });
       if ((isAPIError(error) && error.body?.code === "SESSION_NOT_FRESH") || (error instanceof SigningError && error.code === "SESSION_NOT_FRESH")) {
         throw redirect(loginMethodReauthenticationPath("/settings#settings-google", intent === "google-link" ? "connect-google" : "disconnect-google"));
       }
@@ -213,7 +209,7 @@ async function settingsAction({ request }: { request: Request }) {
     const sessionId = await loginManagementSession(request);
     await db.transaction(async tx => {
       await lockSigningMember(tx, user.id);
-      await requireLoginReauthentication(tx, user.id, sessionId);
+      await requireLoginReauthentication(tx, user.id, sessionId, "account");
       if (!(await revokeAllCredentials(tx, user.id)).ok) throw new SigningError("not_a_member");
     });
     throw redirect("/login", 303);
@@ -553,18 +549,18 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
           <Link to="/settings/email" className="link-ui">{m.email_change_submit()}</Link>
           {saved === "email-address" && <Alert role="status"><AlertDescription>{m.email_change_done()}</AlertDescription></Alert>}
         </div>
-        {actionData?.intent === "delete-passkey" && <p role="alert" className="text-destructive">{m.signing_failed()}</p>}
+        {(actionData?.intent === "delete-passkey" || actionData?.intent === "google-unlink") && <p role="alert" className="text-destructive">{actionData.error === "operator_last_method" ? m.operator_last_method() : m.signing_failed()}</p>}
         <PasskeySettings passkeys={passkeys} login={loaderData.login} saved={saved === "passkey-removed" ? saved : null} returnTo={returnTo} />
         <LoginMethodSettings login={loaderData.login} googleAvailable={!!loaderData.google} returnTo={returnTo}
           error={actionData?.intent === "passkey-only" || actionData?.intent === "revoke-login-credentials" ? actionData.error : undefined} />
         {loaderData.google && <section id="settings-google" aria-labelledby="settings-google-heading" className="scroll-mt-4 space-y-3">
           <h3 id="settings-google-heading" className="text-lg font-semibold">{m.google_settings_heading()}</h3>
-          {!loaderData.login.protected && <p className="ui-help text-muted-foreground">{m.google_settings_help()}</p>}
+          {!loaderData.login.protected && !loaderData.login.operatorLimits && <p className="ui-help text-muted-foreground">{m.google_settings_help()}</p>}
           {loaderData.google.failed && <p role="alert">{m.google_failed()}</p>}
           {loaderData.google.accounts.length ? loaderData.google.accounts.map(linked => <div key={linked.id} className="space-y-2">
             <p>{m.google_connected({ date: linked.date })}</p>
-            {loaderData.login.fresh ? <Form method="post" reloadDocument><input type="hidden" name="intent" value="google-unlink" /><input type="hidden" name="accountId" value={linked.id} /><Button variant="outline" type="submit">{m.google_disconnect()}</Button></Form> : <Link to={loginMethodReauthenticationPath("/settings#settings-google", "disconnect-google")} className="underline">{m.google_verify()}</Link>}
-          </div>) : <><p>{m.google_not_connected()}</p>{loaderData.login.fresh ? <GoogleLogin browser={loaderData.google.browser} link /> : <Link to={loginMethodReauthenticationPath("/settings#settings-google", "connect-google")} className="underline">{m.google_verify()}</Link>}</>}
+            {loaderData.login.operatorLimits?.keepGoogle ? <p>{m.operator_last_method()}</p> : loaderData.login.fresh ? <Form method="post" reloadDocument><input type="hidden" name="intent" value="google-unlink" /><input type="hidden" name="accountId" value={linked.id} /><Button variant="outline" type="submit">{m.google_disconnect()}</Button></Form> : <Link to={loginMethodReauthenticationPath("/settings#settings-google", "disconnect-google")} className="underline">{m.google_verify()}</Link>}
+          </div>) : !loaderData.login.operatorLimits?.unavailable && <><p>{m.google_not_connected()}</p>{loaderData.login.fresh ? <GoogleLogin browser={loaderData.google.browser} link /> : <Link to={loginMethodReauthenticationPath("/settings#settings-google", "connect-google")} className="underline">{m.google_verify()}</Link>}</>}
         </section>}
 
         <section id="settings-sessions" aria-labelledby="settings-sessions-heading" className="scroll-mt-4 space-y-3">

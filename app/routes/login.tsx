@@ -72,10 +72,10 @@ function reauthPurpose(next: string): "google" | "tokens" | "mcp" | "passkey" {
   return "passkey";
 }
 
-function operatorVerification(mode: unknown, next: string, member: { email: string } | null) {
+function operatorVerification(mode: unknown, next: string, member: { email: string } | null, purpose: string | null) {
   const listed = member && isOperatorEmail(member.email);
   if (mode === "operator" && !listed) throw new Response("Not found", { status: 404 });
-  return mode === "operator" || (!!listed && mode === "1" && isLoginMethodReturn(next));
+  return mode === "operator" || (!!listed && mode === "1" && purpose !== "revoke-all" && isLoginMethodReturn(next));
 }
 
 async function loaderImplementation({ request }: Route.LoaderArgs) {
@@ -85,7 +85,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   const reauth = isReauthentication(mode);
   const member = await getSessionUser(request);
   const db = await getDb();
-  const strongOnly = operatorVerification(mode, next, member);
+  const strongOnly = operatorVerification(mode, next, member, url.searchParams.get("purpose"));
   const codePending = strongOnly ? null : await pendingLoginScreen(db, request);
   if (!reauth && member && (!codePending || parseEmail(codePending.email) === parseEmail(member.email))) throw redirect(next);
   // A re-verification is for a member who is logged in: the screen names them and what it is for, and puts the passkey first when they have one.
@@ -128,7 +128,7 @@ export async function action({ request }: Route.ActionArgs) {
   const mode = modes.includes("operator") ? "operator" : modes.find(isReauthentication);
   const reauth = !!mode;
   const next = safeLocalPath(String(form.get("next") ?? source.searchParams.get("next") ?? ""));
-  if (operatorVerification(mode, next, member) && intent !== "google-login") throw new Response("Not found", { status: 404 });
+  if (operatorVerification(mode, next, member, source.searchParams.get("purpose")) && intent !== "google-login") throw new Response("Not found", { status: 404 });
   if (!reauth && member && (!email || email === parseEmail(member.email))) {
     throw redirect(safeLocalPath(String(form.get("next") ?? "")));
   }

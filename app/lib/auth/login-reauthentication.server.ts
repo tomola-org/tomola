@@ -7,7 +7,7 @@ import { isOperatorEmail } from "~/lib/operators.server";
 import { googleLoginConfig } from "./google-config.server";
 import { freshLoginMethod, linkedGoogle, protectedLogin } from "./login-method.server";
 
-type RequiredMethod = "remaining" | "passkey";
+type RequiredMethod = "remaining" | "passkey" | "account";
 
 // Only the live session lookup can supply this server-side value.
 const verifiedUser = Symbol("verified session owner");
@@ -36,7 +36,7 @@ export async function checkLoginReauthentication(db: Db, row: SessionEvidence, r
   const method = freshLoginMethod(row, now);
   if (protectedLogin(row) || required === "passkey") return method === "passkey" ? row : null;
   if (method === "passkey") return required === "remaining" ? null : row;
-  if (method === "email_code" || method === "email_link") return row.email ? row : null;
+  if (method === "email_code" || method === "email_link") return row.email && (required === "account" || !isOperatorEmail(row.email)) ? row : null;
   if (method === "google" && googleLoginConfig() && await linkedGoogle(db, row[verifiedUser])) return row;
   return null;
 }

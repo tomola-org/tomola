@@ -1,3 +1,6 @@
+import { acceptTrialFixture } from "./helpers/trial";
+import { signingCredential } from "./helpers/signing";
+import { getMemberScope } from "~/lib/auth/session.server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { getAuthStateVerificationIdentifier } from "better-auth";
@@ -390,6 +393,44 @@ describe("explicit Google reauthentication", () => {
     };
     return { ...h, cookie, member, origin, startReauthentication, flow };
   }
+
+  it("accepts the linked account for operator verification and guards direct account changes", async () => {
+    const h = await connectedMember();
+    await acceptTrialFixture(h.db, h.member.id);
+    vi.stubEnv("OPERATOR_EMAILS", h.member.email);
+    const [linked] = await h.db.select().from(account);
+    const unlink = (cookie: string) => h.auth.handler(h.request("/api/auth/unlink-account", cookie, { accountId: linked.id }));
+    expect((await unlink(h.cookie)).status).toBe(403);
+    expect((await h.auth.handler(h.request("/api/auth/link-social", h.cookie, { provider: "google" }))).status).toBe(403);
+    const destination = "/admin/roles?q=example&reverified=1";
+    const path = BASE + "/login?" + new URLSearchParams({ reauth: "operator", next: destination });
+    const verify = () => withAuth(h, () => loginAction({ request: new Request(path, {
+      method: "POST", headers: { origin: BASE, cookie: h.cookie }, body: new URLSearchParams({ intent: "google-login", reauth: "1", next: destination }),
+    }) } as never) as Promise<Response>);
+    const load = () => withAuth(h, () => loginLoader({ request: new Request(path, { headers: { cookie: h.cookie } }) } as never));
+    await h.db.update(profiles).set({ passkeyOnly: true });
+    expect(await load()).not.toHaveProperty("google");
+    await expect(verify()).rejects.toMatchObject({ status: 404 });
+    await h.db.update(profiles).set({ passkeyOnly: false });
+    expect(await load()).toHaveProperty("google");
+    const start = await verify();
+    const url = new URL(start.headers.get("location")!);
+    expect(url.searchParams.get("prompt")).toBe("select_account");
+    const result = await h.callback({ url, cookie: cookies(start, h.cookie) });
+    expect(result.headers.get("location")).toBe(destination);
+    const cookie = cookies(result);
+    await withAuth(h, async () => {
+      expect((await getMemberScope(h.request("/admin/roles", cookie))).operator).toBe(true);
+    });
+    expect((await unlink(cookie)).status).toBe(409);
+    expect(await h.db.$count(account)).toBe(1);
+    await signingCredential(h.db, h.member.id);
+    await h.emailLogin();
+    expect((await unlink(cookie)).status).toBe(200);
+    expect(await h.db.$count(account)).toBe(0);
+    const cleared = { reauthenticatedAt: null, reauthenticationMethod: null };
+    expect(await h.db.select().from(session)).toMatchObject([cleared, cleared]);
+  });
 
   it.each([undefined, "", "another-subject"])("creates no session for a missing or unmatched subject (%s)", async sub => {
     const h = await connectedMember();

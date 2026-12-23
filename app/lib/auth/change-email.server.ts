@@ -61,7 +61,7 @@ async function lockEmailChangeMember(tx: Tx, { userId, sessionId }: MemberSessio
   if (sessionId) await tx.select({ id: session.id }).from(session)
     .where(and(eq(session.id, sessionId), eq(session.userId, userId))).for("update");
   const now = new Date();
-  const { email } = await requireLoginReauthentication(tx, userId, sessionId, undefined, now);
+  const { email } = await requireLoginReauthentication(tx, userId, sessionId, "account", now);
   const blocked = isOperatorEmail(email) ? "operator" : profile.suspendedUntil && profile.suspendedUntil > now ? "suspended" : null;
   return { now, email, profile, blocked } as const;
 }
@@ -140,7 +140,7 @@ export async function confirmEmailChange(db: Db, input: MemberSession & { code: 
     await lockEmailAddresses(tx, [member.email, challenge.email]);
     // Waits on another address owner may have outlasted the confirmation window.
     const now = new Date();
-    await requireLoginReauthentication(tx, input.userId, input.sessionId, undefined, now);
+    await requireLoginReauthentication(tx, input.userId, input.sessionId, "account", now);
     if (row.expiresAt <= now) return { kind: "expired" };
     if (isOperatorEmail(member.email)) return { kind: "operator" };
     if (isDeletedIdentity(undefined, challenge.email) || isOperatorEmail(challenge.email) || await isSuspendedDeletedAddress(tx, challenge.email, now)) return { kind: "unavailable" };

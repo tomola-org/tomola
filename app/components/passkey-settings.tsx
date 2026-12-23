@@ -12,10 +12,11 @@ import { usePasskeySupport } from "~/lib/use-passkey-support";
 export type PasskeySummary = { id: string; name: string | null; createdAt: string | null; backedUp: boolean };
 
 // Passkeys in /settings: list, add through the browser dialog, and remove through a form POST.
-export function PasskeySettings({ passkeys, login, saved, returnTo }: { passkeys: PasskeySummary[]; login: { fresh: boolean; remainingFresh: boolean; protected: boolean; needsRecovery: boolean; passkeyOnly: boolean }; saved: "passkey-added" | "passkey-removed" | null; returnTo?: string | null }) {
+export function PasskeySettings({ passkeys, login, saved, returnTo }: { passkeys: PasskeySummary[]; login: { operatorLimits?: { unavailable: boolean; keepPasskey: boolean } | null; fresh: boolean; remainingFresh: boolean; protected: boolean; needsRecovery: boolean; passkeyOnly: boolean }; saved: "passkey-added" | "passkey-removed" | null; returnTo?: string | null }) {
   const supported = usePasskeySupport();
   const fresh = login.fresh;
   const last = passkeys.length === 1;
+  const keep = (last && login.protected) || !!login.operatorLimits?.keepPasskey;
   const removeReady = last && !login.protected ? login.remainingFresh : fresh;
   const revalidator = useRevalidator();
   const [name, setName] = useState("");
@@ -77,12 +78,12 @@ export function PasskeySettings({ passkeys, login, saved, returnTo }: { passkeys
               <span className="font-semibold">{p.name || m.settings_passkeys_unnamed()}</span>
               {p.createdAt && <span className="ui-meta text-muted-foreground">{m.settings_passkeys_created({ date: p.createdAt.slice(0, 10) })}</span>}
               {p.backedUp && <span className="ui-meta text-muted-foreground">{m.settings_passkeys_synced()}</span>}
-              {!removeReady && !(last && login.protected) ? <Link to={removeReauth} className={`${buttonVariants({ variant: "outline" })} ms-auto`}>{m.settings_passkeys_remove()}</Link> : <Form method="post" action={settingsPath} className="ms-auto" onSubmit={(e) => {
+              {!removeReady && !keep ? <Link to={removeReauth} className={`${buttonVariants({ variant: "outline" })} ms-auto`}>{m.settings_passkeys_remove()}</Link> : <Form method="post" action={settingsPath} className="ms-auto" onSubmit={(e) => {
                   if (!window.confirm(m.settings_passkeys_remove_confirm())) e.preventDefault();
                 }}>
                 <input type="hidden" name="intent" value="delete-passkey" />
                 <input type="hidden" name="passkeyId" value={p.id} />
-                <Button type="submit" disabled={last && login.protected} className="text-sm" variant="destructive">
+                <Button type="submit" disabled={keep} className="text-sm" variant="destructive">
                   {m.settings_passkeys_remove()}
                 </Button>
               </Form>}
@@ -90,8 +91,8 @@ export function PasskeySettings({ passkeys, login, saved, returnTo }: { passkeys
           ))}
         </ul>
       )}
-      {last && login.protected && <p className="ui-help text-muted-foreground">{m.passkey_last_required()}</p>}
-      {login.needsRecovery ? <p className="ui-help">{m.settings_passkeys_recovery_required()}</p> : supported && !fresh ? (
+      {keep && <p className="ui-help text-muted-foreground">{login.operatorLimits ? m.operator_last_method() : m.passkey_last_required()}</p>}
+      {login.operatorLimits?.unavailable ? <p className="ui-help">{m.operator_contact_admin()}</p> : login.needsRecovery ? <p className="ui-help">{m.settings_passkeys_recovery_required()}</p> : supported && !fresh ? (
         <p><a href={reauth} className={buttonVariants()}>{m.settings_passkeys_add()}</a></p>
       ) : supported ? (
         <div className="flex flex-wrap items-end gap-2">

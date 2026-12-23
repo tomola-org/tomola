@@ -65,7 +65,7 @@ export const settingsData = loaderFixture<SettingsRoute.ComponentProps["loaderDa
   currentEmail: "settings@example.com",
   homeArea: "ja", handle: "fixture", displayLang: null, readLangs: ["ja"], nextAreaChange: null,
   nextHandleChange: null, saved: null, passkeys: [], emailPref: "auto",
-  login: { fresh: false, passkeyFresh: false, remainingFresh: false, protected: false, needsRecovery: false, passkeyOnly: false, canEnable: false, remaining: { tokens: 0, connections: 0, links: 0 } },
+  login: { operatorLimits: null, fresh: false, passkeyFresh: false, remainingFresh: false, protected: false, needsRecovery: false, passkeyOnly: false, canEnable: false, remaining: { tokens: 0, connections: 0, links: 0 } },
   shareBookmarklet: "", nushi: null, avatarUrl: "/avatar/fixture", avatarUploaded: false, introEntryId: null,
   returnTo: null, displayName: null, displayNameLatin: null, colorScheme: null, credentialFresh: false,
 }));

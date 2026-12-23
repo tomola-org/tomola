@@ -11,6 +11,7 @@ import { isOperatorEmail } from "~/lib/operators.server";
 import { revokeAllCredentials } from "./revoke-credentials.server";
 import { hasBackupPasskeys, invalidateEmailLogins, invalidatePendingEmailChange, protectedLogin } from "./login-method.server";
 import { requireLoginReauthentication } from "./login-reauthentication.server";
+import { googleLoginConfig } from "./google-config.server";
 import { recoveryToken } from "./passkey-recovery-token.server";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -133,6 +134,43 @@ export function finishPasskeyRecovery<T>(db: Db, token: unknown, challenge: stri
   });
 }
 
+// Use the same counts for settings and for the locked, post-removal check.
+export function operatorMethodLimits(email: string, passkeyOnly: boolean, keys: number, accounts: number) {
+  if (!isOperatorEmail(email)) return null;
+  const google = !passkeyOnly && googleLoginConfig() ? accounts : 0;
+  return { unavailable: keys + google === 0, keepPasskey: keys === 1 && !google, keepGoogle: !keys && google === 1 };
+}
+
+// The caller holds the member lock. Throwing here rolls back the deletion.
+// Session evidence identifies the method, not the particular key or account.
+async function finishMethodRemoval(tx: Tx, userId: string) {
+  const [member] = await tx.select({ email: user.email, passkeyOnly: profiles.passkeyOnly }).from(user)
+    .innerJoin(profiles, eq(profiles.userId, user.id)).where(eq(user.id, userId));
+  if (!member) throw new SigningError("not_a_member");
+  if (!isOperatorEmail(member.email)) return;
+  const keys = await tx.$count(passkey, eq(passkey.userId, userId));
+  const accounts = await tx.$count(account, and(eq(account.userId, userId), eq(account.providerId, "google")));
+  if (operatorMethodLimits(member.email, member.passkeyOnly, keys, accounts)?.unavailable) throw new SigningError("operator_last_method", 409);
+  await tx.update(session).set({ reauthenticatedAt: null, reauthenticationMethod: null }).where(eq(session.userId, userId));
+}
+
+async function unlinkGoogle(tx: Tx, userId: string, at: Date, accountId?: string) {
+  const removed = await tx.delete(account).where(and(eq(account.userId, userId), eq(account.providerId, "google"),
+    accountId === undefined ? undefined : eq(account.id, accountId))).returning({ id: account.id });
+  if (!removed.length) throw new SigningError("google_not_connected", 404);
+  await finishMethodRemoval(tx, userId);
+  await enqueuePasskeyNotice(tx, userId, "google_disconnected", "", at);
+  return { removedIds: removed.map(row => row.id), at };
+}
+
+export async function unlinkOwnGoogle(db: Db, userId: string, sessionId: string, accountId: string) {
+  await db.transaction(async tx => {
+    await lockSigningMember(tx, userId);
+    await requireLoginReauthentication(tx, userId, sessionId);
+    await unlinkGoogle(tx, userId, new Date(), accountId);
+  });
+}
+
 export async function removeOwnPasskey(tx: Tx, userId: string, id: string, sessionId: string | undefined) {
   const [profile] = await tx.select().from(profiles).where(eq(profiles.userId, userId));
   if (!profile) throw new SigningError("not_a_member");
@@ -142,6 +180,7 @@ export async function removeOwnPasskey(tx: Tx, userId: string, id: string, sessi
   await requireLoginReauthentication(tx, userId, sessionId, keys.length === 1 ? "remaining" : undefined);
   const key = keys.find(k => k.id === id)!;
   await tx.delete(passkey).where(and(eq(passkey.id, id), eq(passkey.userId, userId)));
+  await finishMethodRemoval(tx, userId);
   await enqueuePasskeyNotice(tx, userId, "removed", key.name ?? "", new Date());
   return { ok: true as const };
 }
@@ -188,12 +227,7 @@ export function manageMemberLoginMethods(db: Db, operator: OperatorIdentity, use
     const [profile] = await tx.select({ passkeyOnly: profiles.passkeyOnly }).from(profiles).where(eq(profiles.userId, userId));
     if (!profile) throw new SigningError("not_a_member");
     const at = new Date();
-    if (operation.kind === "unlink-google") {
-      const removed = await tx.delete(account).where(and(eq(account.userId, userId), eq(account.providerId, "google"))).returning({ id: account.id });
-      if (!removed.length) throw new SigningError("google_not_connected", 404);
-      await enqueuePasskeyNotice(tx, userId, "google_disconnected", "", at);
-      return { removedIds: removed.map(row => row.id), at };
-    }
+    if (operation.kind === "unlink-google") return unlinkGoogle(tx, userId, at);
     const keys = await tx.select({ id: passkey.id, name: passkey.name, addedAt: passkey.createdAt }).from(passkey)
       .where(eq(passkey.userId, userId)).orderBy(asc(passkey.createdAt), asc(passkey.id));
     if (operation.kind === "list-passkeys") return { keys };
@@ -202,6 +236,7 @@ export function manageMemberLoginMethods(db: Db, operator: OperatorIdentity, use
     if (protectedLogin(profile) && selected.length === keys.length) throw new SigningError("last_passkey", 409);
     const removedIds = selected.map(key => key.id);
     await tx.delete(passkey).where(and(eq(passkey.userId, userId), inArray(passkey.id, removedIds)));
+    await finishMethodRemoval(tx, userId);
     for (const key of selected) await enqueuePasskeyNotice(tx, userId, "removed", key.name ?? "", at);
     return { removedIds, at };
   });

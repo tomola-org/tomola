@@ -14,7 +14,7 @@ import { passkeySessionPlugin } from "./passkey-session.server";
 import { emailLoginIsCurrent, googleLoginReassigned, internalLogin, linkedGoogle, loginEmail, markVerifiedLogin, oauthCodeBinding, passkeyChallengeRevoked, passkeyChallenges, verifiedEmailLogin, verifiedLogin } from "./login-method.server";
 import { lockLiveSession } from "./live-session.server";
 import { loginReauthentication } from "./login-reauthentication.server";
-import { enqueuePasskeyNotice } from "./passkeys.server";
+import { enqueuePasskeyNotice, unlinkOwnGoogle } from "./passkeys.server";
 import { lockSigningMember, SigningError } from "~/lib/signing.server";
 import { RETENTION } from "~/lib/retention";
 import { safeErrorText } from "~/lib/error-text.server";
@@ -88,6 +88,19 @@ export function createAuth(db: Db, opts: AuthOptions, preparedMetadata?: Metadat
         if (error) throw new APIError("BAD_REQUEST", { error }, { "Cache-Control": "no-store" });
       }
       await prepareGoogleFlow(ctx, !!google, (userId, sessionId) => loginReauthentication(db, userId, sessionId));
+      if (ctx.path === "/unlink-account") {
+        // Keep Better Auth's endpoint checks, but perform the final ownership,
+        // freshness and remaining-method checks together with the deletion.
+        const current = ctx.context.session;
+        if (!current) throw new APIError("UNAUTHORIZED");
+        ctx.context.internalAdapter = { ...ctx.context.internalAdapter, deleteAccount: async id => {
+          try { await unlinkOwnGoogle(db, current.user.id, current.session.id, id); }
+          catch (error) {
+            if (!(error instanceof SigningError)) throw error;
+            throw new APIError(error.status === 409 ? "CONFLICT" : "FORBIDDEN", { code: error.code, message: "Account change denied" });
+          }
+        } };
+      }
       const expected = ctx.path === "/magic-link/verify" && typeof ctx.query?.token === "string" ? `magic-link:${hashMagicLinkToken(ctx.query.token)}` : null;
       const passkeyAuthentication = ctx.path === "/passkey/verify-authentication";
       if (expected || passkeyAuthentication) {
