@@ -2531,6 +2531,7 @@
   "display_name_label": "ชื่อที่แสดง",
   "display_name_language_label": "ชื่อที่แสดง ({language})",
   "display_name_romanized_label": "ชื่อที่แสดง (อักษรละติน A–Z)",
+  "display_name_add_spelling": "เพิ่มการสะกดชื่อด้วยอักษรอีกแบบ",
   "display_name_preview_screens": "หน้าจอในภาษา{languages}:",
   "display_name_preview_other": "ภาษาอื่น",
   "display_name_other_unchanged": "ชื่อนี้จะแสดงเหมือนเดิมบนหน้าจอภาษาอื่นเช่นกัน",

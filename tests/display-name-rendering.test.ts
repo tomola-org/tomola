@@ -20,11 +20,17 @@ it("renders stored fallback names in one field and exposes both differing names"
   const render = (homeArea: "en" | "other", displayName: string | null, displayNameLatin: string | null) => renderToStaticMarkup(createElement(DisplayNameFields, { homeArea, initial: { displayName, displayNameLatin } }));
   const single = render("en", null, "Taylor Writer");
   expect(single).toMatch(/name="displayName"[^>]*value="Taylor Writer"/);
-  expect(single).toMatch(/type="hidden" name="displayNameLatin" value=""/);
+  const additional = single.match(/<details\b[^>]*>([\s\S]*?)<\/details>/)?.[0];
+  expect(additional).toContain("<summary");
+  expect(additional).not.toMatch(/<details\b[^>]*\bopen(?:=|\s|>)/);
+  expect(additional).toMatch(/name="displayNameLatin"[^>]*value=""/);
   const both = render("en", "光", "Light");
+  expect(both).not.toContain("<details");
   expect(both).toMatch(/id="display-name-latin"[^>]*value="Light"/);
   expect(both).toMatch(/name="displayName"[^>]*value="光"/);
-  expect(render("other", "光", null)).toMatch(/id="display-name-latin"/);
+  const other = render("other", "光", null);
+  expect(other).toMatch(/id="display-name-latin"/);
+  expect(other).not.toContain("<details");
 });
 
 it("isolates a right-to-left name from the byline handle, keeping list labels name-only", () => {

@@ -26,7 +26,7 @@ import { enabledLangs } from "~/lib/enabled-langs.server";
 import { safeLocalPath } from "~/lib/display-lang.server";
 import { defaultMainLang, uiLocaleCookie } from "~/lib/http/locale.server";
 import { isArea, isLang, LANG_LABELS, type Lang } from "~/lib/languages";
-import { singleDisplayNameField, type DisplayNames } from "~/lib/display-names";
+import type { DisplayNames } from "~/lib/display-names";
 import { useEnabledLangs } from "~/lib/use-enabled-langs";
 import { createProfile, getProfile } from "~/lib/profiles.server";
 import { m } from "~/paraglide/messages.js";
@@ -177,8 +177,7 @@ export default function Onboarding({ loaderData, actionData }: Route.ComponentPr
       handle: String(fields.get("handle") ?? ""), country: String(fields.get("residenceCountry") ?? ""),
       adult: fields.has("adult"), agree: fields.has("trialAgree"),
       displayName: String(fields.get("displayName") ?? ""),
-      // The single-field form submits an empty Latin value. The draft keeps the last visible value.
-      displayNameLatin: singleDisplayNameField({ homeArea: area }) ? displayNames.displayNameLatin : String(fields.get("displayNameLatin") ?? ""),
+      displayNameLatin: String(fields.get("displayNameLatin") ?? ""),
     } }, "");
   }
   const rememberNewDraft = useEffectEvent(() => remember());

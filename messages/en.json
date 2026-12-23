@@ -2580,6 +2580,7 @@
   "display_name_label": "Display name",
   "display_name_language_label": "Display name ({language})",
   "display_name_romanized_label": "Display name (Latin letters, A–Z)",
+  "display_name_add_spelling": "Add a spelling in another script",
   "display_name_preview_screens": "Screens in {languages}:",
   "display_name_preview_other": "other languages",
   "display_name_other_unchanged": "This name will also appear unchanged on screens in other languages.",

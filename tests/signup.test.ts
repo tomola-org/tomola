@@ -508,6 +508,18 @@ it("saves both signup display names without spending the settings change allowan
   } finally { h.restore(); }
 });
 
+it.each(["", "Night Writer"])("registers a Latin-script main language with an optional Latin spelling (%s)", async displayNameLatin => {
+  const h = await setupRouteHarness();
+  try {
+    const handle = "signup_latin";
+    const id = await h.signIn(handle, { profile: false });
+    const onboarding = await import("~/routes/onboarding");
+    const form = { ...trialForm, handle, homeArea: "en", displayName: "夜空の書き手", displayNameLatin };
+    expect(await h.outcome(() => onboarding.action(h.args(h.request("/onboarding", { as: handle, form }))))).toMatchObject({ status: 302 });
+    expect(await getProfile(h.db, id)).toMatchObject({ displayName: "夜空の書き手", displayNameLatin: displayNameLatin || null });
+  } finally { h.restore(); }
+});
+
 it("rejects invalid signup display names without creating a membership and accepts empty names on retry", async () => {
   const h = await setupRouteHarness();
   try {

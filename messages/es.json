@@ -2633,6 +2633,7 @@
   "display_name_label": "Nombre para mostrar",
   "display_name_language_label": "Nombre para mostrar ({language})",
   "display_name_romanized_label": "Nombre para mostrar (caracteres latinos, A–Z)",
+  "display_name_add_spelling": "Añadir una forma del nombre en otra escritura",
   "display_name_preview_screens": "Pantallas en {languages}:",
   "display_name_preview_other": "otros idiomas",
   "display_name_other_unchanged": "Este nombre también aparecerá sin cambios en las pantallas en otros idiomas.",

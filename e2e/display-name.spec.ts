@@ -29,7 +29,7 @@ test("display name screen evidence", async ({ page }) => {
   }
 });
 
-test("single display name fields preserve a stored Latin-only name and save one name for every screen", async ({ page }) => {
+test("single display name fields preserve a stored Latin-only name and allow adding and removing a spelling", async ({ page, browser }) => {
   await useMember(page, "dn_single_save@example.com", "/settings?lang=en#settings-display-name");
   await waitForHydration(page);
   const form = page.locator("#settings-display-name form");
@@ -46,6 +46,34 @@ test("single display name fields preserve a stored Latin-only name and save one 
     await page.goto(`/u/dn_single_save?lang=${locale}`);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Taylor Updated @dn_single_save");
   }
+  const plain = await browser.newContext({ baseURL: state().baseURL, javaScriptEnabled: false, storageState: await page.context().storageState() });
+  try {
+    await plain.addCookies([{ name: "PARAGLIDE_LOCALE", value: "en", url: state().baseURL }]);
+    const settings = await plain.newPage();
+    await settings.goto("/settings?lang=en#settings-display-name");
+    const fields = settings.locator("#settings-display-name form");
+    const latin = fields.getByRole("textbox", { name: en.display_name_romanized_label, exact: true });
+    await expect(latin).not.toBeVisible();
+    await fields.getByText(en.display_name_add_spelling, { exact: true }).click();
+    await fields.getByRole("textbox", { name: en.display_name_label, exact: true }).fill("光");
+    await latin.fill("Taylor Updated");
+    await fields.getByRole("button", { name: en.save_changes, exact: true }).click();
+    await expect(settings.locator("#settings-display-name [role=status]")).toBeVisible();
+    await expect(latin).toHaveValue("Taylor Updated");
+    await expect(fields.getByRole("textbox")).toHaveCount(2);
+    for (const [locale, display] of [["en", "光"], ["ja", "Taylor Updated"]]) {
+      await plain.addCookies([{ name: "PARAGLIDE_LOCALE", value: locale, url: state().baseURL }]);
+      await settings.goto(`/u/dn_single_save?lang=${locale}`);
+      await expect(settings.getByRole("heading", { level: 1 })).toContainText(`${display} @dn_single_save`);
+    }
+    await plain.addCookies([{ name: "PARAGLIDE_LOCALE", value: "en", url: state().baseURL }]);
+    await settings.goto("/settings?lang=en#settings-display-name");
+    await latin.fill("");
+    await fields.getByRole("button", { name: en.save_changes, exact: true }).click();
+    await expect(settings.locator("#settings-display-name [role=status]")).toBeVisible();
+    await expect(fields.getByRole("textbox")).toHaveCount(1);
+    await expect(fields.getByRole("textbox", { name: en.display_name_label, exact: true })).toHaveValue("光");
+  } finally { await plain.close(); }
 });
 
 test("two name fields preview language choices as typing changes Han and mixed-script names", async ({ page }) => {

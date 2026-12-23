@@ -202,7 +202,7 @@ test("notification reaches the first new reply inside a folded branch on its pag
 
 test("Latin-script names are saved from one field", async ({ page }) => {
   await visitMember(page, "firstlook_names@example.com", "/settings#settings-display-name");
-  const fields = page.locator('#settings-display-name input[name^="displayName"]:not([type=hidden])');
+  const fields = page.locator('#settings-display-name input[name^="displayName"]:visible');
   await expect(fields).toHaveCount(1);
   await fields.first().fill("One Field");
   await page.locator("#settings-display-name").getByRole("button", { name: m.save_changes, exact: true }).click();

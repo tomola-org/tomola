@@ -90,6 +90,7 @@ beforeAll(async () => {
   h = await setupRouteHarness();
   for (const name of ["dn_writer", "dn_reporter", "dn_operator", "dn_reviewer", "dn_guarded", "dn_departing", "dn_cleared", "dn_changed", "dn_invalid", "dn_limited"]) await h.signIn(name, { homeArea: "ja", readLangs: ["en"] });
   await h.signIn("dn_single", { homeArea: "en" });
+  await h.signIn("dn_single_dual", { homeArea: "en" });
 });
 afterAll(() => h.restore());
 
@@ -101,6 +102,22 @@ describe("display name settings and moderation", () => {
     expect(await h.outcome(() => settings.action(h.args(h.request("/settings", { as: "dn_single", form: { intent: "display-name", displayName: "Taylor Updated", displayNameLatin: "" } }))))).toMatchObject({ status: 302 });
     expect(await h.db.select().from(profiles).where(eq(profiles.userId, id))).toMatchObject([{ displayName: "Taylor Updated", displayNameLatin: null }]);
     for (const locale of ["en", "ja", "zh-Hans", "ko"]) expect(selectDisplayName((await h.db.select().from(profiles).where(eq(profiles.userId, id)))[0], locale)).toBe("Taylor Updated");
+  });
+  it("adds and removes a second spelling in settings for a member with a Latin-script main language", async () => {
+    const id = h.ids.dn_single_dual;
+    const settings = await import("~/routes/settings");
+    const save = (displayNameLatin: string) => h.outcome(() => settings.action(h.args(h.request("/settings", {
+      as: "dn_single_dual", form: { intent: "display-name", displayName: "光", displayNameLatin },
+    }))));
+    expect(await save("Light")).toMatchObject({ status: 302 });
+    const [both] = await h.db.select().from(profiles).where(eq(profiles.userId, id));
+    expect(singleDisplayNameField(both)).toBe(false);
+    expect(displayNamePresentation(both, "en")).toEqual({ name: "光", latin: null });
+    for (const locale of ["ja", "zh-Hans", "ko", "fr"]) expect(displayNamePresentation(both, locale)).toEqual({ name: "Light", latin: null });
+    expect(await save("")).toMatchObject({ status: 302 });
+    const [one] = await h.db.select().from(profiles).where(eq(profiles.userId, id));
+    expect(singleDisplayNameField(one)).toBe(true);
+    for (const locale of ["en", "ja", "zh-Hans", "ko", "fr"]) expect(displayNamePresentation(one, locale)).toEqual({ name: "光", latin: null });
   });
   it("rejects spoofing input through settings before storing either form", async () => {
     const route = await import("~/routes/settings");

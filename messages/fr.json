@@ -2633,6 +2633,7 @@
   "display_name_label": "Nom affiché",
   "display_name_language_label": "Nom affiché ({language})",
   "display_name_romanized_label": "Nom affiché (alphabet latin, A–Z)",
+  "display_name_add_spelling": "Ajouter une graphie dans une autre écriture",
   "display_name_preview_screens": "Écrans en {languages} :",
   "display_name_preview_other": "autres langues",
   "display_name_other_unchanged": "Ce nom apparaîtra également inchangé sur les écrans dans d’autres langues.",

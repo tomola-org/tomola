@@ -1949,6 +1949,7 @@
   "display_name_label": "顯示名稱",
   "display_name_language_label": "顯示名稱（{language}）",
   "display_name_romanized_label": "顯示名稱（拉丁字母，A–Z）",
+  "display_name_add_spelling": "新增另一種文字的姓名寫法",
   "display_name_preview_screens": "{languages}的畫面：",
   "display_name_preview_other": "其他語言",
   "display_name_other_unchanged": "在其他語言的畫面上也會以原本的名稱顯示。",

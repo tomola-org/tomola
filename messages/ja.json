@@ -1816,6 +1816,7 @@
   "display_name_label": "表示名",
   "display_name_language_label": "表示名（{language}）",
   "display_name_romanized_label": "表示名（ローマ字）",
+  "display_name_add_spelling": "別の文字での表記を足す",
   "display_name_preview_screens": "{languages}の画面：",
   "display_name_preview_other": "ほかの言語",
   "display_name_other_unchanged": "ほかの言語の画面でも、この名前がそのまま出ます",
