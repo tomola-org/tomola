@@ -66,7 +66,7 @@ test("quote reply aligns with the beginning of right-to-left text", async ({ pag
   await expect(body).toHaveAttribute("lang", "en");
   await waitForClientRoute(page);
   await page.getByRole("link", { name: en.show_original, exact: true }).click();
-  await expect(body).toHaveAttribute("lang", "other");
+  await expect(body).toHaveAttribute("lang", "");
   await body.evaluate(element => { element.setAttribute("dir", "rtl"); });
   for (const backwards of [false, true]) {
     const bounds = await body.locator("p").first().evaluate((paragraph, backwards) => {
