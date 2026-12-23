@@ -33,6 +33,28 @@ describe("preview configuration and release gate", () => {
   it.each(["ja", "en", "de", "xx", ",", "fr,ja"])("refuses %s at startup in every environment", PREVIEW_LANGS => {
     for (const NODE_ENV of ["production", "development", "test"]) expect(() => assertEnabledLangsConfigured({ ...env, NODE_ENV, PREVIEW_LANGS })).toThrow(/PREVIEW_LANGS/);
   });
+  it("retains missing counts but exempts only operator-only keys in a preview", () => {
+    const source = { nav_usage: "Usage", field_body: "Body", mod_heading: "Moderation" };
+    const countsFor = (fr: Record<string, string>) => {
+      const files = { ja: source, en: source, fr };
+      return parseReviewCounts(computeReviewCounts(source, files, initialHashes(source, files), {}, {}))!;
+    };
+    const operator = countsFor({ field_body: "Texte", mod_heading: "Modération" });
+    expect(operator.fr).toMatchObject({ missing: 1, missingPublic: 0 });
+    expect(() => assertEnabledLangsReviewed(env, operator)).not.toThrow();
+    expect(() => assertEnabledLangsReviewed({ ...env, PREVIEW_LANGS: "" }, operator)).toThrow("1 missing");
+    for (const counts of [countsFor({ field_body: "Texte" }), countsFor({ mod_heading: "Modération" })]) {
+      expect(counts.fr).toMatchObject({ missing: 2, missingPublic: 1 });
+      expect(() => assertEnabledLangsReviewed(env, counts)).toThrow("missing");
+    }
+    const files = { ja: source, en: source, fr: source };
+    const hashes = initialHashes(source, files);
+    hashes.fr.nav_usage = "obsolete";
+    expect(() => assertEnabledLangsReviewed(env, computeReviewCounts(source, files, hashes, {}, {}))).toThrow("stale");
+    for (const missingPublic of [-1, 0.5, 2, null]) {
+      expect(parseReviewCounts({ fr: { ...operator.fr, missingPublic } })).toBeNull();
+    }
+  });
   it("permits unchecked public translations only with an explicit preview", () => {
     const counts = { ja: clean, en: clean, fr: { ...clean, unverified: 30, unverifiedPublic: 10 } };
     expect(() => assertEnabledLangsReviewed(env, counts)).not.toThrow();

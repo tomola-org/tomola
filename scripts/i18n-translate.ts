@@ -152,7 +152,7 @@ export async function runI18n(argv: string[], env: NodeJS.ProcessEnv = process.e
     const counts = computeReviewCounts(source, files, recorded, readVerified(messagesDir), readVerifiedChecks(messagesDir));
     fs.mkdirSync(path.dirname(reviewCountsPath), { recursive: true });
     fs.writeFileSync(reviewCountsPath, serializeReviewCounts(counts));
-    output.log(`wrote ${path.relative(process.cwd(), reviewCountsPath)}: ${Object.entries(counts).map(([l, c]) => `${l} ${c.unverified}/${c.unverifiedPublic}/${c.missing}/${c.stale}`).join(", ")} (unverified/unverifiedPublic/missing/stale)`);
+    output.log(`wrote ${path.relative(process.cwd(), reviewCountsPath)}: ${Object.entries(counts).map(([l, c]) => `${l} ${c.unverified}/${c.unverifiedPublic}/${c.missing}/${c.missingPublic ?? c.missing}/${c.stale}`).join(", ")} (unverified/unverifiedPublic/missing/missingPublic/stale)`);
     return 0;
   }
 

@@ -123,7 +123,7 @@ export async function runOpenLang(argv: readonly string[], deps: OpenLangDeps): 
   }
   const problems = languageReviewProblems(tag, counts[tag], previewLangs(env));
   if (problems.length > 0) {
-    error(`langs:open: the interface strings of ${tag} are not ready: ${problems.join("; ")}. Fix missing/stale strings and rebuild. Review public strings with pnpm i18n:translate --verify --lang ${tag} --by "<name>" --all, or explicitly use PREVIEW_LANGS for a fully translated preview language.`);
+    error(`langs:open: the interface strings of ${tag} are not ready: ${problems.join("; ")}. Fix missing/stale strings and rebuild. Review public strings with pnpm i18n:translate --verify --lang ${tag} --by "<name>" --all, or explicitly use PREVIEW_LANGS for a preview language with translated public strings.`);
     return 1;
   }
 

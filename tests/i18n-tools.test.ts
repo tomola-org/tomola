@@ -633,7 +633,7 @@ describe("pnpm i18n:translate --emit-review-counts", () => {
       expect(Object.keys(counts)).toEqual(LANGS);
       expect(counts.ja).toEqual({ unverified: 0, unverifiedPublic: 0, missing: 0, stale: 0 });
       expect(counts.en).toEqual({ unverified: 0, unverifiedPublic: 0, missing: 0, stale: 0 });
-      expect(counts.fr).toMatchObject({ missing: ["c"].length, unverified: 2, unverifiedPublic: 2, verifiedAt: null });
+      expect(counts.fr).toMatchObject({ missing: ["c"].length, missingPublic: 1, unverified: 2, unverifiedPublic: 2, verifiedAt: null });
       expect(counts.de).toMatchObject({ unverified: 0 });
       expect(counts.de.verifiedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(counts.ko).toMatchObject({ unverified: 3 });

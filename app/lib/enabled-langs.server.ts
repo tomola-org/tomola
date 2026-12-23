@@ -37,7 +37,11 @@ export function languageReviewProblems(lang: Lang, review: ReviewCounts[string] 
   if (!review) return ["no review counts in the build"];
   if (![review.unverified, review.unverifiedPublic, review.missing, review.stale].every(n => Number.isSafeInteger(n) && n >= 0) || review.unverifiedPublic > review.unverified) return ["invalid review counts in the build (rebuild to include unverified/unverifiedPublic/missing/stale)"];
   const problems: string[] = [];
-  if (review.missing > 0 || review.stale > 0) problems.push(`${review.missing} missing and ${review.stale} stale interface string(s)`);
+  // Older builds cannot establish that a missing string is operator-only.
+  const publicMissing = review.missingPublic === undefined ? review.missing : review.missingPublic;
+  if (!Number.isSafeInteger(publicMissing) || publicMissing < 0 || publicMissing > review.missing) return ["invalid public missing count in the build"];
+  const inPreview = lang !== "ja" && lang !== "en" && preview.includes(lang);
+  if ((inPreview ? publicMissing : review.missing) > 0 || review.stale > 0) problems.push(`${review.missing} missing and ${review.stale} stale interface string(s)`);
   if (lang !== "ja" && lang !== "en" && !preview.includes(lang) && review.unverifiedPublic > 0) {
     problems.push(`${review.unverifiedPublic} unchecked public machine translation(s) (${review.unverified} unchecked in total)`);
   }
@@ -68,12 +72,12 @@ export function assertEnabledLangsConfigured(env: Env = process.env): void {
   if (!env.ENABLED_LANGS?.trim()) {
     throw new Error(
       `ENABLED_LANGS is required in production (a comma-separated list of: ${LANGS.join(", ")}). Without it all software languages would open and translation jobs would be queued for all of them. ` +
-        "Start with ja,en; use PREVIEW_LANGS to explicitly open a fully translated language before native-speaker review (docs/deploy.md).",
+        "Start with ja,en; use PREVIEW_LANGS to explicitly open a language with translated public strings before native-speaker review (docs/deploy.md).",
     );
   }
 }
 
-// Production builds require complete, current translations for all enabled languages.
+// Production builds require current translations. Only previews may omit operator-only keys.
 // Native-speaker review of public strings is required unless a language is explicitly in PREVIEW_LANGS.
 export function assertEnabledLangsReviewed(env: Env = process.env, counts: ReviewCounts | null = loadReviewCounts()): void {
   const preview = previewLangs(env);
@@ -94,7 +98,7 @@ export function assertEnabledLangsReviewed(env: Env = process.env, counts: Revie
     `ENABLED_LANGS includes language(s) whose interface strings are incomplete, stale or have not been checked by a native speaker: ${problems.join("; ")}. ` +
       "Fix missing keys, then run `pnpm i18n:translate --check` to check their structure. " +
       "Run `pnpm i18n:translate --stale --lang <tag>`, have a native speaker check the strings and record it with " +
-      "`pnpm i18n:translate --verify --lang <tag> --by <name> --all`, rebuild the image, or explicitly set PREVIEW_LANGS for a fully translated language awaiting review. " +
+      "`pnpm i18n:translate --verify --lang <tag> --by <name> --all`, rebuild the image, or explicitly set PREVIEW_LANGS for a language with translated public strings awaiting review. " +
       "In an emergency (a release changed the interface strings and the site is down), remove the language from ENABLED_LANGS and restart: the site starts with the remaining languages, " +
       "and the language can be added again once its strings are checked (docs/deploy.md section 13).",
   );
