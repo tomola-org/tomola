@@ -853,6 +853,20 @@ a.topic-title[data-remark] {
   flex-wrap: wrap;
   justify-content: end;
 }
+.guest-header > .guest-header-account:has([role="search"]) {
+  justify-self: stretch;
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+}
+@media (max-width: 25rem) {
+  /* Give the navigation links the full width below the search and sign-in controls. */
+  .guest-header:has([role="search"]) { column-gap: .5rem; row-gap: .25rem; }
+  .guest-header:has([role="search"]) > .logo { grid-row: 1; }
+  .guest-header:has([role="search"]) > .guest-header-links { grid-column: 1 / -1; grid-row: 2; gap: .5rem; }
+  .guest-header > .guest-header-account:has([role="search"]) { grid-row: 1; gap: .25rem; }
+  .guest-header-account:has([role="search"]) .locale-trigger { min-inline-size: 0; padding-inline: .25rem; }
+  .guest-header-account .locale-trigger [data-slot="select-value"] { overflow: hidden; }
+}
 /* Keep the controls as direct children, in their original keyboard order. */
 .member-header {
   --header-controls-row: 2;
@@ -894,6 +908,11 @@ a.topic-title[data-remark] {
   .guest-header, .member-header { grid-template-rows: 2rem 1.5rem; }
   .guest-header-links { gap: .25rem 1.25rem; }
   .guest-header > .guest-header-account { grid-column: 3; grid-row: 1; }
+  .guest-header:has([role="search"]), body:has(main.reading-column) .guest-header:has([role="search"]) {
+    grid-template-columns: auto max-content minmax(0, 1fr);
+    column-gap: .75rem;
+  }
+  .guest-header:has([role="search"]) > .guest-header-links { gap: .75rem; }
   .guest-header > .site-tagline { grid-column: 2 / -1; grid-row: 2; }
   .member-header > .member-header-reading { grid-column: 3; flex-wrap: nowrap; }
   .member-header > .site-tagline { grid-column: 3 / -1; grid-row: 2; }

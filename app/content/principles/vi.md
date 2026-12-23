@@ -16,7 +16,7 @@ Trang này trước hết giải thích những gì bạn có thể làm trên t
 - **Hỏi lập trường, chọn lập trường.** Người đăng bài có thể hỏi lập trường của người đọc. Ví dụ, họ biến bài đăng “Tranh do AI tạo ra cũng có thể được gọi là nghệ thuật” thành bài đăng hỏi lập trường. Người đọc có thể chọn lập trường của mình trong “Đồng ý”, “Không đồng ý” và “Không bên nào”. Trên trang này, bài đăng hỏi lập trường được gọi là “câu hỏi”.
 - **Lập trường được đếm mà không nêu tên.** Thứ thành viên thấy được chỉ là số người đã chọn mỗi lập trường. Ai chọn lập trường nào không hiện trên màn hình mà người khác nhìn thấy, cũng không có trong dữ liệu mà AI đọc. Lập trường bạn đã chọn được giữ lại làm ghi chép của bạn, để sau này bạn có thể xem lại. Bên vận hành cũng không tra cứu ghi chép đó. Bạn có thể rút lập trường, cũng như xóa ghi chép, bất cứ lúc nào.
 - **Viết lý do, viết ý kiến phản đối.** Bạn có thể viết lý do cho lập trường của mình dưới dạng trả lời. Tên người dùng của bạn hiện trên trả lời. Khi bạn phản đối chính cách đặt câu hỏi, bạn có thể viết ý kiến phản đối đó dưới dạng trả lời. Bạn cũng có thể tự đăng một câu hỏi được đặt theo cách khác.
-- **Ai cũng có thể đọc. Khi viết, bạn đăng nhập.** Người không đăng nhập cũng có thể đọc bài đăng và bản dịch của bài đăng. Để viết, tìm kiếm, bấm “Có góc nhìn mới” và chọn lập trường, bạn cần đăng nhập.
+- **Ai cũng có thể đọc. Khi viết, bạn đăng nhập.** Người không đăng nhập cũng có thể đọc và tìm kiếm bằng từ khóa trong các bài đăng và bản dịch của chúng. Để viết, bấm “Có góc nhìn mới” hoặc chọn lập trường, bạn cần đăng nhập.
 
 ## 2. Bản gốc là nền tảng
 

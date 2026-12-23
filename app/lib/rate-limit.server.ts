@@ -208,6 +208,8 @@ export function translationReadLimitKey(userId: string, scope: "pairs" | "calls"
 // Separate counters per name, keyed ip:<name>:<IP>.
 export const IP_RATE_LIMITS = {
   anon: ANON_IP_LIMIT, "auth-page": AUTH_PAGE_IP_LIMIT, "public-read": READ_RATE_LIMIT,
+  // Each literal search scans all post bodies. Stop rapid bursts while leaving room for ordinary searches.
+  "public-search": { limit: 30, windowSeconds: 300 },
   "ai-open-link": { limit: 600, windowSeconds: 3600 },
   "ai-open-status": { limit: 12000, windowSeconds: 3600 },
 } as const satisfies Record<string, RateLimitRule>;
@@ -216,7 +218,7 @@ export type IpLimitName = keyof typeof IP_RATE_LIMITS;
 export async function hitIpLimit(db: Db, source: Request | Headers, name: IpLimitName, now?: Date): Promise<RateLimitResult | null> {
   const ip = clientAddress(source);
   if (ip === null) return null;
-  return name === "public-read"
+  return name === "public-read" || name === "public-search"
     ? hitMemoryReadLimit(db, `ip:${name}:${ip}`, IP_RATE_LIMITS[name], now)
     : hitRateLimit(db, { key: `ip:${name}:${ip}`, ...IP_RATE_LIMITS[name], now });
 }

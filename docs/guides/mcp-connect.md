@@ -96,7 +96,7 @@ Reading is limited to 600 requests per member per hour, shared across the web, R
 
 "Open in AI" creates a URL through a same-origin POST when pressed. With `PUBLIC_READING=1`, a publicly readable resource receives a credential-free URL with an `o` return marker; that marker grants no reading permission. Protected resources instead require a member and receive an `oai2` delegation lasting 300 seconds, scoped to the canonical page, reply pages, display language and filter query. Initial HTML/loaders and ordinary copy links contain no delegated key. Treat a delegated URL as a credential; links inside its returned Markdown do not inherit `k`.
 
-Public reading permits thread and eligible list Markdown, current entries at `/glossary.md` (also `/glossary.txt`), and `/mcp/public` without authentication. The member MCP endpoint, glossary history and downloads, stance distributions, search and the manifest still require authentication. MCP uses neither cookies nor `k` for authentication.
+Public reading permits word search in the browser, thread and eligible list Markdown, current entries at `/glossary.md` (also `/glossary.txt`), and `/mcp/public` without authentication. The member MCP endpoint, glossary history and downloads, stance distributions, Markdown search and the manifest still require authentication. MCP uses neither cookies nor `k` for authentication.
 
 ## Protocol and security
 

@@ -187,7 +187,7 @@ describe("GET /search (the page)", () => {
     return (v && "data" in v ? v.data : v) as { state: string; q: string; hits: Array<{ id: number }>; retryMinutes: number };
   };
 
-  it("needs a login, and shows the search box for an empty query", async () => {
+  it("needs a login on a private site, and shows the search box for an empty query", async () => {
     expect(await load("/search?q=cooperation")).toMatchObject({ status: 302, location: "/login?next=%2Fsearch%3Fq%3Dcooperation" });
     const start = await load("/search", "john");
     expect(start.status).toBe(200);
@@ -369,6 +369,7 @@ describe("the search page revalidation", () => {
     expect(shouldRevalidate(args("/search", "/search?q=risk"))).toBe(true);
     // Rerun when ?lang= changes.
     expect(shouldRevalidate(args("/search?q=cooperation", "/search?q=cooperation&lang=en"))).toBe(true);
+    expect(shouldRevalidate(args("/search?q=cooperation", "/search?q=cooperation&after=1:123.000000:4"))).toBe(true);
     // Submitting a search reruns it even with the same query.
     expect(shouldRevalidate(args("/search?q=cooperation", "/search?q=cooperation", { formAction: "/search", formMethod: "GET" }))).toBe(true);
     // Changing the display language reruns the search because result languages change.

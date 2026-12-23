@@ -16,7 +16,7 @@ Halaman ini pertama-tama menjelaskan apa yang dapat Anda lakukan di tomola. Sete
 - **Menanyakan sikap, memilih sikap.** Orang yang mengunggah dapat menanyakan sikap pembaca. Misalnya, unggahan “Gambar buatan AI juga dapat disebut seni” dijadikan unggahan yang menanyakan sikap. Pembaca dapat memilih sikapnya dari “Setuju”, “Tidak setuju”, dan “Bukan keduanya”. Di halaman ini, unggahan yang menanyakan sikap disebut “pertanyaan”.
 - **Sikap dihitung tanpa menampilkan nama.** Yang terlihat oleh anggota hanya jumlah orang yang memilih tiap sikap. Siapa memilih sikap yang mana tidak ditampilkan di layar yang dilihat orang lain, dan tidak ada dalam data yang dibaca AI. Sikap yang Anda pilih disimpan sebagai catatan Anda, agar nanti Anda dapat mempertimbangkannya kembali. Pengelola pun tidak memeriksa catatan itu. Anda dapat menarik sikap Anda ataupun menghapus catatan itu kapan saja.
 - **Menulis alasan, menulis keberatan.** Anda dapat menulis alasan sikap Anda sebagai balasan. Nama pengguna Anda ditampilkan pada balasan. Jika Anda keberatan terhadap cara pertanyaan itu sendiri dirumuskan, Anda dapat menulis keberatan itu sebagai balasan. Anda juga dapat membuat sendiri pertanyaan dengan rumusan lain.
-- **Siapa pun dapat membaca. Untuk menulis, Anda perlu login.** Orang yang belum login juga dapat membaca unggahan dan terjemahannya. Untuk menulis, mencari, menekan “Wawasan baru”, dan memilih sikap, Anda perlu login.
+- **Siapa pun dapat membaca. Untuk menulis, Anda perlu login.** Orang yang belum login juga dapat membaca unggahan dan terjemahannya serta mencari kata di dalamnya. Untuk menulis, menekan “Wawasan baru”, atau memilih sikap, Anda perlu login.
 
 ## 2. Teks asli menjadi dasar
 

@@ -167,7 +167,7 @@ describe("combined results", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const row = await topic("fallbackneedle");
-      for (const failure of [new BudgetPausedError("stopped", new Date(), "embed"), new LlmError("unavailable", "offline"), new ApiError({ status: 503, message: "Provider unavailable" }), new DOMException("Timed out", "TimeoutError"), new TypeError("fetch failed")]) {
+      for (const failure of [new BudgetPausedError("stopped", new Date(), "embed"), new LlmError("unavailable", "offline"), new ApiError({ status: 503, message: "Provider unavailable for fallbackneedle" }), new DOMException("Timed out", "TimeoutError"), new TypeError("fetch failed")]) {
         const embed = vi.fn(async () => { throw failure; });
         const result = await combinedSearch(db, "fallbackneedle", { ...opts, llm: { ...llm, embeddingEngine: { ...engine, embed } } });
         expect(result.literalOnly).toBe(true);
@@ -180,7 +180,6 @@ describe("combined results", () => {
       expect(embed).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(6);
       const warnings = warn.mock.calls.flat().join("\n");
-      expect(warnings).toContain("Provider unavailable");
       expect(warnings).not.toContain("fallbackneedle");
       expect(warnings).not.toContain("no-literal-results");
     } finally {

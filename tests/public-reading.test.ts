@@ -155,13 +155,15 @@ describe("public reading configuration and browser boundaries", () => {
       const request = h.request(`${path}?lang=en&peek=1`);
       const { element } = await render(request);
       const headerData = await layout.loader(h.args(request));
-      const routes = withShellLabels([{ path: "/", element: routeElement(layout.default, { loaderData: headerData }), children: [{ ...(path === "/" ? { index: true as const } : { path: path.slice(1) }), element }] }]);
+      const routes = withShellLabels([{ path: "/", element: routeElement(layout.default, { loaderData: headerData }), children: [{ ...(path === "/" ? { index: true as const } : { path: path.slice(1) }), element }] }], { publicReading: true });
       const context = await createStaticHandler(routes).query(request) as StaticHandlerContext;
       const router = createStaticRouter(routes, context);
       const html = renderToStaticMarkup(createElement(StaticRouterProvider, { router, context, hydrate: false }));
       expect(html).toContain("@writer");
+      expect(html).toContain('action="/search"');
+      expect(html).toContain('href="/search"');
       expect(html).toContain(messageMarkup(m.login_title()));
-      expect(html).not.toMatch(/href="\/u\/|data-member-menu|data-admin-menu|role="search"|<textarea|action="\/(?:vote|stance|follow)|name="intent"/);
+      expect(html).not.toMatch(/href="\/u\/|data-member-menu|data-admin-menu|<textarea|action="\/(?:vote|stance|follow)|name="intent"/);
       expect(html).not.toMatch(/href="\/(?:settings|moderation|following|notifications|t\/new)/);
       for (const id of Object.values(h.ids)) expect(html).not.toContain(id);
       if (!path.endsWith("objections")) {
@@ -236,7 +238,7 @@ describe("public reading configuration and browser boundaries", () => {
 
   it("keeps all excluded screens behind login", async () => {
     vi.stubEnv("PUBLIC_READING", "1");
-    const routes = ["search", "member-page", "introductions", "following", "notifications", "settings", "drafts", "moderation", "mod", "admin-roles"];
+    const routes = ["member-page", "introductions", "following", "notifications", "settings", "drafts", "moderation", "mod", "admin-roles"];
     for (const name of routes) {
       const mod = await import(`../app/routes/${name}.tsx`);
       expect(await h.outcome(async () => (await mod.loader(h.args(h.request(`/${name}`), { handle: "writer" })))), name).toMatchObject({ status: 302 });

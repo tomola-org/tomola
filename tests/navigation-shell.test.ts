@@ -59,6 +59,11 @@ it.each([["/", "/"], ["/a/ja", "/"], ["/villages", "/villages"], ["/v/shell-join
   expect(html).toMatch(new RegExp(`<a(?=[^>]*href="${destination}")(?=[^>]*aria-current="page")[^>]*>`));
 });
 
+it("omits guest search when public reading is off", async () => {
+  const html = await renderInRouter(() => createElement(GuestHeader), "/why", undefined, { publicReading: false });
+  expect(html).not.toMatch(/(?:action|href)="\/search"/);
+});
+
 it("leaves the drawer out of the header on a chat screen, where the chat's own head carries it", async () => {
   expect(await member("/v/shell-joined/chat")).not.toContain("data-navigation-drawer");
 });

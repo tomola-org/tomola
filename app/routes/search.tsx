@@ -11,11 +11,12 @@ import { ListMeta } from "~/components/list-meta";
 import { LocalTime } from "~/components/local-time";
 import { PageHeader } from "~/components/page-header";
 import { AuthorLink } from "~/components/author-link";
-import { requireMember } from "~/lib/auth/session.server";
+import { getReader } from "~/lib/auth/session.server";
 import { displayLangFor, langCarry, screenReadLangsFor, villageReaderFor } from "~/lib/display-lang.server";
+import { setCarriedLang } from "~/lib/reading-lang";
 import { languageLabel } from "~/lib/language-label";
-import { combinedHits, combinedSearch, type CombinedHit } from "~/lib/combined-search.server";
-import { hitMemberLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
+import { combinedHits, parseLiteralCursor, screenSearch, type CombinedHit } from "~/lib/combined-search.server";
+import { hitIpLimit, hitMemberLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
 import { checkQuery, MAX_QUERY_LENGTH } from "~/lib/search";
 import { searchMembers } from "~/lib/member-search.server";
 import { searchVillages } from "~/lib/village-search.server";
@@ -25,10 +26,10 @@ import { villagesEnabled } from "~/lib/villages-enabled.server";
 import { villageName, villagePath } from "~/lib/village-name";
 import { m } from "~/paraglide/messages.js";
 
-// Post search combines independent literal matches with semantic neighbors, at most 20.
-// Count one request toward the shared search limit; an unavailable embedding leaves literal results usable.
+const PAGE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
+
 export function headers({ loaderHeaders }: Route.HeadersArgs) {
-  const out = new Headers({ "Cache-Control": "private, no-store" });
+  const out = new Headers(PAGE_HEADERS);
   for (const name of ["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"]) {
     const value = loaderHeaders.get(name);
     if (value !== null) out.set(name, value);
@@ -36,18 +37,16 @@ export function headers({ loaderHeaders }: Route.HeadersArgs) {
   return out;
 }
 
-// Every loader call embeds the query at a cost and increments the search count. React Router revalidates the current loader after actions elsewhere, such as header controls,
-// so skip revalidation after other actions or navigation with unchanged ?q= and ?lang=. Revalidate only
-// on search submission from the header or page, including repeated identical queries, or display-language changes that alter the results' language.
+// Unrelated actions should neither spend a search allowance nor repeat a paid embedding.
 export function shouldRevalidate({ currentUrl, nextUrl, formAction, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) {
   if (formAction === "/search") return defaultShouldRevalidate;
-  const same =
-    currentUrl.pathname === nextUrl.pathname && currentUrl.searchParams.get("q") === nextUrl.searchParams.get("q") && currentUrl.searchParams.get("lang") === nextUrl.searchParams.get("lang") && currentUrl.searchParams.get("village") === nextUrl.searchParams.get("village");
+  const same = currentUrl.pathname === nextUrl.pathname &&
+    ["q", "lang", "rl", "village", "after"].every(key => currentUrl.searchParams.get(key) === nextUrl.searchParams.get(key));
   return same ? false : defaultShouldRevalidate;
 }
 
 export function meta({}: Route.MetaArgs) {
-  return [{ title: m.search_title() }];
+  return [{ title: m.search_title() }, { name: "robots", content: "noindex" }];
 }
 
 type SearchState = {
@@ -59,46 +58,64 @@ type SearchState = {
   literalOnly: boolean;
   lang: string;
   carryLang: string | null;
-  // Minutes to wait when rate_limited.
+  reader: boolean;
+  next: string | null;
   villageScope?: string | null;
   retryMinutes: number;
 };
-const view = (state: SearchState["state"], q: string, extra: Partial<Omit<SearchState, "state" | "q">> = {}): SearchState => ({ state, q, hits: [], members: [], villages: [], literalOnly: false, lang: "", carryLang: null, retryMinutes: 0, ...extra });
+type SearchContext = Pick<SearchState, "lang" | "carryLang" | "reader" | "villageScope">;
+const view = (state: SearchState["state"], q: string, extra: SearchContext & Partial<SearchState>): SearchState => ({
+  state, q, hits: [], members: [], villages: [], literalOnly: false, next: null, retryMinutes: 0, ...extra,
+});
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { user, db, profile } = await requireMember(request);
-  const language = { lang: displayLangFor(request, profile), carryLang: langCarry(request), villageScope: new URL(request.url).searchParams.get("village") };
-  const raw = new URL(request.url).searchParams.get("q") ?? "";
-  if (raw.trim() === "") return view("start", "", language);
+  const { user, db, profile } = await getReader(request);
+  const params = new URL(request.url).searchParams;
+  const villageScope = params.get("village");
+  const context = { lang: displayLangFor(request, profile), carryLang: langCarry(request), villageScope, reader: !user };
+  const raw = params.get("q") ?? "";
+  if (raw.trim() === "") return view("start", "", context);
   const checked = checkQuery(raw);
   // For overlong queries, return only the allowed prefix to the input field.
-  if (!checked.ok) return data(view("too_long", [...raw].slice(0, MAX_QUERY_LENGTH).join(""), language), { status: 400 });
-  const rate = await hitMemberLimit(db, "search", user.id);
-  if (!rate.allowed) {
-    return data(view("rate_limited", checked.query, { ...language, retryMinutes: Math.max(1, Math.ceil(rate.retryAfterSeconds / 60)) }), {
+  if (!checked.ok) return data(view("too_long", [...raw].slice(0, MAX_QUERY_LENGTH).join(""), context), { status: 400 });
+  const cursor = params.get("after");
+  const after = cursor === null ? null : parseLiteralCursor(cursor);
+  if (cursor !== null && !after) throw data("Invalid cursor", { status: 400, headers: PAGE_HEADERS });
+  const rate = user ? await hitMemberLimit(db, "search", user.id) : await hitIpLimit(db, request, "public-search");
+  if (rate && !rate.allowed) {
+    return data(view("rate_limited", checked.query, { ...context, retryMinutes: Math.max(1, Math.ceil(rate.retryAfterSeconds / 60)) }), {
       status: 429,
       headers: rateLimitHeaders(rate),
     });
   }
-  const villageScope = new URL(request.url).searchParams.get("village");
   const villageId = villageScope ? await searchVillageId(db, villageScope) : null;
-  if (villageScope && !villageId) return view("results", checked.query, { ...language, hits: [] });
-  const opts = { ...(villageId ? { villageId } : {}), readLangs: screenReadLangsFor(request, profile), displayLang: language.lang, carryLang: language.carryLang };
-  const result = await combinedSearch(db, checked.query, opts);
+  if (villageScope && !villageId) return view("results", checked.query, context);
+  const opts = { ...(villageId ? { villageId } : {}), readLangs: screenReadLangsFor(request, profile), displayLang: context.lang, carryLang: context.carryLang };
+  const result = await screenSearch(db, checked.query, opts, !!user, after);
   const hits = await combinedHits(db, checked.query, result, opts);
-  const members = villageScope === null ? await searchMembers(db, checked.query) : [];
-  const villages = villageScope === null && villagesEnabled() ? await localizeVillages(db, await searchVillages(db, checked.query, language.lang), villageReaderFor(request, profile)) : [];
-  return view("results", checked.query, { hits, members, villages, literalOnly: result.literalOnly, lang: opts.displayLang, carryLang: opts.carryLang, villageScope });
+  const directory = villageScope === null && !after;
+  const members = directory && user ? await searchMembers(db, checked.query) : [];
+  const villages = directory && villagesEnabled() ? await localizeVillages(db, await searchVillages(db, checked.query, context.lang), villageReaderFor(request, profile)) : [];
+  let next = null;
+  if (result.next) {
+    const query = new URLSearchParams({ q: checked.query, after: result.next });
+    if (villageScope !== null) query.set("village", villageScope);
+    setCarriedLang(query, context.carryLang);
+    next = `/search?${query}`;
+  }
+  return view("results", checked.query, { ...context, hits, members, villages, literalOnly: result.literalOnly, next });
 }
 
 export default function Search({ loaderData }: Route.ComponentProps) {
-  const { state, q, hits, members, villages, retryMinutes, literalOnly, lang, carryLang } = loaderData;
+  const { state, q, hits, members, villages, retryMinutes, literalOnly, lang, carryLang, reader, next } = loaderData;
+  const language = new URLSearchParams();
+  setCarriedLang(language, carryLang);
   return (
     <main className="space-y-4">
-      <PageHeader title={m.search_title()} purpose={m.search_purpose()} />
+      <PageHeader title={m.search_title()} purpose={reader ? m.search_public_purpose() : m.search_purpose()} />
       <Form method="get" action="/search" role="search" className="flex gap-2">
-          {loaderData.villageScope && <input type="hidden" name="village" value={loaderData.villageScope} />}
-        {carryLang && <input type="hidden" name="lang" value={carryLang} />}
+        {loaderData.villageScope && <input type="hidden" name="village" value={loaderData.villageScope} />}
+        {[...language].map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
         <Input
           type="search"
           name="q"
@@ -118,7 +135,7 @@ export default function Search({ loaderData }: Route.ComponentProps) {
         <section aria-labelledby="search-villages-heading" className="space-y-2">
           <h2 id="search-villages-heading" className="heading-2">{m.search_villages()}</h2>
           <ul className="divide-y">
-            {villages.map(village => <li key={village.slug} className="topic-row"><Link to={`${villagePath(village.slug)}${carryLang ? `?${new URLSearchParams({ lang })}` : ""}`} title={villageNameTitle(village)} dir="auto" className="link-ui">{villageName(village)}</Link></li>)}
+            {villages.map(village => <li key={village.slug} className="topic-row"><Link to={`${villagePath(village.slug)}${carryLang ? `?${language}` : ""}`} title={villageNameTitle(village)} dir="auto" className="link-ui">{villageName(village)}</Link></li>)}
           </ul>
         </section>
       )}
@@ -134,15 +151,16 @@ export default function Search({ loaderData }: Route.ComponentProps) {
         <section className="space-y-2">
           <h2 className="heading-2">{m.search_results_for({ q, count: hits.length })}</h2>
           {literalOnly && <p role="status">{m.search_literal_only()}</p>}
-          {hits.length === 0 ? <p className="ui-help text-muted-foreground">{m.search_no_results()}</p> : <HitList hits={hits} />}
-          <a className="link-ui text-sm" href={`/search.md?${new URLSearchParams({ q, ...(carryLang ? { lang } : {}) })}`}>{m.search_markdown()}</a>
+          {hits.length === 0 ? <p className="ui-help text-muted-foreground">{m.search_no_results()}</p> : <HitList hits={hits} reader={reader} />}
+          {next && <p><Link className="link-ui" rel="next" to={next}>{m.search_more_literal()}</Link></p>}
+          {!reader && <a className="link-ui text-sm" href={`/search.md?${new URLSearchParams({ q, ...(carryLang ? { lang } : {}) })}`}>{m.search_markdown()}</a>}
         </section>
       )}
     </main>
   );
 }
 
-function HitList({ hits }: { hits: CombinedHit[] }) {
+function HitList({ hits, reader }: { hits: CombinedHit[]; reader: boolean }) {
   return (
     <ul className="divide-y">
       {hits.map((hit) => {
@@ -160,7 +178,7 @@ function HitList({ hits }: { hits: CombinedHit[] }) {
             { key: "language", badge: true, content: <Tooltip><TooltipTrigger render={<Badge variant="secondary" />}>
               {languageLabel(hit.lang)}
             </TooltipTrigger><TooltipContent role="tooltip">{m.search_original_lang()}</TooltipContent></Tooltip> },
-            !!hit.authorHandle && { key: "author", content: <AuthorLink handle={hit.authorHandle} name={hit.authorName} /> },
+            !!hit.authorHandle && { key: "author", content: <AuthorLink reader={reader} handle={hit.authorHandle} name={hit.authorName} /> },
             !!translation && { key: "translation", badge: true, content: <TranslationLabel kind={translation.kind} engine={translation.engine} model={translation.model} fallback={translation.fallback} stale={translation.stale} structureMismatch={translation.structureMismatch || hit.title.translation?.structureMismatch} /> },
             (hit.title.pending || hit.excerpt.pending) && { key: "pending", content: <span className="ui-meta"><PendingText short wait={hit.wait} /></span> },
             hit.excerpt.unavailable && { key: "unavailable", content: <span role="status" className="ui-meta">{m.translation_unavailable()}</span> },

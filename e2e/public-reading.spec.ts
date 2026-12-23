@@ -13,6 +13,34 @@ test("private reading keeps the home and Markdown behind authentication", async 
   expect((await page.request.get("/home.md")).status()).toBe(401);
 });
 
+test("a public reader opens word search from the header on narrow and wide screens", async ({ page }) => {
+  await page.setExtraHTTPHeaders(clientHeaders("192.0.2.93"));
+  await page.goto("/?lang=en");
+  const header = page.getByRole("banner");
+  for (const width of [320, 390, 640, 704, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(width < 640 ? header.locator('a[href="/search"]') : header.getByRole("searchbox")).toBeVisible();
+    expect(await header.evaluate(element => {
+      const controls = [...element.querySelectorAll('a[href="/search"], input[name="q"], [role="combobox"], a[href^="/login"]')]
+        .map(control => control.getBoundingClientRect()).filter(box => box.width > 0);
+      const centers = controls.map(box => box.y + box.height / 2);
+      return controls.length === 3 && Math.max(...centers) - Math.min(...centers) <= 1 &&
+        controls.every(box => box.left >= 0 && box.right <= innerWidth);
+    })).toBe(true);
+  }
+  await header.getByRole("searchbox").fill("guest-search");
+  await header.getByRole("searchbox").press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === "/search" && url.searchParams.get("q") === "guest-search");
+  await expect(page.locator('main a[href^="/search.md"]')).toHaveCount(0);
+  const response = await page.reload();
+  expect(response?.headers()["cache-control"]).toContain("no-store");
+  expect(response?.headers()["x-robots-tag"]).toBe("noindex");
+  await page.setViewportSize({ width: 320, height: 800 });
+  await header.locator('a[href="/search"]').click();
+  await expect(page).toHaveURL(url => url.pathname === "/search" && !url.searchParams.has("q"));
+  await expect(page.getByRole("main").getByRole("searchbox")).toBeEditable();
+});
+
 test("a public reader opens posts and originals and logs in with a return path", async ({ browser }) => {
   test.setTimeout(180_000);
   const memberContext = await browser.newContext({ extraHTTPHeaders: clientHeaders("192.0.2.91") });

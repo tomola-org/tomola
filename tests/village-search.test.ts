@@ -177,10 +177,17 @@ describe("village results on the search screen", () => {
     expect(html).not.toContain("search-villages-heading");
   });
 
-  it("requires membership in both reading modes and respects the feature flag", async () => {
+  it("limits guest matches to directory villages and respects the reading and village flags", async () => {
     for (const publicReading of ["", "1"]) {
       vi.stubEnv("PUBLIC_READING", publicReading);
-      expect(await h.outcome(() => route.loader(h.args(h.request("/search?q=Fieldwork"))))).toMatchObject({ status: 302, location: "/login?next=%2Fsearch%3Fq%3DFieldwork" });
+      const guest = () => route.loader(h.args(h.request("/search?q=Fieldwork")));
+      if (publicReading) {
+        const screen = dataOf(await guest());
+        expect(screen.villages.map(v => v.slug)).toEqual(["fieldwork", "description"]);
+        expect(screen.members).toEqual([]);
+      } else {
+        expect(await h.outcome(guest)).toMatchObject({ status: 302, location: "/login?next=%2Fsearch%3Fq%3DFieldwork" });
+      }
       expect(await h.outcome(() => route.loader(h.args(h.request("/search?q=Fieldwork", { as: "not_enrolled" }))))).toMatchObject({ status: 302 });
     }
     vi.stubEnv("PUBLIC_READING", "");

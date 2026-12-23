@@ -1,11 +1,10 @@
 import { ApiError } from "@google/genai";
-import { and, asc, desc, eq, isNotNull, isNull, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, notExists, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./db/client.server";
 import { entries, profiles, translations } from "./db/schema";
 import { retainedAuthorColumn } from "./deleted-member.server";
 import { isStale, type ShownKind } from "./display";
-import { safeErrorText } from "./error-text.server";
 import type { Lang, SourceLang } from "./languages";
 import { BudgetPausedError, LlmError } from "./llm/index.server";
 import { FLAG_STRUCTURE_MISMATCH, HIDDEN_PRIMARY_FLAGS } from "./llm/flags";
@@ -44,8 +43,9 @@ const HTML_COMMENT = "<!--[\\s\\S]*?-->";
 const HTML_TAG = "</?[A-Za-z][A-Za-z0-9:_-]*(?:\\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\\s*=\\s*(?:[^\\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?)*\\s*/?>";
 const searchableBody = (text: SQLWrapper) => sql<string>`regexp_replace(regexp_replace(${text}, ${HTML_COMMENT}, ' ', 'g'), ${HTML_TAG}, ' ', 'g')`;
 
-export function literalSearchQuery(db: Db, query: string, opts: Pick<SearchOptions, "readLangs" | "displayLang" | "limit"> & { villageId?: string; excludedAuthorIds?: readonly string[] }) {
-  const topic = alias(entries, "literal_topic");
+type LiteralOptions = Pick<SearchOptions, "readLangs" | "displayLang" | "limit" | "villageId"> & { excludedAuthorIds?: readonly string[] };
+
+function literalMatch(db: Db, query: string, opts: LiteralOptions) {
   const rank = translationRank();
   const picked = (field: "title" | "body") => db.select({
     text: translations.text, kind: translations.kind, engine: translations.engine,
@@ -64,7 +64,25 @@ export function literalSearchQuery(db: Db, query: string, opts: Pick<SearchOptio
   const translatedTitle = sql`(${entries.kind} = 'topic' and ${holds(title.text)})`;
   const ownBody = holds(searchableBody(entries.body));
   const translatedBody = holds(searchableBody(body.text));
+  return { title, body, ownTitle, translatedTitle, ownBody, matches: or(ownTitle, translatedTitle, ownBody, translatedBody)! };
+}
+
+// Keep PostgreSQL's sub-millisecond precision across pages, including ties broken by ID.
+export type LiteralCursor = { rank: number; epoch: string; id: number };
+export function parseLiteralCursor(value: string): LiteralCursor | null {
+  const parts = /^([01]):(-?\d{1,13}\.\d{6}):([1-9]\d{0,15})$/.exec(value);
+  if (!parts || !Number.isSafeInteger(Number(parts[3]))) return null;
+  return { rank: Number(parts[1]), epoch: parts[2], id: Number(parts[3]) };
+}
+
+export function literalSearchQuery(db: Db, query: string, opts: LiteralOptions, page?: { after: LiteralCursor | null }) {
+  const topic = alias(entries, "literal_topic");
+  const { title, body, ownTitle, translatedTitle, ownBody, matches } = literalMatch(db, query, opts);
+  const rank = sql`case when ${ownTitle} or ${translatedTitle} then 1 else 0 end`;
+  const epoch = sql`extract(epoch from ${entries.createdAt})`;
+  const after = page?.after;
   return db.select({
+    epoch: sql<string>`${epoch}::text`,
     id: entries.id, createdAt: entries.createdAt, kind: entries.kind,
     threadId: sql<number>`coalesce(${entries.threadId}, ${entries.id})`,
     lang: entries.lang, langCode: entries.langCode, title: entries.title, body: entries.body, sourceHash: entries.sourceHash,
@@ -86,14 +104,19 @@ export function literalSearchQuery(db: Db, query: string, opts: Pick<SearchOptio
       isNull(entries.deletedAt), isNull(entries.hiddenAt), eq(topic.kind, "topic"),
       isNull(topic.deletedAt), isNull(topic.hiddenAt), publicTopicPlace(topic), opts.villageId ? eq(topic.villageId, opts.villageId) : undefined,
       opts.excludedAuthorIds?.length ? notInArray(entries.authorId, [...opts.excludedAuthorIds]) : undefined,
-      or(ownTitle, translatedTitle, ownBody, translatedBody),
+      matches,
+      after ? sql`(${rank}, ${epoch}, ${entries.id}) < (${after.rank}, ${after.epoch}::numeric, ${after.id})` : undefined,
     ))
-    .orderBy(sql`case when ${ownTitle} or ${translatedTitle} then 0 else 1 end`, desc(entries.createdAt), desc(entries.id))
-    .limit(Math.min(opts.limit ?? SEARCH_LIMIT, SEARCH_LIMIT));
+    .orderBy(desc(rank), desc(entries.createdAt), desc(entries.id))
+    .limit(page ? SEARCH_LIMIT + 1 : Math.min(opts.limit ?? SEARCH_LIMIT, SEARCH_LIMIT));
 }
 
-export async function findLiteral(db: Db, query: string, opts: Pick<SearchOptions, "readLangs" | "displayLang" | "limit"> & { villageId?: string; excludedAuthorIds?: readonly string[] }): Promise<CombinedFound[]> {
-  return (await literalSearchQuery(db, query, opts)).map(({ matchField, matchOriginal, matchText, titleTranslation, bodyTranslation, ...row }) => {
+export async function findLiteral(db: Db, query: string, opts: LiteralOptions): Promise<CombinedFound[]> {
+  return literalResults(await literalSearchQuery(db, query, opts), opts);
+}
+
+function literalResults(rows: Awaited<ReturnType<typeof literalSearchQuery>>, opts: LiteralOptions): CombinedFound[] {
+  return rows.map(({ epoch: _epoch, matchField, matchOriginal, matchText, titleTranslation, bodyTranslation, ...row }) => {
     const tr = matchOriginal ? null : matchField === "title" ? titleTranslation : bodyTranslation;
     return {
       ...row, threadId: Number(row.threadId),
@@ -115,21 +138,43 @@ function semanticUnavailable(error: unknown): boolean {
     || (error instanceof TypeError && error.message === "fetch failed");
 }
 
-// Explicitly opt in here. API/MCP callers of searchFound keep their semantic contract.
-// Neither path applies a rate limit: the authenticated entry point counts the request once.
+// Markdown keeps one shared limit. Only the browser has separate pages and a semantic section.
 export async function combinedSearch(db: Db, query: string, opts: SearchOptions): Promise<CombinedResults> {
   const limit = Math.min(opts.limit ?? SEARCH_LIMIT, SEARCH_LIMIT);
   const literal = await findLiteral(db, query, { ...opts, limit });
-  let semantic: SearchFound[];
+  const semantic = await semanticResults(db, query, { ...opts, limit });
+  const ids = new Set(literal.map(row => row.id));
+  return { found: [...literal, ...(semantic ?? []).filter(row => !ids.has(row.id))].slice(0, limit), literalOnly: semantic === null };
+}
+
+async function semanticResults(db: Db, query: string, opts: Parameters<typeof searchFound>[2]) {
   try {
-    semantic = await searchFound(db, query, { limit, llm: opts.llm, villageId: opts.villageId });
+    return await searchFound(db, query, opts);
   } catch (error) {
     if (!semanticUnavailable(error)) throw error;
-    console.warn("[search] unavailable: " + safeErrorText(error));
-    return { found: literal, literalOnly: true };
+    // A provider's error message may echo the submitted query.
+    console.warn("[search] semantic search unavailable");
+    return null;
   }
-  const ids = new Set(literal.map(row => row.id));
-  return { found: [...literal, ...semantic.filter(row => !ids.has(row.id))].slice(0, limit), literalOnly: false };
+}
+
+export async function screenSearch(db: Db, query: string, opts: SearchOptions, member: boolean, after: LiteralCursor | null) {
+  const rows = await literalSearchQuery(db, query, opts, { after });
+  const last = rows[SEARCH_LIMIT - 1];
+  const next = rows.length > SEARCH_LIMIT ? `${last.matchField === "title" ? 1 : 0}:${last.epoch}:${last.id}` : null;
+  const found = literalResults(rows.slice(0, SEARCH_LIMIT), opts);
+  if (!member || after) return { found, next, literalOnly: false };
+
+  // Exclude the displayed IDs even if a post changes while the query is being embedded.
+  // Only a full page with more matches needs the literal predicate on each neighbor.
+  let nonLiteral = found.length ? notInArray(entries.id, found.map(row => row.id)) : undefined;
+  if (next) {
+    const { title, body, matches } = literalMatch(db, query, opts);
+    nonLiteral = and(nonLiteral, notExists(db.select({ one: sql`1` }).from(sql`(select 1) as candidate`)
+      .leftJoinLateral(title, sql`true`).leftJoinLateral(body, sql`true`).where(matches)));
+  }
+  const semantic = await semanticResults(db, query, { llm: opts.llm, villageId: opts.villageId, nonLiteral });
+  return { found: [...found, ...(semantic ?? [])], next, literalOnly: semantic === null };
 }
 
 // Parse only a bounded window around the match, even when it occurs deep in a long body.

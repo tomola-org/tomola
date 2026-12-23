@@ -3,20 +3,19 @@ import { pathWithoutNoticeParams } from "~/lib/notice-params";
 import { useShellLabels } from "~/lib/use-shell-labels";
 import { Form, Link, useLocation, useRouteLoaderData } from "react-router";
 import { Button, buttonVariants } from "./ui/button";
-import { Input } from "./ui/input";
+import { HeaderSearchForm, HeaderSearchLink } from "./header-search";
 import { CountBadge } from "./unread";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "./ui/dropdown-menu";
 import { Tooltip, TooltipTrigger, TooltipContent } from "./ui/tooltip";
 import { LANG_LABELS } from "~/lib/languages";
 import { useEnabledLangs } from "~/lib/use-enabled-langs";
 import { selectUiLocale } from "~/lib/http/locale-selection";
-import { MAX_QUERY_LENGTH } from "~/lib/search";
 import type { loader } from "~/routes/member-layout";
 import type { loader as topicNewLoader } from "~/routes/topic-new";
 import { m } from "~/paraglide/messages.js";
 import { getLocale } from "~/paraglide/runtime.js";
 import { NavigationDrawer } from "./navigation-drawer";
-import { Bell, ChevronDown, Eye, PenLine, Search } from "lucide-react";
+import { Bell, ChevronDown, Eye, PenLine } from "lucide-react";
 import { navigationSection, villageWritingHref } from "~/lib/navigation";
 import { withSettingsReturn } from "~/lib/settings-return";
 
@@ -54,13 +53,9 @@ export function MemberHeader({ data, sideNavigation = false, whyLink = false }: 
       <Link to="/" aria-current={current === "home" && "page"} className="logo"><span aria-hidden /><span>{labels.site_name}</span></Link>
       <div className="member-header-reading">
       {whyLink && <Link to="/why" aria-current={location.pathname === "/why" ? "page" : undefined} className="link-ui shrink-0 text-sm">{labels.footer_why}</Link>}
-      <Form method="get" action="/search" role="search" className="hidden min-w-8 flex-1 sm:flex">
-        <Input type="search" name="q" maxLength={MAX_QUERY_LENGTH} placeholder={labels.nav_search_placeholder} aria-label={labels.nav_search_label} className="h-6 w-full" />
-      </Form>
+      <HeaderSearchForm />
       </div>
-      <Tooltip><TooltipTrigger render={<Link to="/search" aria-label={labels.nav_search_label} className="ms-auto flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-muted sm:hidden" />}>
-        <Search aria-hidden="true" className="size-5" />
-      </TooltipTrigger><TooltipContent role="tooltip">{labels.nav_search_label}</TooltipContent></Tooltip>
+      <Tooltip><TooltipTrigger render={<HeaderSearchLink />} /><TooltipContent role="tooltip">{labels.nav_search_label}</TooltipContent></Tooltip>
       <Tooltip><TooltipTrigger render={<Link to="/notifications" aria-current={current === "notifications" ? "page" : undefined} aria-label={data.unreadNotifications ? `${labels.nav_notifications} · ${m.nav_notifications_unread({ count: data.unreadNotifications >= 100 ? "99+" : data.unreadNotifications })}` : labels.nav_notifications} className="flex h-8 shrink-0 items-center gap-0.5 rounded-sm px-1 hover:bg-muted" />}>
         <Bell aria-hidden="true" className="size-5" />
         <CountBadge count={data.unreadNotifications} label={m.nav_notifications_unread({ count: data.unreadNotifications >= 100 ? "99+" : data.unreadNotifications })} tone="strong" />

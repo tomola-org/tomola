@@ -2,7 +2,7 @@ import { loadDisplayNames, selectDisplayName } from "./display-names.server";
 import { publicTopicPlace } from "~/lib/visibility.server";
 import { retainedAuthorColumn } from "./deleted-member.server";
 import { replyPagesOf } from "~/lib/thread-page.server";
-import { and, eq, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "~/lib/db/client.server";
 import { entries, entryEmbeddings, profiles, villages } from "~/lib/db/schema";
@@ -72,7 +72,7 @@ export type SearchFound = {
 };
 
 // Top limit visible, undeleted posts by similarity.
-export async function findSimilar(db: Db, vector: readonly number[], model: string, limit: number = SEARCH_LIMIT, villageId?: string, excludedAuthorIds: readonly string[] = [], crossOwnerId?: string): Promise<SearchFound[]> {
+export async function findSimilar(db: Db, vector: readonly number[], model: string, limit: number = SEARCH_LIMIT, villageId?: string, excludedAuthorIds: readonly string[] = [], crossOwnerId?: string, nonLiteral?: SQL): Promise<SearchFound[]> {
   const topic = alias(entries, "topic");
   const literal = JSON.stringify(vector);
   // HNSW first retrieves ef_search candidates (default 40), then filters models/deletions. Old-model or
@@ -105,7 +105,7 @@ export async function findSimilar(db: Db, vector: readonly number[], model: stri
       .innerJoin(entries, eq(entries.id, entryEmbeddings.entryId))
       .innerJoin(topic, eq(topic.id, sql`coalesce(${entries.threadId}, ${entries.id})`))
       .leftJoin(profiles, eq(profiles.userId, entries.authorId))
-      .where(and(eq(entryEmbeddings.model, model), isNull(entries.deletedAt), isNull(entries.hiddenAt), isNull(topic.deletedAt), isNull(topic.hiddenAt), publicTopicPlace(topic), villageId ? eq(topic.villageId, villageId) : undefined, excludedAuthorIds.length ? notInArray(entries.authorId, [...excludedAuthorIds]) : undefined,
+      .where(and(eq(entryEmbeddings.model, model), nonLiteral, isNull(entries.deletedAt), isNull(entries.hiddenAt), isNull(topic.deletedAt), isNull(topic.hiddenAt), publicTopicPlace(topic), villageId ? eq(topic.villageId, villageId) : undefined, excludedAuthorIds.length ? notInArray(entries.authorId, [...excludedAuthorIds]) : undefined,
         crossOwnerId ? and(eq(entries.authorId, crossOwnerId), eq(entries.kind, "topic"), eq(entries.nushiDisabled, false),
           sql`exists (select 1 from ${villages} where ${villages.id} = ${entries.villageId} and ${villages.kind} in ('open', 'invite_public') and ${villages.endedAt} is null and ${villages.nushiEnabled} is distinct from false)`) : undefined))
       .orderBy(distance)
@@ -149,10 +149,10 @@ export function closeResults(found: readonly SearchFound[], query: string): Sear
 
 // Embed a checkQuery-validated query and find similar posts without display rules; twins expose originals.
 // Stopped budget throws BudgetPausedError; engine failure throws LlmError. Caller shows temporary search unavailability.
-export async function searchFound(db: Db, query: string, opts: { limit?: number; llm?: LlmOptions; villageId?: string } = {}): Promise<SearchFound[]> {
+export async function searchFound(db: Db, query: string, opts: { limit?: number; llm?: LlmOptions; villageId?: string; nonLiteral?: SQL } = {}): Promise<SearchFound[]> {
   const engine = opts.llm?.embeddingEngine ?? resolveEmbeddingEngine(opts.llm?.env);
   const out = await embed(db, { text: query, task: "query" }, { ...opts.llm, embeddingEngine: engine });
-  return closeResults(await findSimilar(db, out.vector, engine.model, opts.limit ?? SEARCH_LIMIT, opts.villageId), query);
+  return closeResults(await findSimilar(db, out.vector, engine.model, opts.limit ?? SEARCH_LIMIT, opts.villageId, [], undefined, opts.nonLiteral), query);
 }
 
 // Search and apply reader display-language rules for the screen.

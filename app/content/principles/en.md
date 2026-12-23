@@ -15,7 +15,7 @@ This page first explains what you can do on tomola. Then it explains, in order, 
 - **Ask for positions, and choose one.** A person who posts can ask readers for their position. For example, they can make "A picture made by AI can be called art" a post that asks for positions. Readers can choose "agree", "disagree" or "neither". On this page, a post that asks for positions is called a "question".
 - **Positions are counted without names.** Members see only how many people chose each position. Who chose which position is not shown on the screens other people see or in the data AI reads. The position you chose is kept as your own record, so that you can reconsider it later. The operator does not look into that record either. You can withdraw your position or delete the record at any time.
 - **Write your reasons, or an objection.** You can write the reasons for your position as a reply. Your username appears on replies. If you object to how the question itself is framed, you can write that objection as a reply. You can also post a question of your own that frames it differently.
-- **Anyone can read. You log in to write.** People who are not logged in can also read posts and their translations. You need to log in to write, search, mark a post "Insightful" or choose a position.
+- **Anyone can read. You log in to write.** People who are not logged in can also read posts and their translations, and search them by words. You need to log in to write, mark a post "Insightful" or choose a position.
 
 ## 2. The original is the source
 
