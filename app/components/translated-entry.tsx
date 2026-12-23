@@ -151,15 +151,8 @@ export function TranslatedEntry({
   }, [showing, showingOlder, location.pathname, location.search]);
   const shownTitle = showing?.title ?? showingOlder?.title ?? null;
   const shownHeadline = showing?.headline ?? showingOlder?.headline ?? null;
-  const heading =
-    kind !== "topic"
-      ? null
-      : title === null
-        ? { text: (showing || showingOlder ? shownHeadline : headline) || m.headline_empty(), lang: showing || showingOlder ? (tr as NonNullable<typeof tr>).lang : lang, fromBody: true }
-        : shownTitle
-          ? { text: shownTitle.text, lang: (showing ?? tr)!.lang, fromBody: false }
-          : { text: title, lang, fromBody: false };
-  const bodyLang = showing || showingOlder ? (tr as NonNullable<typeof tr>).lang : lang;
+  const sourceTag = display.sourceTag ?? (lang === "other" ? "" : lang);
+  const bodyTag = reported?.lang ?? sourceTag;
   const bodyHtml = showing?.html ?? showingOlder?.html ?? html;
   const quoteVersion = showingOlder || (showing?.kind === "human" && !showing.versions) ? "older" : showing?.kind ?? "original";
   const originalNotice = readingLanguage && !tr
@@ -236,12 +229,12 @@ export function TranslatedEntry({
       {showing && !showing.stale && showing.kind === "primary" && !!showing.authorTerms?.length && <details className="min-w-0 ui-meta">
         <summary className="link-ui cursor-pointer underline">{m.author_translation_terms()}</summary>
         <ul className="mt-1 space-y-1">
-          {showing.authorTerms.map(term => <li key={term.source} className="break-words"><span lang={lang}>{term.source}</span> → <span lang={showing.lang}>{term.translation}</span></li>)}
+          {showing.authorTerms.map(term => <li key={term.source} className="break-words"><span lang={sourceTag}>{term.source}</span> → <span lang={showing.lang}>{term.translation}</span></li>)}
         </ul>
       </details>}
       {showingOlder && <span className="ui-meta text-notice-muted">{m.label_older()}</span>}
-      {!showing && !showingOlder && display.pending && !display.needsCurrent && <span className="ui-meta text-muted-foreground"><PendingText wait={display.wait} /></span>}
-      {!showing && !showingOlder && display.unavailable && <span role="status" className="ui-meta text-muted-foreground">{m.translation_unavailable()}</span>}
+      {!reported && display.pending && !display.needsCurrent && <span className="ui-meta text-muted-foreground"><PendingText wait={display.wait} /></span>}
+      {!reported && display.unavailable && <span role="status" className="ui-meta text-muted-foreground">{m.translation_unavailable()}</span>}
       {showing?.reportNotice && (
         <span role="note" className="ui-meta text-notice-emphasis">
           {showing.reportNotice === "open" ? m.report_notice_open() : m.report_notice_retried()}
@@ -276,13 +269,13 @@ export function TranslatedEntry({
   );
   return (
     <>
-      {showHeading && heading && (
+      {showHeading && kind === "topic" && (
         // Keep a structural heading without repeating the start of a titleless post on screen.
-        <h1 dir="auto" lang={heading.lang} className={heading.fromBody ? "sr-only" : reading ? "reading-title" : "text-2xl font-bold"}>
-          {heading.text}
+        <h1 dir="auto" lang={title === null || shownTitle ? bodyTag : sourceTag} className={title === null ? "sr-only" : reading ? "reading-title" : "text-2xl font-bold"}>
+          {title === null ? (reported ? shownHeadline : headline) || m.headline_empty() : shownTitle?.text ?? title}
         </h1>
       )}
-      {typeof meta === "function" ? meta(info, reading ? readingControls : replyControls, { ...view, lang: showing || showingOlder ? tr!.lang : lang }, languageMenu) : meta}
+      {typeof meta === "function" ? meta(info, reading ? readingControls : replyControls, { ...view, lang: readLang }, languageMenu) : meta}
       {kind === "reply" && typeof meta === "function" ? null : reading ? (toolsBefore || (typeof meta !== "function" && translationControls) || toolsAfter) && (
         <div data-reading-tools="" className="flex flex-wrap items-center gap-x-3 gap-y-2 ui-meta text-muted-foreground">
           {toolsBefore}
@@ -295,8 +288,8 @@ export function TranslatedEntry({
           <BodyTranslationWait key={location.pathname + location.search} entryId={id} original={originalNotice} />
         </Suspense>
       ))}
-      {(info || readingActions) && <ReadingToc headings={info?.headings ?? []} lang={bodyLang} bodyRef={bodyRef} {...readingActions?.(bodyLang, details)} />}
-      <div ref={bodyRef} dir="auto" lang={bodyLang} className={reading ? "longread" : "longread longread-compact"} data-reading-body={reading ? "" : undefined} data-quote-entry={quotable ? id : undefined} data-quote-kind={quotable ? kind : undefined} data-quote-handle={quotable ? quoteHandle : undefined} data-quote-version={quotable ? quoteVersion : undefined} data-quote-language={quotable ? languageLabel(bodyLang, langCode) : undefined} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
+      {(info || readingActions) && <ReadingToc headings={info?.headings ?? []} lang={bodyTag} bodyRef={bodyRef} {...readingActions?.(readLang, details)} />}
+      <div ref={bodyRef} dir="auto" lang={bodyTag} className={reading ? "longread" : "longread longread-compact"} data-reading-body={reading ? "" : undefined} data-quote-entry={quotable ? id : undefined} data-quote-kind={quotable ? kind : undefined} data-quote-handle={quotable ? quoteHandle : undefined} data-quote-version={quotable ? quoteVersion : undefined} data-quote-language={quotable ? languageLabel(readLang, langCode) : undefined} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
       {readingMark && <div ref={endRef} aria-hidden="true" className="h-px -mt-2" />}
       {footer?.(reported)}
     </>

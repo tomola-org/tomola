@@ -5,7 +5,7 @@ import { MAX_PAGE, REPLIES_PER_PAGE } from "~/lib/pagination";
 import { principlesIndexVersions } from "~/lib/principles.server";
 import { indexablePage, type IndexableVersion } from "~/lib/search-indexing.server";
 import { rankedThreadReplies } from "~/lib/thread-page.server";
-import { loadTopicIndexVersions, publicIndexTopic, topicIndexPath } from "~/lib/topic-indexing.server";
+import { differentSources, loadTopicIndexVersions, publicIndexTopic, topicIndexEditions, type IndexTopic } from "~/lib/topic-indexing.server";
 import { loadVillageIndexVersions, VILLAGE_INDEX_BATCH } from "~/lib/village-indexing.server";
 import type { SearchIndexing } from "~/lib/search-indexing";
 
@@ -27,10 +27,10 @@ function xmlUrl(page: SearchIndexing, lastmod?: Date) {
   return `<url><loc>${escapeXml(page.canonical)}</loc>${modified}${links}</url>\n`;
 }
 
-function editions(origin: string, path: string, versions: readonly IndexableVersion[], neutralModified?: Date) {
+function editions(origin: string, path: string, versions: readonly IndexableVersion[]) {
   const neutral = indexablePage(origin, path, null, versions);
   if (!neutral) return [];
-  return [xmlUrl(neutral, neutralModified), ...versions.map(({ lang, lastmod }) => xmlUrl(indexablePage(origin, path, lang, versions)!, lastmod))];
+  return [xmlUrl(neutral), ...versions.map(({ lang, lastmod }) => xmlUrl(indexablePage(origin, path, lang, versions)!, lastmod))];
 }
 
 type Cursor = number | string | { topic: number; page: number };
@@ -38,21 +38,22 @@ type UrlGroup = { id: Cursor; urls: string[] };
 
 // Rank before checking visibility. Deleted and hidden replies occupy slots in
 // the reader's unfiltered thread, but never justify a page on their own.
-async function publicReplyPages(db: Db, ids: number[]) {
-  const ranked = rankedThreadReplies(db, inArray(entries.threadId, ids));
+async function publicReplyPages(db: Db, topics: readonly IndexTopic[]) {
+  const byId = new Map(topics.map(topic => [topic.id, { topic, mixed: new Map([[1, false]]) }]));
+  const ranked = rankedThreadReplies(db, inArray(entries.threadId, [...byId.keys()]));
   const page = sql<number>`1 + (${ranked.position} - 1) / ${REPLIES_PER_PAGE}`.mapWith(Number);
-  const rows = await db.selectDistinct({ id: ranked.threadId, page }).from(ranked).where(and(
+  const rows = await db.selectDistinct({
+    id: ranked.threadId, page, lang: ranked.lang, langCode: ranked.langCode, langSource: ranked.langSource,
+  }).from(ranked).where(and(
     isNull(ranked.hiddenAt), isNull(ranked.deletedAt),
-    gt(ranked.position, REPLIES_PER_PAGE), sql`${ranked.position} <= ${MAX_PAGE * REPLIES_PER_PAGE}`,
+    sql`${ranked.position} <= ${MAX_PAGE * REPLIES_PER_PAGE}`,
   ));
-  const pages = new Map<number, number[]>();
   for (const row of rows) {
     if (row.id === null) continue;
-    const group = pages.get(row.id) ?? [];
-    group.push(row.page);
-    pages.set(row.id, group);
+    const { topic, mixed } = byId.get(row.id)!;
+    mixed.set(row.page, mixed.get(row.page) || differentSources(topic, row));
   }
-  return pages;
+  return byId.values();
 }
 
 async function* sitemapGroups(db: Db, origin: string, cursor: Cursor): AsyncGenerator<UrlGroup> {
@@ -72,22 +73,21 @@ async function* sitemapGroups(db: Db, origin: string, cursor: Cursor): AsyncGene
   }
   for (;;) {
     const batch = await db.select({
-      id: entries.id, lang: entries.lang, langCode: entries.langCode, sourceHash: entries.sourceHash,
+      id: entries.id, lang: entries.lang, langCode: entries.langCode, langSource: entries.langSource, sourceHash: entries.sourceHash,
       hasTitle: sql<boolean>`${entries.title} is not null`, updatedAt: entries.updatedAt,
     }).from(entries).where(and(gt(entries.id, after), publicIndexTopic())).orderBy(asc(entries.id)).limit(BATCH);
     if (!batch.length) return;
     const [versions, replies] = await Promise.all([
-      loadTopicIndexVersions(db, batch), publicReplyPages(db, batch.map(topic => topic.id)),
+      loadTopicIndexVersions(db, batch), publicReplyPages(db, batch),
     ]);
-    for (const topic of batch) {
-      const pages = [1, ...(replies.get(topic.id) ?? []).sort((a, b) => a - b)];
+    for (const { topic, mixed } of replies) {
+      const pages = [...mixed.keys()].sort((a, b) => a - b);
       for (const page of pages) {
         if (typeof cursor === "object" && topic.id === cursor.topic && page <= cursor.page) continue;
         const id = page === pages.at(-1) ? topic.id : { topic: topic.id, page };
-        const languages = versions.get(topic.id) ?? [];
-        const urls = editions(origin, topicIndexPath(topic.id, page),
-          page === 1 ? languages : languages.map(({ lang }) => ({ lang })), page === 1 ? topic.updatedAt : undefined);
-        if (urls.length) yield { id, urls };
+        const urls = topicIndexEditions(origin, topic, page, versions.get(topic.id) ?? [], mixed.get(page)!)
+          .map(({ indexing, lastmod }) => xmlUrl(indexing, lastmod));
+        yield { id, urls };
       }
     }
     if (batch.length < BATCH) return;

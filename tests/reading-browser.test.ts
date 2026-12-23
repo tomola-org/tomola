@@ -35,6 +35,13 @@ function post(id: number, search: string, opts: { intent?: "read" | "end" | "see
   Object.entries({ origin: "http://localhost:5173", referer: `http://localhost:5173/t/${id}${search}`, "content-type": "application/json", "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", ...opts.headers }).forEach(([key, value]) => headers.set(key, value));
   return action(h.args(new Request(base.url, { method: "POST", headers, body: JSON.stringify({ intent: opts.intent ?? "read", ids: opts.ids ?? [], internal: opts["internal"] ?? false, shared: opts.shared ?? new URLSearchParams(search).has("sl"), referrerHost: opts.referrerHost ?? "", mark: opts.mark, shown: opts.shown }) }), { id: String(id) }));
 }
+it("counts an all-originals read as source text even with a translation available", async () => {
+  const id = await seed();
+  setTestLocale("en");
+  await post(id, "?orig=all");
+  const counts = await h.db.select().from(readingCounts).where(eq(readingCounts.sourceLang, "ja"));
+  expect(counts).toMatchObject([{ readLang: "ja", count: 1 }]);
+});
 it("derives reading languages and sources and shows counts without counting reply pagination", async () => {
   const id = await seed();
   const first = await post(id, "?lang=en", { shared: true, referrerHost: "google.com" });

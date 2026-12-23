@@ -11,6 +11,18 @@ export function originalLanguageOf(source: { lang: string; langCode?: string | n
   return source.lang === "other" && isLang(source.langCode) ? source.langCode : source.lang;
 }
 
+// The storage category "other" is not a language tag. Use an empty HTML
+// language for unknown text so it does not inherit the interface language.
+let knownLanguages: Intl.DisplayNames | undefined;
+export function originalLanguageTag({ lang, langCode, langSource }: { lang: string; langCode?: string | null; langSource?: LangSource | null }): string {
+  if (langSource === "default") return "";
+  if (isLang(lang)) return lang;
+  if (lang !== "other" || !langCode || !/^[a-z]{2,3}$/.test(langCode)) return "";
+  knownLanguages ??= new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
+  if (["und", "mul", "zxx"].includes(langCode) || !knownLanguages.of(langCode)) return "";
+  return Intl.getCanonicalLocales(langCode)[0];
+}
+
 export const LATIN_SCRIPT_LANGS: readonly string[] = ["en", "fr", "de", "vi", "id", "es"] satisfies readonly Lang[];
 
 export const AREAS = [...LANGS, "other"] as const;

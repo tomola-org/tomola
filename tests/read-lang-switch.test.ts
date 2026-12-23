@@ -104,6 +104,15 @@ it("keeps language queries when URLSearchParams has no size property", async () 
   }
 });
 
+it("leaves all-originals mode when the reader requests a translation", async () => {
+  const html = await renderInRouter(() => createElement(ReadingLangMenu, {
+    choice: { enabled: ["ja", "en"], current: "en", usual: "en" }, originalLang: "de", entryId: 5,
+  }), "/t/5?orig=all&orig=9&page=2");
+  const params = new URLSearchParams(languageSearch(html, "en"));
+  expect(params.get("lang")).toBe("en");
+  expect(params.getAll("orig")).toEqual(["9"]);
+});
+
 it("with one enabled language there is nothing to choose, so the name is plain text", async () => {
   const html = await renderInRouter(() => createElement(ReadingLangMenu, { choice: { enabled: ["en"], current: "en", usual: "en" } }), "/");
   expect(html).not.toContain("<details");

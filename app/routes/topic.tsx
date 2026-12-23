@@ -52,7 +52,7 @@ import { signReadingMark, type ReadingDisplay } from "~/lib/reading-mark.server"
 import { displayLangFor, langCarry, readingLanguageChoice, screenReadLangsFor } from "~/lib/display-lang.server";
 import { responseLinkDecorator } from "~/lib/response-line.server";
 import { defaultPostLang } from "~/lib/profiles.server";
-import { parseIdSet, toggleSearch } from "~/lib/display";
+import { threadVersionChoices, toggleSearch } from "~/lib/display";
 import { loadEntryDisplays, type EntryDisplay } from "~/lib/entry-display.server";
 import { headlineFromBody } from "~/lib/headline.server";
 import { formString, readEntryForm } from "~/lib/entry-form.server";
@@ -75,7 +75,7 @@ import { loadOwnTranslationReports } from "~/lib/translation-reports.server";
 import { availabilityKey, loadTranslationAvailability } from "~/lib/translation-availability.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { loadReactions, NO_REACTIONS } from "~/lib/votes.server";
-import { isLang, originalLanguageOf, type Lang, type SourceLang } from "~/lib/languages";
+import { isLang, type Lang, type SourceLang } from "~/lib/languages";
 import { languageLabel } from "~/lib/language-label";
 import { threadMdMiddleware } from "~/lib/md/twin.server";
 import { readingReturnMiddleware } from "~/lib/auth/reading-return.server";
@@ -114,9 +114,9 @@ import { topicShare } from "~/lib/share-preview.server";
 import { SHARE_LANG_PARAM, topicShareLanguage, topicShareUrl } from "~/lib/share-language";
 import { useEnabledLangs } from "~/lib/use-enabled-langs";
 import { indexingOriginFor, searchIndexingOrigin } from "~/lib/search-indexing-config.server";
-import { indexablePage, normalizeIndexLanguage, setDocumentIndexing } from "~/lib/search-indexing.server";
+import { normalizeIndexLanguage, setDocumentIndexing } from "~/lib/search-indexing.server";
 import { indexingMeta } from "~/lib/search-indexing";
-import { isTopicIndexQuery, loadTopicIndexVersions, topicIndexPath } from "~/lib/topic-indexing.server";
+import { isTopicIndexQuery, loadTopicIndexVersions, shownTopicIndexing } from "~/lib/topic-indexing.server";
 import { isbot } from "isbot";
 import { sharePreviewMeta } from "~/lib/share-meta";
 import { readerLoginHref, readingRobotsMeta } from "~/lib/public-reading";
@@ -207,21 +207,19 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     && (thread.page === 1 || replies.some(r => r.visibility === "visible"));
   const indexVersions = indexingOrigin && publicPage && isTopicIndexQuery(url.searchParams)
     ? loadTopicIndexVersions(db, [{ ...topic, hasTitle: topic.title !== null }]).then(versions => versions.get(id) ?? [])
-    : [];
+    : null;
   // Return only fields needed by the UI, without raw body.
   // ?orig=<id>, ?tr=<id>, and ?old=<id> are link targets for switching versions without JavaScript.
   const displaysPromise = loadEntryDisplays(
     db,
-    shown.map((e) => ({ id: e.id, kind: e.kind, lang: e.lang, langCode: e.langCode, sourceHash: e.sourceHash })),
+    shown.map((e) => ({ id: e.id, kind: e.kind, lang: e.lang, langCode: e.langCode, langSource: e.langSource, sourceHash: e.sourceHash })),
     {
       browser: new Set(interactive ? shown.filter(e => e.visibility === "visible").map(e => e.id) : []),
       responseLink,
       actionVersions: !!user,
       readLangs,
       displayLang,
-      forceOriginal: parseIdSet(url.searchParams.getAll("orig")),
-      forceTranslation: parseIdSet(url.searchParams.getAll("tr")),
-      forceOlder: parseIdSet(url.searchParams.getAll("old")),
+      ...threadVersionChoices(url.searchParams, shown),
     },
   );
   // The reason excerpts and the full thread share batched display-name and reaction lookups.
@@ -301,12 +299,8 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     const view = questionView(initialReportedTranslation(articleDisplay), titleOnly);
     return view && resume.context === `${topic.sourceHash}:${view}`;
   });
-  // Per-post version controls can override the article inside an edition URL.
-  const shownLang = articleDisplay.shown === "original" ? originalLanguageOf(topic) : displayLang;
-  const showsCurrentEdition = articleDisplay.shown === "original" ||
-    (articleDisplay.shown === "translation" && articleDisplay.translation?.stale === false);
-  const indexing = indexingOrigin && showsCurrentEdition
-    ? setDocumentIndexing(context, indexablePage(indexingOrigin, topicIndexPath(id, thread.page), alternateLang, versions, shownLang))
+  const indexing = indexingOrigin && versions
+    ? setDocumentIndexing(context, shownTopicIndexing(indexingOrigin, thread, url.searchParams, versions, displayOf))
     : null;
   const browserReading: ReadingDisplay = {
     sourceLang: topic.lang, readLang: articleDisplay.shown === "original" ? topic.lang : displayLang,

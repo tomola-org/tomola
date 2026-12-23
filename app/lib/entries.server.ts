@@ -57,6 +57,7 @@ export type EntryView = {
   kind: "topic" | "reply";
   lang: SourceLang;
   langCode?: string | null;
+  langSource?: LangSource | null;
   title: string | null;
   body: string;
   // Rendered HTML, either cached or rendered and saved if absent.
@@ -929,6 +930,7 @@ const viewColumns = {
   kind: entries.kind,
   lang: entries.lang,
   langCode: entries.langCode,
+  langSource: entries.langSource,
   title: entries.title,
   body: entries.body,
   html: entries.html,
@@ -955,6 +957,7 @@ type ViewRow = {
   kind: string;
   lang: string;
   langCode?: string | null;
+  langSource?: LangSource | null;
   title: string | null;
   body: string;
   html: string | null;

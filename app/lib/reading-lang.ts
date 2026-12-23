@@ -35,12 +35,12 @@ export function readingLangSearch(search: string, target: Lang, usual: Lang | nu
   return next ? `?${next}` : "";
 }
 
-// An article language choice clears only that article's version override.
+// Leave the all-originals view and preserve other posts' individual switches.
 export function entryReadingLangSearch(search: string, target: Lang, choice: ReadingLanguageChoice, originalLang: SourceLang | undefined, entryId: number): string {
   const explicit = target === choice.usual && target !== originalLang;
   const params = new URLSearchParams(readingLangSearch(search, target, explicit ? null : choice.usual, choice.ui ?? null));
   for (const name of ["orig", "tr", "old"]) {
-    const rest = params.getAll(name).filter(id => id !== String(entryId));
+    const rest = params.getAll(name).filter(id => id !== String(entryId) && !(name === "orig" && id === "all"));
     params.delete(name);
     for (const id of rest) params.append(name, id);
   }

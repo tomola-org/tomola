@@ -105,6 +105,18 @@ export function parseIdSet(values: readonly string[]): Set<number> {
   return ids;
 }
 
+// An explicit switch for one post still works on an all-originals page.
+export function threadVersionChoices(params: URLSearchParams, entries: readonly { id: number }[]) {
+  const originals = params.getAll("orig");
+  const forceOriginal = parseIdSet(originals);
+  const forceTranslation = parseIdSet(params.getAll("tr"));
+  const forceOlder = parseIdSet(params.getAll("old"));
+  if (originals.includes("all")) {
+    for (const { id } of entries) if (!forceTranslation.has(id) && !forceOlder.has(id)) forceOriginal.add(id);
+  }
+  return { forceOriginal, forceTranslation, forceOlder };
+}
+
 // Authentication return destinations use the reader's preferences, not forced post versions.
 export function clearToggleSearch(currentSearch: string): string {
   const params = new URLSearchParams(currentSearch);

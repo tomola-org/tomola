@@ -5,13 +5,14 @@ import { describe, expect, it, vi } from "vitest";
 import { TranslatedEntry } from "~/components/translated-entry";
 import type { EntryDisplay } from "~/lib/entry-display.server";
 import { languageLabel } from "~/lib/language-label";
+import { originalLanguageTag, type SourceLang } from "~/lib/languages";
 import { readingVersions } from "~/lib/reading.server";
 import { m } from "~/paraglide/messages.js";
 
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
 
 // Server rendering, visible without JavaScript: lang attributes, the currently displayed one of both HTML variants, and language-switch links.
-function render(props: { kind?: "topic" | "reply"; display: EntryDisplay; url?: string }) {
+function render(props: { kind?: "topic" | "reply"; display: EntryDisplay; url?: string; lang?: SourceLang; langCode?: string | null }) {
   return renderToStaticMarkup(
     createElement(
       StaticRouter,
@@ -19,7 +20,8 @@ function render(props: { kind?: "topic" | "reply"; display: EntryDisplay; url?: 
       createElement(TranslatedEntry, {
         id: 5,
         kind: props.kind ?? "topic",
-        lang: "ja",
+        lang: props.lang ?? "ja",
+        langCode: props.langCode,
         title: props.kind === "reply" ? null : "原題",
         html: "<p>原文の本文</p>",
         display: props.display,
@@ -49,6 +51,17 @@ const translation: EntryDisplay["translation"] = {
 };
 
 describe("TranslatedEntry (server render)", () => {
+  it.each([
+    ["de", null, "de"], ["other", "it", "it"], ["other", "de", "de"], ["other", null, ""],
+    ["other", "und", ""], ["other", "zz", ""],
+  ] as const)("marks original headings and bodies with their own language (%s, %s)", (lang, langCode, tag) => {
+    const props = { lang, langCode, display: { shown: "original" as const, pending: false, translation, sourceTag: originalLanguageTag({ lang, langCode }) } };
+    const topic = render(props);
+    expect(topic.match(/<h1\b[^>]*\blang="([^"]*)"/)?.[1]).toBe(tag);
+    expectBody(topic, tag, "原文の本文");
+    expectBody(render({ ...props, kind: "reply" }), tag, "原文の本文");
+  });
+
   it("warns about mismatched formatting beside the translation label", () => {
     const html = render({ display: { shown: "translation", pending: false, translation: { ...translation!, structureMismatch: true } } });
     expect(html).toContain(m.translation_structure_note());

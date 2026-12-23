@@ -9,7 +9,7 @@ import { entries, translations } from "~/lib/db/schema";
 import { decideShown, isStale, pickOlderTranslation, pickTranslation, SHOWN_KINDS, wantsTranslation, type ShownKind, type Shown } from "~/lib/display";
 import { renderTranslationHtml } from "~/lib/entry-render.server";
 import { headlineFromBody } from "~/lib/headline.server";
-import { originalLanguageOf, type Lang, type SourceLang } from "~/lib/languages";
+import { originalLanguageOf, originalLanguageTag, type Lang, type LangSource, type SourceLang } from "~/lib/languages";
 import { RENDER_VERSION, type RenderedEntry } from "~/lib/markdown.server";
 import type { MentionTargets } from "~/lib/mentions-md.server";
 import { resolveSourceSnapshotsFor, resolveTranslationMentionsFor, type SourceMentionSnapshot } from "~/lib/mentions.server";
@@ -68,6 +68,8 @@ export type TranslationView = {
   reportNotice: ReportNotice | null;
 };
 export type EntryDisplay = {
+  // HTML language when the saved category or fallback is not a language tag.
+  sourceTag?: string;
   needsCurrent?: boolean;
   wait?: TranslationWait;
   // Default displayed revision after applying ?orig=<id>, ?tr=<id>, and ?old=<id> overrides.
@@ -79,7 +81,7 @@ export type EntryDisplay = {
   translation: TranslationView | null;
 };
 
-export type DisplayInput = { id: number; kind: "topic" | "reply"; lang: SourceLang; langCode?: string | null; sourceHash: string | null };
+export type DisplayInput = { id: number; kind: "topic" | "reply"; lang: SourceLang; langCode?: string | null; langSource?: LangSource | null; sourceHash: string | null };
 export type DisplayOptions = {
   // Topic HTML only: browser translation work and first-display reports.
   browser?: ReadonlySet<number>;
@@ -279,6 +281,7 @@ export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[],
     const current = rows?.body && rows.body.sourceHash === entry.sourceHash && !isStale(rows.body.flags);
     const wait = translationWaitForAvailability(NORMAL_WAIT, availability.get(availabilityKey(entry.id, opts.displayLang)));
     out.set(entry.id, {
+      ...(!card && (entry.lang === "other" || entry.langSource === "default") ? { sourceTag: originalLanguageTag(entry) } : {}),
       ...(wait.kind === "stopped" ? { wait } : {}),
       ...(browser(entry.id) && !card && wants && !current && force !== "original" && availability.get(availabilityKey(entry.id, opts.displayLang)) !== "unavailable" ? { needsCurrent: true } : {}),
       shown: decideShown({ wants, hasTranslation: translation !== null, hasOlder: translation?.older != null, force }),

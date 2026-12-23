@@ -42,6 +42,8 @@ export function rankedThreadReplies(db: Db, threads: SQL, stanceTag?: StanceTag)
     id: entries.id,
     threadId: entries.threadId,
     ...visibilityColumns,
+    langCode: entries.langCode,
+    langSource: entries.langSource,
     createdAt: entries.createdAt,
     stanceTag: entries.stanceTag,
     position: sql<number>`row_number() over (partition by ${entries.threadId} order by ${sql.join(Object.values(replyOrderColumns(entries)), sql`, `)})`.mapWith(Number).as("position"),
