@@ -549,6 +549,7 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
           {saved === "author-feed" && <p role="status">{m.settings_saved()}</p>}
           <input type="hidden" name="intent" value="author-feed" />
           <label className="block"><input key={loaderData.authorFeed.url} type="checkbox" name="enabled" value="1" defaultChecked={!!loaderData.authorFeed.url} /> {m.settings_author_feed()}</label>
+          <p className="ui-help text-muted-foreground">{m.settings_author_feed_help()}</p>
           {loaderData.authorFeed.url && <p className="wrap-anywhere"><a className="link-ui" href={loaderData.authorFeed.url}>{loaderData.authorFeed.url}</a></p>}
           <Button type="submit" variant="outline">{m.save_changes()}</Button>
         </Form>}

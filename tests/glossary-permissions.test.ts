@@ -1,11 +1,13 @@
 import { LANGS } from "~/lib/languages";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { glossaryEntries, glossaryRevisions, profiles, session } from "~/lib/db/schema";
 import { CREDENTIAL_FRESH_MS } from "~/lib/auth/credential-session.server";
 import { createTopic } from "~/lib/entries.server";
 import { canEditGlossary, createGlossaryEntry, deleteGlossaryEntry, listGlossary, listGlossaryRevisions, updateGlossaryEntry, type GlossaryActor } from "~/lib/glossary.server";
 import { grantModerator, revokeModerator, type ModScope } from "~/lib/roles.server";
+import { renderInRouter } from "./helpers/render-in-router";
+import { routeElement } from "./helpers/route-fixtures";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 
 // Glossary editors: operators and moderators of the target language can create, update and delete. Moderating the source language grants no permission.
@@ -123,6 +125,21 @@ describe("the functions check the permission of every write against the saved ro
 });
 
 describe("/admin/glossary", () => {
+  it.each(["", "1"])("shows a public-note description on the add and edit fields only during public reading (%s)", async (setting) => {
+    vi.stubEnv("PUBLIC_READING", setting);
+    try {
+      const admin = await route();
+      const loaderData = await admin.loader(h.args(h.request("/admin/glossary", { as: "jamod" })));
+      const html = await renderInRouter(() => routeElement(admin.default, {
+        loaderData: { ...loaderData, langs: [...loaderData.langs], targetLangs: [...loaderData.targetLangs] },
+      }), "/admin/glossary");
+      for (const id of ["new", String(entry.enJa)]) {
+        expect(html.includes(`aria-describedby="glossary-note-public-${id}"`)).toBe(setting === "1");
+        expect(html.includes(`id="glossary-note-public-${id}"`)).toBe(setting === "1");
+      }
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("a stale language moderator can read the glossary but must sign in again before editing it", async () => {
     const as = "jamod";
     const setAge = (age: number) => h.db.update(session).set({ createdAt: new Date(Date.now() - age) }).where(eq(session.userId, ids[as]));

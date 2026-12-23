@@ -6,12 +6,12 @@ import { enabledLangs, isEnabledLang } from "~/lib/enabled-langs.server";
 import { buildGlossaryMarkdown } from "~/lib/md/glossary.server";
 import { parsePageParam } from "~/lib/pagination";
 
-// Public reading covers /glossary.md. The .txt alias and deleted entries still require credentials.
+// Public reading covers both Markdown aliases. Deleted entries require credentials.
 export async function loader({ request }: Route.LoaderArgs) {
   if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed(request, "text", "GET, HEAD");
   return guarded(request, "text", "md-glossary", async () => {
     const url = new URL(request.url);
-    const authed = await authenticatePageRead(request, url.pathname === "/glossary.md");
+    const authed = await authenticatePageRead(request);
     if (!authed.ok) return authed.response;
     const { auth } = authed;
     const params = url.searchParams;

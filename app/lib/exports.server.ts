@@ -314,7 +314,8 @@ export async function buildObservationExport(
 // Version 19 includes the member's pending post edits and village proposals.
 // Version 20 added previewed_at to drafts, recording when they were last saved with Preview.
 // Version 21 withholds signature payloads when they may contain another member's text.
-export const MEMBER_EXPORT_VERSION = 22;
+// Version 23 includes profile.author_feed_enabled, the member's public RSS setting.
+export const MEMBER_EXPORT_VERSION = 23;
 
 export type MemberExport = {
   format: "tomola-member-export";

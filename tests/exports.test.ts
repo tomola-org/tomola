@@ -367,7 +367,7 @@ it("exports only allowed historical signature fields and withholds payloads with
     { ...evidence, entryId: ids.hanakoDeleted, operation: "create-topic", challenge: "deleted" },
   ]).returning({ id: memberSignatures.id });
   const out = await buildMemberExport(h.db, userId);
-  expect(out.version).toBe(22);
+  expect(out.version).toBe(23);
   expect(out.profile?.sign_posts).toBe(false);
   const byChallenge = new Map(out.signatures.map(signature => [signature.challenge, signature]));
   const fields = ["id", "entry_id", "source_hash", "operation", "payload_hash", "challenge", "credential_id", "public_key", "rp_id", "origin", "authenticator_data", "client_data_json", "signature", "created_at", "payload_withheld"];

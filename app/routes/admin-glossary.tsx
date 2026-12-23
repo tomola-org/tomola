@@ -1,5 +1,5 @@
 import { withMarkdownRead } from "~/lib/markdown-budget.server";
-import { Field, FieldLabel } from "~/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -11,6 +11,7 @@ import type { Route } from "./+types/admin-glossary";
 import type { Db } from "~/lib/db/client.server";
 import { Pagination } from "~/components/pagination";
 import { requireModerator } from "~/lib/auth/session.server";
+import { publicReading } from "~/lib/public-reading.server";
 import { formString } from "~/lib/entry-form.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { parseGlossaryQuery } from "~/lib/glossary-page.server";
@@ -50,6 +51,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   const bulk = query.to && canEditGlossary(scope, query.to) ? { lang: query.to, needReview: await countNeedsReview(db, query.to) } : null;
   return {
     query: { from: query.from, to: query.to, page: query.page, review },
+    publicReading: publicReading(),
     bulk,
     selectAll: bulk !== null && params.get("select") === "all",
     langs: LANGS,
@@ -367,6 +369,7 @@ function GlossaryForm({
   back,
   langs,
   targetLangs,
+  publicReading,
 }: {
   entry?: Entry;
   error?: GlossaryError;
@@ -374,10 +377,12 @@ function GlossaryForm({
   back: Back;
   langs: readonly Lang[];
   targetLangs: readonly Lang[];
+  publicReading: boolean;
 }) {
   // Add-form defaults: target language is the filter's target, or the first available language. Term language is the source filter, or the first language different from the target.
   const target = back.to && targetLangs.includes(back.to) ? back.to : targetLangs[0];
   const source = back.from && back.from !== target ? back.from : (langs.find((l) => l !== target) ?? langs[0]);
+  const noteDescriptionId = `glossary-note-public-${entry?.id ?? "new"}`;
   return (
     <Form method="post" id={entry ? `g-${entry.id}` : undefined} className="space-y-2 rounded border p-3">
       {entry && <input type="hidden" name="id" value={entry.id} />}
@@ -413,8 +418,10 @@ function GlossaryForm({
       </FieldLabel></Field>
       <Field className="min-w-0 w-auto"><FieldLabel className="block text-sm">
         {m.glossary_note()}
-        <Input type="text" name="note" maxLength={500} defaultValue={entry?.note ?? ""} className="block w-full" />
-      </FieldLabel></Field>
+        <Input type="text" name="note" maxLength={500} defaultValue={entry?.note ?? ""} className="block w-full" aria-describedby={publicReading ? noteDescriptionId : undefined} />
+      </FieldLabel>
+        {publicReading && <FieldDescription id={noteDescriptionId}>{m.glossary_note_public()}</FieldDescription>}
+      </Field>
       <Field className="min-w-0 w-auto"><FieldLabel className="block text-sm">
         {m.glossary_proposal_field()}
         <Input type="text" name="proposal" maxLength={300} className="block w-full" />
@@ -443,7 +450,7 @@ function GlossaryForm({
 }
 
 export default function AdminGlossary({ loaderData, actionData }: Route.ComponentProps) {
-  const { entries, query, langs, targetLangs, page, hasNext, bulk, selectAll } = loaderData;
+  const { entries, query, langs, targetLangs, page, hasNext, bulk, selectAll, publicReading } = loaderData;
   // What the last form post answered for a row ("new" is the add form): an error, or the notice that nothing changed.
   const errorOf = (row: string) => (actionData && "error" in actionData && actionData.row === row ? actionData.error : undefined);
   const noticeOf = (row: string) => (actionData && "notice" in actionData && actionData.row === row ? actionData.notice : undefined);
@@ -507,7 +514,7 @@ export default function AdminGlossary({ loaderData, actionData }: Route.Componen
       <section className="space-y-2">
         <h2 className="text-lg font-semibold">{m.glossary_add()}</h2>
         <p className="ui-help text-muted-foreground">{m.glossary_fixed_note()}</p>
-        <GlossaryForm back={query} langs={langs} targetLangs={targetLangs} error={errorOf("new")} />
+        <GlossaryForm back={query} langs={langs} targetLangs={targetLangs} error={errorOf("new")} publicReading={publicReading} />
       </section>
       <section className="space-y-3">
         {entries.length === 0 && <p>{m.glossary_empty()}</p>}
@@ -521,7 +528,7 @@ export default function AdminGlossary({ loaderData, actionData }: Route.Componen
                 {m.glossary_bulk_select_row({ term: e.term, pair: m.glossary_pair({ from: LANG_LABELS[e.lang], to: LANG_LABELS[e.targetLang] }) })}
               </FieldLabel></Field>
             )}
-            <GlossaryForm entry={e} back={query} langs={langs} targetLangs={targetLangs} error={errorOf(String(e.id))} notice={noticeOf(String(e.id))} />
+            <GlossaryForm entry={e} back={query} langs={langs} targetLangs={targetLangs} error={errorOf(String(e.id))} notice={noticeOf(String(e.id))} publicReading={publicReading} />
           </div>
         ))}
       </section>

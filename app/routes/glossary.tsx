@@ -19,7 +19,7 @@ import { isModerator } from "~/lib/roles.server";
 import { m } from "~/paraglide/messages.js";
 import { getLocale } from "~/paraglide/runtime.js";
 
-// Glossary readable by every member, including suspended members: entries, latest editor, and change history (who, when, and based on which proposal).
+// Anonymous readers can see current entries when public reading is enabled. All members, including suspended members, can also see the latest editor and change history.
 // Recommended translations, not requirements. Changes affect future translations and report-triggered retries only. Operators or moderators assigned the target language decide acceptance, independent of stance counts.
 // Editing: /admin/glossary for operators and target-language moderators. Proposals are question topics (/t/new?propose_term=1…); no dedicated columns or review screen.
 

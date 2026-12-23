@@ -141,9 +141,9 @@ export function openApiDocument(): Record<string, unknown> {
       },
       "/glossary.md": {
         get: {
-          summary: "Glossary of recommended translations",
+          summary: "Glossary of recommended translations (also /glossary.txt)",
           description:
-            "Active entries include id, term, lang, target_lang, candidates, note, keep_original and needs_review. With public reading enabled, these fields are available without credentials. Only authenticated readers see last_edited_by, last_edited_at and history (newest first, including proposal links), request deleted entries or use /glossary.txt. The first block has glossary_version, a hash of the active entries. No argument means no filter. The glossary is separate from the change feed and manifest.",
+            "Active entries include id, term, lang, target_lang, candidates, note, keep_original and needs_review. With public reading enabled, these fields are available without credentials. Only authenticated readers see last_edited_by, last_edited_at and history (newest first, including proposal links), or request deleted entries. The first block has glossary_version, a hash of the active entries. No argument means no filter. The glossary is separate from the change feed and manifest.",
           security: publicReadSecurity,
           parameters: [
             query("to", "Target language.", { $ref: "#/components/schemas/Lang" }),

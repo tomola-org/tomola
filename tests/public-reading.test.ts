@@ -394,6 +394,7 @@ describe("public read limits", () => {
     expect((await h.outcome(() => glossary.loader(h.args(get("/glossary"))))).status).toBe(429);
     const markdown = await import("~/routes/glossary-md");
     expect((await markdown.loader(h.args(get("/glossary.md")))).status).toBe(429);
+    expect((await markdown.loader(h.args(get("/glossary.txt")))).status).toBe(429);
     const rss = await import("~/routes/feed");
     expect((await rss.loader(h.args(get("/u/writer/feed.xml"), { handle: "writer" }))).status).toBe(429);
     expect((await h.outcome(async () => (await home.loader(h.args(h.request("/", { headers: { "x-forwarded-for": "192.0.2.81" } })))))).status).toBe(200);

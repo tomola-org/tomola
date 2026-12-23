@@ -86,7 +86,7 @@ export default [
   // RSS feeds of public topics share one loader.
   route("u/:handle/feed.xml", "routes/feed.ts", { id: "feed-author" }),
   route("feed.xml", "routes/feed.ts", { id: "feed-all" }),
-  // Glossary: authenticated Markdown versions and export download.
+  // Glossary: public-reading Markdown twins and authenticated export download.
   route("glossary.md", "routes/glossary-md.ts", { id: "glossary-md" }),
   route("glossary.txt", "routes/glossary-md.ts", { id: "glossary-txt" }),
   route("glossary.yaml", "routes/glossary-export.ts"),

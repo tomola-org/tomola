@@ -20,7 +20,7 @@ import { setTestLocale } from "./stubs/paraglide-runtime";
 import en from "../messages/en.json";
 import ja from "../messages/ja.json";
 
-// /glossary and /glossary.md: entries, latest updater and history showing who changed what, when and from which proposal. Every member may read.
+// Public glossary entries and member-only editor and revision information, including the originating proposal.
 
 const day = (n: number, h = 0) => new Date(Date.UTC(2026, 9, n, h));
 let h: RouteHarness;
@@ -217,8 +217,8 @@ describe("/glossary", () => {
 
 // ---- Markdown twin ----
 
-const mdLoader = async (query: string, init: { as?: string; headers?: Record<string, string>; method?: string } = {}) => {
-  const req = h.request(`/glossary.md${query}`, { as: init.as, headers: init.headers });
+const mdLoader = async (query: string, init: { as?: string; headers?: Record<string, string>; method?: string; extension?: "md" | "txt" } = {}) => {
+  const req = h.request(`/glossary.${init.extension ?? "md"}${query}`, { as: init.as, headers: init.headers });
   return (await (await import("~/routes/glossary-md")).loader(h.args(init.method ? new Request(req, { method: init.method }) : req))) as Awaited<Promise<Response>>;
 };
 // Structure: initial frontmatter block, item-array body, then pagination block. parseBlocks associates body text with the preceding block.
@@ -269,8 +269,15 @@ describe("the public glossary", () => {
     expect(member.items[0]).toMatchObject({ last_edited_by: "@jamod", history: expect.any(Array) });
     expect((await mdBody("?to=ja&deleted=1")).items[0].term).toBe("corrigibility");
     expect((await mdLoader("?k=invalid")).status).toBe(401);
-    const alias = await import("~/routes/glossary-md");
-    expect((await alias.loader(h.args(h.request("/glossary.txt")))).status).toBe(401);
+    const alias = await mdLoader("?to=ja&deleted=1&history=all", { extension: "txt" });
+    expect(alias.status).toBe(200);
+    expect(alias.headers.get("x-robots-tag")).toBe("noindex");
+    expect(alias.headers.get("cache-control")).toBe("private, no-store");
+    expect(await alias.text()).toBe(text);
+    const memberAlias = await mdLoader("?to=ja", { as: "aki", extension: "txt" });
+    expect(memberAlias.status).toBe(200);
+    expect(parse(parseBlocks(await memberAlias.text())[0].body)).toEqual(member.items);
+    expect((await mdLoader("?k=invalid", { extension: "txt" })).status).toBe(401);
     const download = await import("~/routes/glossary-export");
     expect((await download.loader(h.args(h.request("/glossary.yaml")))).status).toBe(401);
   });
@@ -279,6 +286,7 @@ describe("the public glossary", () => {
 describe("/glossary.md", () => {
   it("needs the same authentication as the other Markdown twins: 401 for a visitor, a read token reads, a draft token is refused (403)", async () => {
     expect((await mdLoader("")).status).toBe(401);
+    expect((await mdLoader("", { extension: "txt" })).status).toBe(401);
     const read = await createApiToken(h.db, ids.aki, { name: "r", kind: "read" });
     const draft = await createApiToken(h.db, ids.aki, { name: "d", kind: "draft" });
     if (!read.ok || !draft.ok) throw new Error("token failed");
