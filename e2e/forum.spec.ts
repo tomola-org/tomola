@@ -1,4 +1,4 @@
-import { openTranslationSettings } from "./helpers";
+import { useMember, openTranslationSettings } from "./helpers";
 import { readTopicTranslation } from "./helpers";
 import { captureListRows } from "./support/list-rows-evidence";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
@@ -14,6 +14,7 @@ const BODY = "これは最初の投稿です。\n\n整合性について議論�
 
 let hanaContext: BrowserContext;
 let somchaiContext: BrowserContext;
+let operator: Page;
 let hana: Page;
 let somchai: Page;
 let topicPath: string;
@@ -21,11 +22,13 @@ let topicPath: string;
 test.beforeAll(async ({ browser }) => {
   hanaContext = await browser.newContext({ extraHTTPHeaders: clientHeaders("10.2.0.1") });
   somchaiContext = await browser.newContext({ extraHTTPHeaders: clientHeaders("10.2.0.2") });
+  operator = await browser.newPage({ extraHTTPHeaders: clientHeaders("10.2.0.3") });
   hana = await hanaContext.newPage();
   somchai = await somchaiContext.newPage();
 });
 
 test.afterAll(async () => {
+  await operator.close();
   await hanaContext.close();
   await somchaiContext.close();
 });
@@ -50,15 +53,15 @@ test("an invited member logs in with a magic link, sets up a profile and posts a
 });
 
 test("the member invites another member in a different home area, who signs up", async () => {
-  await hana.goto("/invites/new");
-  await waitForClientRoute(hana);
-  await hana.getByRole("radio", { name: enMessages.invites_bulk_link_only, exact: true }).check();
-  await hana.getByLabel(enMessages.invites_bulk_emails, { exact: true }).fill("somchai@example.com");
-  await hana.getByRole("button", { name: enMessages.invites_bulk_submit, exact: true }).click();
-  const invite = await hana.locator("code").innerText();
+  await useMember(operator, "forum_operator@example.com", "/invites/new");
+  await waitForClientRoute(operator);
+  await operator.getByRole("radio", { name: enMessages.invites_bulk_link_only, exact: true }).check();
+  await operator.getByLabel(enMessages.invites_bulk_emails, { exact: true }).fill("somchai@example.com");
+  await operator.getByRole("button", { name: enMessages.invites_bulk_submit, exact: true }).click();
+  const invite = await operator.locator("code").innerText();
   expect(invite).toContain("/invite/");
-  expect(await hana.getByLabel(enMessages.invites_message_label, { exact: true }).inputValue()).toContain(invite);
-  await expect(hana.getByRole("button", { name: enMessages.invites_copy_message, exact: true })).toBeVisible();
+  expect(await operator.getByLabel(enMessages.invites_message_label, { exact: true }).inputValue()).toContain(invite);
+  await expect(operator.getByRole("button", { name: enMessages.invites_copy_message, exact: true })).toBeVisible();
   await signUp(somchai, invite, "somchai@example.com", { handle: "somchai", mainLang: "th" });
   await somchaiContext.addCookies([{ name: "PARAGLIDE_LOCALE", value: "en", url: state().baseURL }]);
   await somchai.reload();
@@ -315,28 +318,28 @@ test("the main language can be changed once right after signup, then not for 90 
 });
 
 test("the observation metrics are for the operator only", async () => {
-  await hana.goto("/admin/metrics");
-  await expect(hana.getByRole("heading", { level: 1, name: enMessages.metrics_title })).toBeVisible();
-  await expect(hana.getByRole("heading", { name: enMessages.metrics_cross_title })).toBeVisible();
-  await expect(hana.getByRole("heading", { name: enMessages.metrics_writers_title })).toBeVisible();
-  await expect(hana.getByRole("heading", { name: enMessages.metrics_reports_title })).toBeVisible();
-  await expect(hana.getByRole("heading", { name: enMessages.metrics_ai_title })).toBeVisible();
+  await operator.goto("/admin/metrics");
+  await expect(operator.getByRole("heading", { level: 1, name: enMessages.metrics_title })).toBeVisible();
+  await expect(operator.getByRole("heading", { name: enMessages.metrics_cross_title })).toBeVisible();
+  await expect(operator.getByRole("heading", { name: enMessages.metrics_writers_title })).toBeVisible();
+  await expect(operator.getByRole("heading", { name: enMessages.metrics_reports_title })).toBeVisible();
+  await expect(operator.getByRole("heading", { name: enMessages.metrics_ai_title })).toBeVisible();
   // The help line says that only posts with a value are counted.
-  await expect(hana.getByText(enMessages.metrics_ai_help)).toBeVisible();
+  await expect(operator.getByText(enMessages.metrics_ai_help)).toBeVisible();
   expect((await somchai.goto("/admin/metrics"))?.status()).toBe(404);
 });
 
 test("the observation page and the data exports: the operator downloads the observation data, members their own data", async () => {
   // Observation screen: operators only.
-  await hana.goto("/admin/observation");
-  await expect(hana.getByRole("heading", { level: 1, name: enMessages.observation_title })).toBeVisible();
-  await expect(hana.getByRole("heading", { name: enMessages.observation_conformity_title })).toBeVisible();
-  await expect(hana.getByRole("heading", { name: enMessages.observation_diversity_title })).toBeVisible();
-  await expect(hana.getByRole("heading", { name: enMessages.observation_ai_title })).toBeVisible();
-  await expect(hana.getByRole("heading", { name: enMessages.observation_div_title })).toBeVisible();
+  await operator.goto("/admin/observation");
+  await expect(operator.getByRole("heading", { level: 1, name: enMessages.observation_title })).toBeVisible();
+  await expect(operator.getByRole("heading", { name: enMessages.observation_conformity_title })).toBeVisible();
+  await expect(operator.getByRole("heading", { name: enMessages.observation_diversity_title })).toBeVisible();
+  await expect(operator.getByRole("heading", { name: enMessages.observation_ai_title })).toBeVisible();
+  await expect(operator.getByRole("heading", { name: enMessages.observation_div_title })).toBeVisible();
   expect((await somchai.goto("/admin/observation"))?.status()).toBe(404);
   // Observation export is JSON without email addresses, handles, titles or bodies.
-  const exported = await hana.request.get("/admin/export");
+  const exported = await operator.request.get("/admin/export");
   expect(exported.status()).toBe(200);
   expect(exported.headers()["cache-control"]).toBe("no-store");
   expect(exported.headers()["content-disposition"]).toMatch(/^attachment; filename="tomola-observation-/);

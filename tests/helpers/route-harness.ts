@@ -4,11 +4,11 @@ import { createAuth } from "~/lib/auth/auth.server";
 import { magicLinkBrowser } from "~/lib/auth/magic-link-browser.server";
 import { magicLinkOutcome } from "~/lib/auth/magic-link.server";
 import type { Db } from "~/lib/db/client.server";
-import { session, user } from "~/lib/db/schema";
+import { user } from "~/lib/db/schema";
 import { createInvitation } from "~/lib/invitations.server";
 import type { Area, Lang } from "~/lib/languages";
 import { createProfile } from "~/lib/profiles.server";
-import { signingCredential } from "./signing";
+import { seedPasskeySession } from "./signing";
 import { createTestDb } from "./db";
 
 // Call route loaders and actions with real login: invitation, magic link, then session cookie.
@@ -125,12 +125,4 @@ export async function setupRouteHarness(dbOptions?: Parameters<typeof createTest
       g.__tomolaAuth = saved.__tomolaAuth;
     },
   };
-}
-
-// Opt in explicitly when a route needs a verified session. Keep email sign-in
-// as the default even for members who appear in the operator list.
-export async function seedPasskeySession(db: Db, userId: string, sessionId: string) {
-  await signingCredential(db, userId);
-  await db.update(session).set({ loginMethod: "passkey", reauthenticationMethod: "passkey", reauthenticatedAt: new Date() })
-    .where(eq(session.id, sessionId));
 }

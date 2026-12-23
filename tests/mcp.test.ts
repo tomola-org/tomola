@@ -8,6 +8,7 @@ import { DrizzleQueryError, and, eq, inArray, like } from "drizzle-orm";
 import * as search from "~/lib/search.server";
 import * as clientDrafts from "~/lib/mcp/drafts.server";
 import * as rates from "~/lib/rate-limit.server";
+import { seedPasskeySession } from "./helpers/signing";
 import { createAuth } from "~/lib/auth/auth.server";
 import { isAllowedAuthEndpoint } from "~/lib/auth/endpoints.server";
 import type { Db } from "~/lib/db/client.server";
@@ -1618,6 +1619,8 @@ describe("complete credential revocation", () => {
     try {
       const operatorCookie = await login("other@example.com");
       if (path === "operator") {
+        const current = await auth.api.getSession({ headers: new Headers({ cookie: operatorCookie }) });
+        await seedPasskeySession(db, "other", current!.session.id);
         const { action } = await import("~/routes/admin-roles");
         await expect(action({ request: new Request(`${base}/admin/roles`, { method: "POST", headers: { cookie: operatorCookie, origin: base }, body: new URLSearchParams({ intent: "revoke-tokens", userId: "member", confirm: "1" }) }) } as never)).rejects.toMatchObject({ status: 302 });
       } else {

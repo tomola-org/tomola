@@ -1,4 +1,4 @@
-import { seedPasskeySession } from "./helpers/route-harness";
+import { seedPasskeySession } from "./helpers/signing";
 import { acceptTrialFixture } from "./helpers/trial";
 import { draftScreenForm } from "./helpers/draft-form";
 import { seedReportTranslation } from "./helpers/translation-report";

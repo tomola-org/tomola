@@ -1,3 +1,5 @@
+import { seedPasskeySession } from "../tests/helpers/signing";
+import { isOperatorEmail } from "../app/lib/operators.server";
 import { acceptTrialFixture } from "./trial-fixture";
 import fs from "node:fs";
 import path from "node:path";
@@ -30,6 +32,13 @@ export async function seedMembers(db: Db, dir: string, baseURL: string, members:
     const profile = await createProfile(db, current.user.id, { handle: member.handle, homeArea: member.homeArea, ...(member.readLangs ? { readLangs: member.readLangs } : {}) }, { uiLocale: member.uiLocale });
     if (!profile.ok) throw new Error(`Seed profile failed for ${member.email}: ${profile.error}`);
     await acceptTrialFixture(db, current.user.id);
+    if (isOperatorEmail(member.email)) {
+      const key = await seedPasskeySession(db, current.user.id, current.session.id);
+      if (member.handle.startsWith("reauth_")) {
+        const credential = key.virtualCredential(new URL(baseURL).hostname);
+        fs.writeFileSync(path.join(destination, member.email + ".webauthn"), JSON.stringify(credential), { mode: 0o600 });
+      }
+    }
     fs.writeFileSync(path.join(destination, `${member.email}.json`), JSON.stringify({ cookies, origins: [] }));
   }
 }

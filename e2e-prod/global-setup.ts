@@ -118,7 +118,7 @@ export default async function globalSetup(config: FullConfig) {
       EMBEDDING_ENGINE: "",
       VIDEO_CARDS: process.env.VIDEO_CARDS ?? "1",
       VIDEO_CARD_SOURCE: "fake",
-      OPERATOR_EMAILS: `boss@example.com,${ARTICLE_OPERATOR}`,
+      OPERATOR_EMAILS: `production_operator@example.com,${ARTICLE_OPERATOR}`,
       // The enabled languages (production needs them explicitly). The startup check refuses fr and Chinese until a native speaker has checked their interface strings,
       // so the tests run with ja,en.
       ENABLED_LANGS: "ja,en",

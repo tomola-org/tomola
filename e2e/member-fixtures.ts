@@ -85,6 +85,7 @@ export const MEMBER_FIXTURES: readonly SeedMember[] = [
   ...["zpalette_member", "zpalette_failure"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "en" as const, uiLocale: "en" as const })),
   { email: "print_reader@example.com", handle: "print_reader", homeArea: "ja", readLangs: ["ja", "en"], uiLocale: "en" },
   { email: "invite_bulk_operator@example.com", handle: "invite_bulk_operator", homeArea: "en", uiLocale: "en" },
+  { email: "forum_operator@example.com", handle: "forum_operator", homeArea: "en", uiLocale: "en" },
   { email: "reauth_operator@example.com", handle: "reauth_operator", homeArea: "en", uiLocale: "en" },
   { email: "reauth_invite_operator@example.com", handle: "reauth_invite_operator", homeArea: "en", uiLocale: "en" },
   { email: "reauth_invite_retry@example.com", handle: "reauth_invite_retry", homeArea: "en", uiLocale: "en" },

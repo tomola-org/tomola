@@ -3,7 +3,7 @@ import { enMessages, formatMessage, messagePattern, openPostSettings, waitForFor
 import fs from "node:fs";
 import path from "node:path";
 import { request as playwrightRequest, type BrowserContext, type Page } from "@playwright/test";
-import { smtpLoginCodeInbox, waitForClientRoute, openUserMenu, openAdminMenu, expect, mailCount, mailFor, signUp, state, test, watchCsp, type CspWatch  } from "./helpers";
+import { useMember, smtpLoginCodeInbox, waitForClientRoute, openUserMenu, openAdminMenu, expect, mailCount, mailFor, signUp, state, test, watchCsp, type CspWatch  } from "./helpers";
 
 // Exercise the production build (node server.ts, NODE_ENV=production) with production settings in a browser: security headers (nonce-bearing scripts execute without CSP console violations),
 // signup, posts (KaTeX, footnotes, external images), replies, worker translations, semantic search, Markdown twins, operator screens, passkeys, UI language switching and access-log secret removal.
@@ -12,6 +12,8 @@ test.describe.configure({ mode: "serial" });
 
 let bossContext: BrowserContext;
 let mikaContext: BrowserContext;
+let operator: Page;
+let operatorCsp: CspWatch;
 let boss: Page;
 let mika: Page;
 let bossCsp: CspWatch;
@@ -26,13 +28,15 @@ let external: string[] = [];
 test.beforeAll(async ({ browser }) => {
   bossContext = await browser.newContext();
   mikaContext = await browser.newContext();
+  operator = await browser.newPage();
+  operatorCsp = await watchCsp(operator);
   boss = await bossContext.newPage();
   mika = await mikaContext.newPage();
   bossCsp = await watchCsp(boss);
   mikaCsp = await watchCsp(mika);
   // Record and abort requests to the external image hosts; none should be made.
   external = [];
-  for (const ctx of [bossContext, mikaContext]) {
+  for (const ctx of [bossContext, mikaContext, operator.context()]) {
     await ctx.route(/cdn\.example\.net|tracker\.example\.net/, (route) => {
       external.push(route.request().url());
       return route.abort();
@@ -40,6 +44,7 @@ test.beforeAll(async ({ browser }) => {
   }
 });
 test.afterAll(async () => {
+  await operator.close();
   await bossContext.close();
   await mikaContext.close();
 });
@@ -119,12 +124,12 @@ test("every response carries the headers, and the page's inline scripts run unde
 });
 
 
-test("an invited operator logs in with a magic link from the mail server and sets up a profile", async () => {
+test("an invited member logs in with a magic link from the mail server and sets up a profile", async () => {
   await signUp(boss, "boss@example.com", { handle: "boss", mainLang: "ja", read: ["日本語", "English"] }, async (link) => {
     const binding = (await bossContext.cookies()).find(c => c.name === "__Host-tomola.magic-link-browser");
     expect(binding).toMatchObject({ httpOnly: true, secure: true, sameSite: "Lax", path: "/" });
     // A real victim browser clicks an unused valid link but cannot enter the
-    // operator's account. The requesting browser can still consume it below.
+    // member's account. The requesting browser can still consume it below.
     await mika.goto(link);
     await expect(mika.getByRole("heading", { level: 1, name: enMessages.confirm_unusable_heading, exact: true })).toBeVisible();
     await expect(mika.getByRole("button", { name: enMessages.confirm_submit, exact: true })).toHaveCount(0);
@@ -132,9 +137,9 @@ test("an invited operator logs in with a magic link from the mail server and set
     await expect(mika).toHaveURL(/\/login$/);
   });
   expectClean(bossCsp);
-  // The magic-link email reached fake SMTP, not stdout. The signed-in operator can see the operator links.
-  await openAdminMenu(boss);
-  await expect(boss.getByRole("menuitem", { name: enMessages.nav_usage, exact: true })).toBeVisible();
+  await useMember(operator, "production_operator@example.com");
+  await openAdminMenu(operator);
+  await expect(operator.getByRole("menuitem", { name: enMessages.nav_usage, exact: true })).toBeVisible();
 });
 
 test("a topic with math, a footnote and an external image: the preview and the post render under the CSP, and the image is a link that is never fetched", async () => {
@@ -470,10 +475,10 @@ test("a stance, a reason, Insightful, Reconsider my stance, the history, the ope
   await expect(items.last()).toContainText(`${enMessages.stance_agree} → ${enMessages.stance_disagree}`);
   await expect(items.last().getByRole("link", { name: enMessages.settings_stances_trigger })).toBeVisible();
   // the operator's metrics page: the new sections, the matrix and the cross-question tables render under the CSP; this week has the update that the reply prompted
-  await boss.goto("/admin/metrics");
-  await expect(boss.getByRole("heading", { level: 2, name: enMessages.metrics_dir_title })).toBeVisible();
-  await expect(boss.getByRole("heading", { level: 2, name: enMessages.metrics_distance_title })).toBeVisible();
-  const updates = boss.locator("section", { has: boss.getByRole("heading", { level: 2, name: enMessages.metrics_update_title }) });
+  await operator.goto("/admin/metrics");
+  await expect(operator.getByRole("heading", { level: 2, name: enMessages.metrics_dir_title })).toBeVisible();
+  await expect(operator.getByRole("heading", { level: 2, name: enMessages.metrics_distance_title })).toBeVisible();
+  const updates = operator.locator("section", { has: operator.getByRole("heading", { level: 2, name: enMessages.metrics_update_title }) });
   await expect(updates.locator("tbody tr").last()).not.toContainText(enMessages.metrics_unobserved);
   // the exports: the member's own stances and their history, and the operators' questions with the totals only
   const mine = await boss.request.get("/settings/export");
@@ -482,7 +487,8 @@ test("a stance, a reason, Insightful, Reconsider my stance, the history, the ope
   expect(own.stance_changes.slice(0, before.stance_changes.length)).toEqual(before.stance_changes);
   expect(own.stance_changes.slice(before.stance_changes.length).map((c) => c.trigger_entry_id !== null)).toEqual([false, true]);
   expect(own.follows).toEqual(expect.arrayContaining([expect.objectContaining({ thread_id: Number(questionPath.split("/").at(-1)), state: "following" })]));
-  const observed = (await (await boss.request.get("/admin/export")).json()) as { version: number; questions: Array<{ distribution: Record<string, unknown> }> };
+  expectClean(operatorCsp);
+  const observed = (await (await operator.request.get("/admin/export")).json()) as { version: number; questions: Array<{ distribution: Record<string, unknown> }> };
   expect(Object.keys(observed.questions[0].distribution).sort()).toEqual(["as_of", "counts", "langs", "total"]);
   expectClean(bossCsp, mikaCsp);
 });
@@ -499,12 +505,12 @@ test("the operator's pages open, the other member gets 404, and the exports down
     ["/moderation", /./],
     ["/settings", /./],
   ] as const) {
-    const res = await boss.goto(route);
+    const res = await operator.goto(route);
     expect(res!.status(), route).toBe(200);
-    await expect(boss.getByRole("heading", { level: 1 }).first(), route).toHaveText(heading);
+    await expect(operator.getByRole("heading", { level: 1 }).first(), route).toHaveText(heading);
   }
   expect((await mika.goto("/admin/usage"))?.status()).toBe(404);
-  const exported = await boss.request.get("/admin/export");
+  const exported = await operator.request.get("/admin/export");
   expect(exported.status()).toBe(200);
   expect(exported.headers()["cache-control"]).toBe("no-store");
   const memberExport = await mika.request.get("/settings/export");
@@ -519,7 +525,7 @@ test("the operator's pages open, the other member gets 404, and the exports down
   expect(exportedMember.profile.handle).toBe("mika");
   expect(exportedMember.entries.some((entry: { body: string }) => entry.body === "Cooperation matters.")).toBe(true);
   expectOnlyShell(await readCaches(mika));
-  expectClean(bossCsp, mikaCsp);
+  expectClean(operatorCsp, mikaCsp);
 });
 
 test("the glossary opens for every member under the CSP, and the YAML download is an attachment that is not stored", async () => {

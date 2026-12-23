@@ -10,6 +10,7 @@ export const GOOGLE_CONNECT_NAVIGATION_MEMBER = "google_connect_navigation@examp
 export const INVITATION_SETTINGS_MEMBER = "invitation_settings@example.com";
 
 export const PROD_MEMBERS: readonly SeedMember[] = [
+  { email: "production_operator@example.com", handle: "production_operator", homeArea: "en", uiLocale: "en" },
   ...[EMBED_OWNER, EMBED_READER].map(email => ({ email, handle: email.split("@")[0], homeArea: "en" as const, uiLocale: "en" as const })),
   { email: YOUTUBE_CARD_AUTHOR, handle: "video_card_author", homeArea: "ja", readLangs: ["ja"], uiLocale: "en" },
   { email: YOUTUBE_CARD_READER, handle: "video_card_reader", homeArea: "en", readLangs: ["en"], uiLocale: "en" },

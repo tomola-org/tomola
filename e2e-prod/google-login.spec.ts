@@ -275,7 +275,7 @@ test("settings retain Google and adjacent control positions across hydration", a
   expect(csp.hydrationWarnings).toEqual([]);
 });
 
-test("only explicit Google reauthentication requests fresh authentication", async ({ page }) => {
+test("only explicit Google reauthentication prompts for account selection", async ({ page }) => {
   test.skip(!enabled);
   const start = async () => {
     const blocked = page.waitForEvent("requestfailed", request => new URL(request.url()).hostname === "accounts.google.com");
@@ -296,8 +296,8 @@ test("only explicit Google reauthentication requests fresh authentication", asyn
   await page.goto(reauth);
   await expect(page.getByText(enMessages.reauth_for_remove_passkey.replace("{who}", "@google_reauthentication"), { exact: true })).toBeVisible();
   const explicit = await start();
-  expect(explicit.get("max_age")).toBe("0");
-  expect(explicit.has("prompt")).toBe(false);
+  expect(explicit.has("max_age")).toBe(false);
+  expect(explicit.get("prompt")).toBe("select_account");
   await page.goto(`${state().baseURL}/api/auth/callback/google?error=google_reauth&error_description=provider-detail&state=${explicit.get("state")}`);
   await expect(page).toHaveURL(url => url.searchParams.get("error") === "google_reauth" && !url.searchParams.has("error_description"));
   await expect(page.getByRole("heading", { name: enMessages.reauth_title, exact: true })).toBeVisible();

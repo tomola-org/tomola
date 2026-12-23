@@ -2,7 +2,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { eq } from "drizzle-orm";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { Db } from "~/lib/db/client.server";
-import { passkey, profiles } from "~/lib/db/schema";
+import { passkey, profiles, session } from "~/lib/db/schema";
 
 // A real P-256 credential and assertion, without mocking the WebAuthn verifier. Only fixture enrollment is inserted directly.
 export async function signingCredential(db: Db, userId: string, opts: { counterZero?: boolean; enroll?: boolean } = {}) {
@@ -15,7 +15,13 @@ export async function signingCredential(db: Db, userId: string, opts: { counterZ
     await db.update(profiles).set({ passkeyEnrolledAt: new Date() }).where(eq(profiles.userId, userId));
   }
   let counter = 0;
-  return { id, publicKey, register(challenge: string, options: { uv?: boolean } = {}): RegistrationResponseJSON {
+  return { id, publicKey, virtualCredential(rpId: string) {
+    return {
+      credentialId: Buffer.from(id, "base64url").toString("base64"), isResidentCredential: true, rpId,
+      privateKey: pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
+      userHandle: Buffer.from(userId).toString("base64"), signCount: 0,
+    };
+  }, register(challenge: string, options: { uv?: boolean } = {}): RegistrationResponseJSON {
     const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge, origin: "http://localhost:5173", crossOrigin: false }));
     const authData = Buffer.alloc(55);
     createHash("sha256").update("localhost").digest().copy(authData);
@@ -34,4 +40,13 @@ export async function signingCredential(db: Db, userId: string, opts: { counterZ
     const signature = sign("sha256", Buffer.concat([authData, createHash("sha256").update(clientDataJSON).digest()]), pair.privateKey);
     return { id, rawId: id, type: "public-key", clientExtensionResults: {}, response: { authenticatorData: authData.toString("base64url"), clientDataJSON: clientDataJSON.toString("base64url"), signature: signature.toString("base64url"), userHandle: Buffer.from(userId).toString("base64url") } };
   } };
+}
+
+// Opt in explicitly when a route needs a verified session. Keep email sign-in
+// as the default even for members who appear in the operator list.
+export async function seedPasskeySession(db: Db, userId: string, sessionId: string) {
+  const key = await signingCredential(db, userId);
+  await db.update(session).set({ loginMethod: "passkey", reauthenticationMethod: "passkey", reauthenticatedAt: new Date() })
+    .where(eq(session.id, sessionId));
+  return key;
 }
