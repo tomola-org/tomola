@@ -148,7 +148,7 @@ export function openApiDocument(): Record<string, unknown> {
           parameters: [
             query("to", "Target language.", { $ref: "#/components/schemas/Lang" }),
             query("from", "Language of the term.", { $ref: "#/components/schemas/Lang" }),
-            query("deleted", "1 lists deleted entries only for authenticated readers. Ignored for anonymous reads.", { type: "string", enum: ["1"] }),
+            query("deleted", "1 lists deleted entries only for authenticated readers. Ignored for signed-out reads.", { type: "string", enum: ["1"] }),
             { ...pageParam, description: "Page number from 1 (100 entries per page)." },
             kParam,
           ],

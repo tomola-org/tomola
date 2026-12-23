@@ -1,4 +1,4 @@
-<!-- source: machine translation of app/content/principles/ja.md (2026-10-04), made on 2026-10-04; not yet checked by a native speaker; AI items updated from Japanese and English on 2026-12-19; source-sha256: 685cf848e30f5c02b07340d68f7c6bc762f8b6bfc72ccd8684c37bbeac120af7 -->
+<!-- source: machine translation of app/content/principles/ja.md (2026-10-04), made on 2026-10-04; not yet checked by a native speaker; AI items updated from Japanese and English on 2026-12-19; source-sha256: ba6587f893636383cc4c25d903b7f89c659a277f26d2f891e2fd9403baf03f88 -->
 # หลักการของ tomola
 
 Unverified machine translation
