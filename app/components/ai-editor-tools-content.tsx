@@ -104,9 +104,9 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
     const form = root.current?.closest("form");
     const action = path(form);
     // Moving focus to the button can collapse the editor's selection before click.
-    const question = event.detail ? pressed.current?.question : readDraft();
+    // Assistive technology may click without a press, so read the draft then.
+    const question = (event.detail ? pressed.current?.question : undefined) ?? readDraft();
     pressed.current = null;
-    if (question === undefined) return;
     if (!action || !question) { setError(true); return; }
     const prior = target.current === action ? history : [];
     target.current = action;
