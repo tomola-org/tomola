@@ -80,12 +80,17 @@ describe("login return destination", () => {
     expect(await loader(h.args(h.request("/login?reauth=1&next=%2Fmod", { as })))).toMatchObject({ verifying: { purpose: "passkey" } });
   });
 
-  it("uses a separate purpose for opening a page and lets the member cancel without requesting verification again", async () => {
-    const next = "/invites/shared?lang=ja";
-    const path = `/login?${new URLSearchParams({ reauth: "open-page", next })}`;
-    expect(await loader(h.args(h.request(path, { as: "returner" })))).toMatchObject({
-      next, reauth: true, reauthMode: "open-page", verifying: { purpose: "open-page" }, cancelTo: "/",
-    });
+  it("returns signed-out operator verification requests to login and keeps the destination", async () => {
+    const next = "/invites/shared?lang=ja&reverified=1#links";
+    const path = `/login?${new URLSearchParams({ reauth: "operator", next })}`;
+    const location = `/login?${new URLSearchParams({ next })}`;
+    const load = (as?: string) => h.outcome(() => loader(h.args(h.request(path, { as }))));
+    const submit = (as?: string) => h.outcome(() => action(h.args(h.request(path, { as, form: { intent: "google-login" } }))));
+    expect(await load()).toMatchObject({ status: 302, location });
+    expect(await submit()).toMatchObject({ status: 303, location });
+    expect(await load("returner")).toMatchObject({ status: 404 });
+    expect(await submit("returner")).toMatchObject({ status: 404 });
+    expect(reauthenticationCancelPath(next, "operator")).toBe("/");
   });
 
   it.each([

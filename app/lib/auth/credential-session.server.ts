@@ -16,7 +16,6 @@ export function reauthenticationUrl(returnTo: string, reauth?: Reauthentication)
 }
 
 export function reauthenticationCancelPath(next: string, mode: Reauthentication): string {
-  if (mode === "open-page") return "/";
   const local = safeLocalPath(next);
   const url = new URL(local, "https://return.invalid");
   // An operator-only destination would immediately reopen the verification screen.

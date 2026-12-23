@@ -1,7 +1,7 @@
-export type Reauthentication = "1" | "moderation" | "open-page" | "operator";
+export type Reauthentication = "1" | "moderation" | "operator";
 
 export function isReauthentication(value: unknown): value is Reauthentication {
-  return value === "1" || value === "moderation" || value === "open-page" || value === "operator";
+  return value === "1" || value === "moderation" || value === "operator";
 }
 
 // Re-verify a signed-in member and return to a local path, which the login route validates.
