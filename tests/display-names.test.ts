@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { DISPLAY_NAME_MAX, displayNamesVersion, parseDisplayNames, selectDisplayName, updateDisplayNames } from "~/lib/display-names.server";
-import { displayNamePresentation, singleDisplayNameField } from "~/lib/display-names";
+import { displayNameInputs, displayNamePresentation, singleDisplayNameField } from "~/lib/display-names";
 import { createDisplayNameReport, moderateDisplayName } from "~/lib/display-name-moderation.server";
 import { profiles, moderationActions, notifications, reports } from "~/lib/db/schema";
 import { listReportCards } from "~/lib/moderation.server";
@@ -70,6 +70,13 @@ describe("display name input and language selection", () => {
     expect(parseDisplayNames("光", "Étoile", "fr")).toEqual(pair);
     expect(parseDisplayNames(" ", "光", "en")).toEqual({ displayName: "光", displayNameLatin: null });
     expect(parseDisplayNames("Étoile", "光", "ja")).toBeNull();
+    // The okina belongs to the Latin spelling, in either position and next to another script.
+    for (const name of ["Ka\u02bbiulani", "Ka\u02bciulani"]) {
+      const stored = { homeArea: "en", displayName: name, displayNameLatin: "Kaiulani" };
+      expect(displayNameInputs("en", { displayName: name, displayNameLatin: null })).toEqual({ displayName: name, displayNameLatin: null });
+      expect(displayNamePresentation(stored, "en")).toEqual({ name, latin: null });
+      expect(parseDisplayNames(name, "光", "en")).toEqual({ displayName: "光", displayNameLatin: name });
+    }
     for (const [first, second] of [["星", "光"], ["星", "김"], ["Light1", "光"], ["@Light", "光"], ["Light", "Light1"], ["Light", "\n光"]]) {
       expect(parseDisplayNames(first, second, "en")).toBeNull();
     }

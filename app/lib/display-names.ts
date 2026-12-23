@@ -5,9 +5,10 @@ type NameSource = Partial<DisplayNames> & { homeArea?: string | null };
 export type DisplayNamePresentation = { name: string | null; latin: string | null };
 
 const hanLanguages: readonly string[] = ["ja", "zh-Hans", "zh-Hant"];
-const hasNonLatinLetter = (name: string) => /(?!\p{Script=Latin})\p{L}/u.test(name);
+// Letters shared by scripts, such as the okina in Hawaiian names, do not make a name non-Latin.
+const hasNonLatinLetter = (name: string) => /(?![\p{Script=Latin}\p{Script=Common}])\p{L}/u.test(name);
 const isHanName = (name: string) => /\p{Script=Han}/u.test(name) && /^[\p{Script=Han}\s·・]+$/u.test(name);
-export const isLatinSpelling = (name: string) => /^(?:\p{Script=Latin}\p{M}*|[ .\-\u2010\u2011'\u2019\u00b7])+$/u.test(name);
+export const isLatinSpelling = (name: string) => /^(?:\p{Script=Latin}\p{M}*|[ .\-\u2010\u2011'\u2019\u02bb\u02bc\u00b7])+$/u.test(name);
 
 // Form keys identify positions. The stored Latin form always goes in displayNameLatin.
 export function displayNamesFromFields(homeArea: string, fields: DisplayNames): DisplayNames {

@@ -16,6 +16,7 @@ import { buttonVariants } from "~/components/ui/button";
 import { requireMember, requireWriter } from "~/lib/auth/session.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { drafts } from "~/lib/db/schema";
+import { selectDisplayNamePresentation } from "~/lib/display-names.server";
 import { draftTranslationPreviewEnabled } from "~/lib/draft-translation-config.server";
 import { draftPreviewTranslationView } from "~/lib/draft-preview-translation-view.server";
 import { draftTranslationTarget, requestDraftTranslation, topicDraftForTranslation, updateDraftTranslationTerm } from "~/lib/draft-translations.server";
@@ -69,7 +70,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const posting = villagesEnabled() ? await postingVillages(db, user.id, await villageSlug(db, row.villageId),
     { repair: false, reader: villageReaderFor(request, profile) }) : null;
   const village = posting?.choices.find(choice => choice.slug === posting.selected) ?? null;
-  const author = { handle: profile.handle, name: profile.displayName, latin: profile.displayNameLatin };
+  const author = { handle: profile.handle, ...selectDisplayNamePresentation(profile) };
   const content = { title, body, lang };
   const requiresReview = needsDraftConfirmation(row);
   const confirmation = requiresReview && (await getWriter(db, user.id, { profile })).ok
