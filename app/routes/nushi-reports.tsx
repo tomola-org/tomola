@@ -1,15 +1,14 @@
 import { privateCacheMiddleware } from "~/lib/http/private-cache.server";
 import type { Route } from "./+types/nushi-reports";
-import { requireMember } from "~/lib/auth/session.server";
+import { getRequestViewer, requireMember } from "~/lib/auth/session.server";
 import { listNushiReports, nushiReportEvidence } from "~/lib/nushi-reports.server";
-import { getViewer } from "~/lib/roles.server";
 import { renderNushiReports } from "~/lib/nushi-html.server";
 import { parsePage } from "~/lib/params.server";
 import { m } from "~/paraglide/messages.js";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const { db, user } = await requireMember(request);
-  const operator = (await getViewer(db, user)).scope.operator;
+  const operator = (await getRequestViewer(request)).scope.operator;
   const page = parsePage(request);
   const evidenceId = Number(new URL(request.url).searchParams.get("evidence"));
   const reportId = Number(new URL(request.url).searchParams.get("report"));

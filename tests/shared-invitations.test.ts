@@ -1,3 +1,4 @@
+import { operatorViewer } from "./helpers/reauth";
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, it, vi } from "vitest";
@@ -72,7 +73,7 @@ it("loads only the operator's registrations on the shared page and all registrat
     const memberId = await h.signIn("shared_recipient");
     for (const operator of [issuer, other]) {
       const id = await h.signIn(operator.id);
-      const link = await createSharedInvitation(h.db, { id, email: operator.email }, linkForm(operator.id));
+      const link = await createSharedInvitation(h.db, operatorViewer(id), linkForm(operator.id));
       if (link.error) throw new Error(link.error);
       expect(await h.db.transaction(tx => consumeSharedInvitation(tx, link.id, memberId))).toBe(true);
     }
@@ -95,7 +96,7 @@ it("redirects both legacy operator submissions without creating or revoking a li
   try {
     const as = issuer.id;
     const id = await h.signIn(as);
-    const created = await createSharedInvitation(h.db, { id, email: issuer.email }, linkForm("Existing link"));
+    const created = await createSharedInvitation(h.db, operatorViewer(id), linkForm("Existing link"));
     if (created.error) throw new Error(created.error);
     await withStaleSession(h, as, async () => {
       const forms: Record<string, string>[] = [
@@ -124,7 +125,7 @@ it("requires a fresh operator session for shared writes and a writer for creatio
     const id = await h.signIn(as);
     const post = (form: Record<string, string>) => h.outcome(() => sharedAction(h.args(h.request("/invites/shared", { as, form }))));
     const create = { intent: "create-shared", label: "New link", maxUses: "1", ttlDays: "14" };
-    const created = await createSharedInvitation(h.db, { id, email: issuer.email }, linkForm("Existing link"));
+    const created = await createSharedInvitation(h.db, operatorViewer(id), linkForm("Existing link"));
     if (created.error) throw new Error(created.error);
     const revoke = { intent: "revoke-shared", id: created.id };
 
@@ -150,10 +151,10 @@ it("charges the operator's allowance only for successful creation and never stor
   const bad = linkForm("bad\nlabel");
   const missingVillage = linkForm("Valid label");
   missingVillage.set("villageId", "missing");
-  expect(await createSharedInvitation(db, issuer, bad, now)).toEqual({ error: "invalid" });
-  expect(await createSharedInvitation(db, issuer, missingVillage, now)).toEqual({ error: "invalid_village" });
+  expect(await createSharedInvitation(db, operatorViewer(issuer.id), bad, now)).toEqual({ error: "invalid" });
+  expect(await createSharedInvitation(db, operatorViewer(issuer.id), missingVillage, now)).toEqual({ error: "invalid_village" });
   for (let index = 0; index < 10; index++) {
-    const created = await createSharedInvitation(db, issuer, linkForm(` Example ${index} `), now);
+    const created = await createSharedInvitation(db, operatorViewer(issuer.id), linkForm(` Example ${index} `), now);
     expect(created.error).toBeNull();
     if (created.error) throw new Error(created.error);
     const [row] = await db.select().from(sharedInvitations).where(eq(sharedInvitations.id, created.id));
@@ -161,7 +162,7 @@ it("charges the operator's allowance only for successful creation and never stor
     expect(row.tokenHash).toMatch(/^[a-f0-9]{64}$/);
     expect(JSON.stringify(row)).not.toContain(created.token);
   }
-  expect(await createSharedInvitation(db, issuer, linkForm("One more"), now)).toEqual({ error: "rate_limited" });
+  expect(await createSharedInvitation(db, operatorViewer(issuer.id), linkForm("One more"), now)).toEqual({ error: "rate_limited" });
   expect(await db.select({ count: rateLimits.count }).from(rateLimits).where(eq(rateLimits.key, `member:shared-invitation:${issuer.id}`))).toEqual([{ count: 10 }]);
 });
 

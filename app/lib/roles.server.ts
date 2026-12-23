@@ -1,3 +1,4 @@
+import { hasOperatorAccess, type SessionEvidence } from "./auth/login-reauthentication.server";
 import { isEnabledLang } from "./enabled-langs.server";
 import { safeErrorText } from "~/lib/error-text.server";
 import { and, asc, eq, ilike, inArray, notInArray, sql } from "drizzle-orm";
@@ -28,9 +29,9 @@ export const inScope = (scope: ModScope, lang: string): boolean => inLanguageSco
 // Viewer user/scope for deciding whether hidden post content may be shown (app/lib/moderation-view.ts).
 export type Viewer = { userId: string; scope: ModScope };
 
-// Resolve operator status from environment emails every request; read moderator languages from roles rows.
-export async function getModScope(db: Db, account: { id: string; email: string }, env: Record<string, string | undefined> = process.env): Promise<ModScope> {
-  const operator = isOperatorEmail(account.email, env);
+// Operator access belongs to the verified session. Moderator assignments belong to the member.
+export async function getModScope(db: Db, account: { id: string; email: string }, evidence: SessionEvidence, env: Record<string, string | undefined> = process.env): Promise<ModScope> {
+  const operator = hasOperatorAccess(account.id, evidence, env);
   const rows = await db
     .select({ lang: roles.lang })
     .from(roles)
@@ -44,8 +45,8 @@ export function canSeeHidden(viewer: Viewer | null | undefined, entry: { authorI
   return viewer != null && (viewer.userId === entry.authorId || inScope(viewer.scope, entry.lang));
 }
 
-export async function getViewer(db: Db, account: { id: string; email: string }): Promise<Viewer> {
-  return { userId: account.id, scope: await getModScope(db, account) };
+export async function getViewer(db: Db, account: { id: string; email: string }, evidence: SessionEvidence): Promise<Viewer> {
+  return { userId: account.id, scope: await getModScope(db, account, evidence) };
 }
 
 // Remember operator-row insertion per process and database, avoiding writes on every request.

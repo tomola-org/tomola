@@ -12,7 +12,7 @@ import { readReadingRequest } from "~/lib/reading-page";
 import { readingChunk } from "~/lib/reading-page.server";
 import { TopicList } from "~/components/topic-list";
 import { tracksNewPosts } from "~/lib/tracks-new-posts";
-import { getReader } from "~/lib/auth/session.server";
+import { getRequestViewer, getReader } from "~/lib/auth/session.server";
 import { displayLangFor, langCarry, readingLanguageChoice, screenReadLangsFor } from "~/lib/display-lang.server";
 import { listTopics } from "~/lib/entries.server";
 import { listAlternateQuery } from "~/lib/md/alternate";
@@ -21,7 +21,6 @@ import { isLang, LANG_LABELS } from "~/lib/languages";
 import { areaMdMiddleware } from "~/lib/md/twin.server";
 import { parseAsks, parseLong, parseOrder, parsePage } from "~/lib/params.server";
 import { toTopicItems } from "~/lib/topic-list.server";
-import { getViewer } from "~/lib/roles.server";
 import { readPeekParam, readStanceMessage, skipRevalidationFor } from "~/lib/stance-ui";
 import { m } from "~/paraglide/messages.js";
 
@@ -62,7 +61,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const result = await listTopics(
     db,
     { kind: "langs", langs: [lang] },
-    { reading: readReadingRequest(request, order, parsePage(request)), page: parsePage(request), viewer: user ? await getViewer(db, user) : undefined, order, asksOnly, titledOnly: filter === "long" },
+    { reading: readReadingRequest(request, order, parsePage(request)), page: parsePage(request), viewer: user ? await getRequestViewer(request) : undefined, order, asksOnly, titledOnly: filter === "long" },
   );
   const url = new URL(request.url);
   const peekId = user ? readPeekParam(url) : null;

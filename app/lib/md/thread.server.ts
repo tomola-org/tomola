@@ -1,3 +1,4 @@
+import type { SessionEvidence } from "~/lib/auth/login-reauthentication.server";
 import { readPostAiMaterial } from "../post-ai-materials.server";
 import { nushiMarkdownBlocks } from "../nushi-markdown.server";
 import { countReading } from "~/lib/reading-counts.server";
@@ -50,6 +51,7 @@ import { unicodeReviewCounts, unicodeReviewReasons } from "~/lib/unicode-review"
 // Posts whose title or body match a rule of lib/unicode-review.ts carry unicode_review_reasons: candidates for a person to check, not findings. The text is never altered.
 
 export type ThreadMdOptions = {
+  evidence?: SessionEvidence;
   readingMethod?: ReadingMethod;
   page: number;
   // Append translations after each original; "all" selects every enabled language, null means original only.
@@ -185,7 +187,7 @@ export async function buildThreadMarkdown(db: Db, threadId: number, opts: Thread
     showVillage = topic.hiddenAt === null || opts.readerId === topic.authorId;
     if (!showVillage && opts.readerId) {
       const [account] = await db.select({ id: user.id, email: user.email }).from(user).where(eq(user.id, opts.readerId));
-      showVillage = !!account && canSeeHidden(await getViewer(db, account), topic);
+      showVillage = !!account && canSeeHidden(await getViewer(db, account, opts.evidence ?? null), topic);
     }
   }
   const village = showVillage ? await topicVillage(db, threadId) : null;

@@ -5,13 +5,12 @@ import { data, Link, redirect } from "react-router";
 import type { Route } from "./+types/village-nushi";
 import { NushiVoicePublic, NushiVoiceSetting } from "~/components/nushi-voice";
 import { VillageReportForm } from "~/components/village-moderation";
-import { getReader, requireWriter } from "~/lib/auth/session.server";
+import { getRequestViewer, getReader, requireWriter } from "~/lib/auth/session.server";
 import { villageReaderFor } from "~/lib/display-lang.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
 import { publicNushiVoice, setNushiVoice, villageNushiAvailable } from "~/lib/nushi-voice.server";
 import { readingHeaders } from "~/lib/public-reading.server";
-import { getViewer } from "~/lib/roles.server";
 import { createVillageReport, openVillageReportTargets } from "~/lib/village-moderation.server";
 import { villageError } from "~/lib/village-errors";
 import { villageName } from "~/lib/village-name";
@@ -30,13 +29,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const village = await villageBySlug(db, params.slug);
   if (!village?.slug || !["open", "invite_public"].includes(village.kind)) throw data("Not found", { status: 404 });
   const owner = user ? (await villageMembership(db, village.id, user.id)).owner : false;
-  const material = await villageMaterialPage(db, village, user ? await getViewer(db, user) : null, Number(new URL(request.url).searchParams.get("before")) || undefined);
+  const material = await villageMaterialPage(db, village, user ? await getRequestViewer(request) : null, Number(new URL(request.url).searchParams.get("before")) || undefined);
   if (!material?.owner && !material?.material && !await villageNushiAvailable(db, village)) throw data("Not found", { status: 404 });
   const localized = await localizeVillage(db, publicVillage(village), villageReaderFor(request, profile));
   const voice = await publicNushiVoice(db, village.id);
   return { material, village: { slug: village.slug, name: villageName(localized) }, owner, ended: !!village.endedAt,
     ...(voice ? { voice } : {}),
-    operator: user ? (await getViewer(db, user)).scope.operator : false,
+    operator: user ? (await getRequestViewer(request)).scope.operator : false,
     reported: user ? await openVillageReportTargets(db, village.id, user.id) : null };
 }
 

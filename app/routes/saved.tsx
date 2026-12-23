@@ -8,10 +8,9 @@ import { readReadingRequest } from "~/lib/reading-page";
 import { readingChunk } from "~/lib/reading-page.server";
 import { SaveButton } from "~/components/save-button";
 import { TopicList } from "~/components/topic-list";
-import { requireMember } from "~/lib/auth/session.server";
+import { getRequestViewer, requireMember } from "~/lib/auth/session.server";
 import { displayLangFor, langCarry, screenReadLangsFor } from "~/lib/display-lang.server";
 import { parsePage } from "~/lib/params.server";
-import { getViewer } from "~/lib/roles.server";
 import { listSavedTopics } from "~/lib/saved-topics.server";
 import { readStanceMessage } from "~/lib/stance-ui";
 import { toTopicItems } from "~/lib/topic-list.server";
@@ -26,7 +25,7 @@ export function meta() { return [{ title: m.saved_title() }]; }
 export async function loader({ request }: Route.LoaderArgs) {
   const { user, db, profile } = await requireMember(request);
   const page = parsePage(request);
-  const result = await listSavedTopics(db, user.id, { reading: readReadingRequest(request, "saved", page), page, viewer: await getViewer(db, user) });
+  const result = await listSavedTopics(db, user.id, { reading: readReadingRequest(request, "saved", page), page, viewer: await getRequestViewer(request) });
   // Revalidation after removing the last row always leaves a reachable page.
   if (page > 1 && result.topics.length === 0) {
     const params = new URL(request.url).searchParams;

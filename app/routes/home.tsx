@@ -14,7 +14,7 @@ import { clearReadingParams, readReadingRequest } from "~/lib/reading-page";
 import { readingChunk } from "~/lib/reading-page.server";
 import { TopicList } from "~/components/topic-list";
 import { tracksNewPosts } from "~/lib/tracks-new-posts";
-import { getReader, requireMember } from "~/lib/auth/session.server";
+import { getRequestViewer, getReader, requireMember } from "~/lib/auth/session.server";
 import { displayLangFor, langCarry, readingLanguageChoice, screenReadLangsFor } from "~/lib/display-lang.server";
 import { listTopics } from "~/lib/entries.server";
 import { listAlternateQuery } from "~/lib/md/alternate";
@@ -25,7 +25,6 @@ import { profiles } from "~/lib/db/schema";
 import { FOLLOWING_HOME_LIST_SCOPE, isHomeScope, parseHomeScope, type HomeScope } from "~/lib/home-scope";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
-import { getViewer } from "~/lib/roles.server";
 import { readPeekParam, readStanceMessage, skipRevalidationFor } from "~/lib/stance-ui";
 import { toTopicItems } from "~/lib/topic-list.server";
 import { m } from "~/paraglide/messages.js";
@@ -80,7 +79,7 @@ async function loaderImplementation({ request, context }: Route.LoaderArgs) {
   const page = parsePage(request);
   const asksOnly = parseAsks(request);
   // Show hidden topics only to their author, assigned moderators, and operators (viewer).
-  const viewer = user ? await getViewer(db, user) : undefined;
+  const viewer = user ? await getRequestViewer(request) : undefined;
   const displayLang = displayLangFor(request, profile);
   // Question stance panels: the viewer's own stance and distributions, only after choosing a stance or for ?peek=<id>. ?stance_msg= carries the previous submission result without JavaScript.
   const url = new URL(request.url);

@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import type { Db } from "~/lib/db/client.server";
+import { readSessionEvidence } from "~/lib/auth/login-reauthentication.server";
 import { eq } from "drizzle-orm";
 import { expect } from "vitest";
 import { CREDENTIAL_FRESH_MS } from "~/lib/auth/credential-session.server";
@@ -32,4 +35,14 @@ export function expectOpenPageReauthentication(result: Outcome, next: string) {
   expect(login.pathname).toBe("/login");
   expect(login.searchParams.get("reauth")).toBe("open-page");
   expect(login.searchParams.get("next")).toBe(next);
+}
+
+export function operatorViewer(userId: string) {
+  return { userId, scope: { operator: true, langs: [] } };
+}
+
+export async function passkeyEvidence(db: Db, userId: string, now = new Date()) {
+  const id = randomUUID();
+  await db.insert(session).values({ id, token: id, userId, reauthenticationMethod: "passkey", reauthenticatedAt: now, expiresAt: new Date(now.getTime() + 3600_000) });
+  return readSessionEvidence(db, userId, id, now);
 }

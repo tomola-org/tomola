@@ -280,7 +280,7 @@ describe("what each viewer sees of a hidden post", () => {
     await hideEntry(db, actor("jamod", JA_MOD), { entryId: ja, reason: "spam", note: "n" });
     await hideEntry(db, actor("jamod", JA_MOD), { entryId: reply, reason: "spam", note: "n" });
     const view = async (userId: string, scope: ModScope, email = `${userId}@example.com`) => {
-      const viewer = await getViewer(db, { id: userId, email });
+      const viewer = await getViewer(db, { id: userId, email }, null);
       return getThread(db, ja, { viewer: { userId, scope: scope.operator ? scope : viewer.scope.langs.length ? viewer.scope : scope } });
     };
     await grantModerator(db, "op", "jamod", "ja");

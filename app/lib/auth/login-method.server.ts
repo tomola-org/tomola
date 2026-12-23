@@ -22,10 +22,10 @@ export const GOOGLE_CLOCK_SKEW_MS = 60_000;
 export const protectedLogin = (profile: { passkeyOnly: boolean }) => profile.passkeyOnly;
 export const hasBackupPasskeys = (keys: { backedUp: boolean }[]) => keys.length >= 2 || keys.some(key => key.backedUp);
 
-export function freshLoginMethod(session: { reauthenticationMethod: string | null; reauthenticatedAt: Date | null } | undefined, now = new Date()) {
-  if (!session?.reauthenticatedAt) return null;
+export function freshLoginMethod(session: { reauthenticationMethod: string | null; reauthenticatedAt: Date | null } | undefined, now = new Date(), windowMs = LOGIN_METHOD_FRESH_MS) {
+  if (!(session?.reauthenticatedAt instanceof Date)) return null;
   const age = now.getTime() - session.reauthenticatedAt.getTime();
-  return age >= 0 && age <= LOGIN_METHOD_FRESH_MS ? session.reauthenticationMethod : null;
+  return age >= 0 && age <= windowMs ? session.reauthenticationMethod : null;
 }
 
 export async function linkedGoogle(db: Db, userId: string, subject?: string) {

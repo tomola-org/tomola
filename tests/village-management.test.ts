@@ -1,3 +1,4 @@
+import { operatorViewer } from "./helpers/reauth";
 import { afterEach, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { addMember, createTestDb } from "./helpers/db";
@@ -158,7 +159,7 @@ it("validates one-line names, multiline descriptions, directional controls and I
 it("edits a language village description as configuration while ignoring forged names", async () => {
   const { db } = await world(); vi.stubEnv("OPERATOR_EMAILS", "second@example.com");
   for (const name of [null, "English village", "bad\nname\u202e"]) {
-    expect(await editVillage(db, "second", "en", { name, description: "First line\nSecond line" })).toMatchObject({ ok: true });
+    expect(await editVillage(db, operatorViewer("second"), "en", { name, description: "First line\nSecond line" })).toMatchObject({ ok: true });
     expect(await villageBySlug(db, "en")).toMatchObject({ name: "", description: "First line\nSecond line" });
   }
 });

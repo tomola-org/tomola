@@ -1,3 +1,4 @@
+import { passkeyEvidence } from "./helpers/reauth";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import { PG_MODE } from "./helpers/pg-test";
@@ -248,10 +249,11 @@ describe("operator preparation and startup readiness", () => {
     await db.insert(roles).values([{ userId: "mod", role: "moderator", lang: "en" }, { userId: "wrongmod", role: "moderator", lang: "ja" }]);
     vi.stubEnv("OPERATOR_EMAILS", "operator@example.com");
     for (const readerId of [undefined, "alice", "mod", "wrongmod", "operator", "outsider"]) {
-      const viewer = readerId ? await getViewer(db, { id: readerId, email: `${readerId}@example.com` }) : undefined;
+      const evidence = readerId === "operator" ? await passkeyEvidence(db, readerId) : null;
+      const viewer = readerId ? await getViewer(db, { id: readerId, email: `${readerId}@example.com` }, evidence) : undefined;
       const screen = await getThread(db, topic.id, { viewer });
       const authorized = screen!.topic.visibility !== "hidden-redacted";
-      const markdown = await buildThreadMarkdown(db, topic.id, { page: 1, lang: null, sentences: false, k: null, readerId });
+      const markdown = await buildThreadMarkdown(db, topic.id, { page: 1, lang: null, sentences: false, k: null, readerId, evidence });
       expect(markdown?.includes("village:")).toBe(authorized);
       expect(markdown).not.toContain(input.body);
       expect(markdown).not.toContain(input.title);

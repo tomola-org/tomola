@@ -1,7 +1,6 @@
 import { data, Form, Link, redirect } from "react-router";
 import type { Route } from "./+types/post-ai-materials";
-import { getReader, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
-import { getViewer } from "~/lib/roles.server";
+import { getRequestViewer, getReader, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
 import { parseId } from "~/lib/params.server";
@@ -23,7 +22,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const { db, user } = await getReader(request);
   const topicId = parseId(params.id), topic = await materialTopic(db, topicId);
   if (!topic) throw data("Not found", { status: 404 });
-  const viewer = user ? await getViewer(db, user) : null;
+  const viewer = user ? await getRequestViewer(request) : null;
   const owner = user?.id === topic.authorId;
   const material = await readPostAiMaterial(db, topicId, viewer);
   if (params.view === "edit" ? !owner : !material) throw data("Not found", { status: 404 });
@@ -54,7 +53,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     return data({ message: result.ok || result.error === "duplicate" ? m.flag_already_reported() : m.ai_material_error(), body: undefined }, { status: result.ok || result.error === "duplicate" ? 200 : 400 });
   }
   if (moderating) {
-    const result = await moderatePostAiMaterial(db, await getViewer(db, user), topicId, intent === "hide", String(form.get("note") ?? ""), version, async tx => {
+    const result = await moderatePostAiMaterial(db, await getRequestViewer(request), topicId, intent === "hide", String(form.get("note") ?? ""), version, async tx => {
       await requirePrivilegedWriteSession(request);
       await enforceMemberLimit(tx, "edit", user.id);
     });

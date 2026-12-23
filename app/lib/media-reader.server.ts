@@ -1,4 +1,4 @@
-import { getSessionUser } from "~/lib/auth/session.server";
+import { getOperatorEvidence, getSessionUser } from "~/lib/auth/session.server";
 import { getDb } from "~/lib/db/client.server";
 import { getActiveMember } from "~/lib/members.server";
 import { publicReading } from "~/lib/public-reading.server";
@@ -23,5 +23,5 @@ export async function getMediaReader(request: Request) {
     });
     if (!rate.allowed) throw new Response(null, { status: 429, headers: rateLimitHeaders(rate) });
   }
-  return { db, viewer: user ? await getViewer(db, user) : null };
+  return { db, viewer: user ? await getViewer(db, user, await getOperatorEvidence(request)) : null };
 }

@@ -1,3 +1,4 @@
+import { getOperatorEvidence } from "~/lib/auth/session.server";
 import { areaData, homeData, latestData } from "./helpers/loader-fixtures";
 import { draftScreenForm } from "./helpers/draft-form";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -269,14 +270,15 @@ describe("the lock: once stance_locked_at is set, the author cannot edit the tit
     const q = await question("著者だけ");
     // Use actual roles: a moderator for the question's source language ja in roles, and an operator listed in OPERATOR_EMAILS. A roleless member does not test role checks.
     const moderator = await h.signIn("mod-ja-author-only", { homeArea: "ja", readLangs: ["ja"] });
-    const operator = await h.signIn("operator-author-only", { homeArea: "en", readLangs: ["ja", "en"] });
+    const operator = await h.signIn("operator-author-only", { passkey: true, homeArea: "en", readLangs: ["ja", "en"] });
     expect((await grantModerator(h.db, mary, moderator, "ja")).ok).toBe(true);
     const savedOperators = process.env.OPERATOR_EMAILS;
     process.env.OPERATOR_EMAILS = "operator-author-only@example.com";
     try {
-      expect(await getModScope(h.db, { id: moderator, email: "mod-ja-author-only@example.com" })).toEqual({ operator: false, langs: ["ja"] });
-      expect(await getModScope(h.db, { id: operator, email: "operator-author-only@example.com" })).toMatchObject({ operator: true });
-      const viewerOf = (id: string, email: string) => getViewer(h.db, { id, email });
+      expect(await getModScope(h.db, { id: moderator, email: "mod-ja-author-only@example.com" }, null)).toEqual({ operator: false, langs: ["ja"] });
+      const evidence = await getOperatorEvidence(h.request("/", { as: "operator-author-only" }));
+      expect(await getModScope(h.db, { id: operator, email: "operator-author-only@example.com" }, evidence)).toMatchObject({ operator: true });
+      const viewerOf = (id: string, email: string) => getViewer(h.db, { id, email }, evidence);
       for (const before of [false, true]) {
         if (before) await lock(q);
         for (const who of [taro, mary, moderator, operator]) {
@@ -325,7 +327,7 @@ describe("the lock: once stance_locked_at is set, the author cannot edit the tit
       expect(text.toLowerCase()).not.toContain("lockedat");
       expect(text).not.toContain("stance_locked");
     }
-    const thread = await getThread(h.db, q, { viewer: await getViewer(h.db, { id: taro, email: "taro@example.com" }) });
+    const thread = await getThread(h.db, q, { viewer: await getViewer(h.db, { id: taro, email: "taro@example.com" }, null) });
     expect(thread?.topic.stanceLocked).toBe(false);
     expect(Object.values(thread!.topic).some((v) => v instanceof Date && v.getTime() === at.getTime())).toBe(false);
     // Locking does not change changed_at or updated_at.
@@ -479,20 +481,20 @@ describe("reply marks (stance_tag)", () => {
     const r = await reply(taro, q, { stanceTag: "disagree" });
     await hideEntry(h.db, { ...OP, id: mary }, { entryId: r, reason: "spam", note: "n" });
     // An authorized viewer, the author, sees the content and tag; other members see only a placeholder.
-    const asAuthor = await getThread(h.db, q, { viewer: await getViewer(h.db, { id: taro, email: "taro@example.com" }) });
+    const asAuthor = await getThread(h.db, q, { viewer: await getViewer(h.db, { id: taro, email: "taro@example.com" }, null) });
     expect(asAuthor?.replies[0]).toMatchObject({ visibility: "hidden", stanceTag: "disagree" });
-    const asOther = await getThread(h.db, q, { viewer: await getViewer(h.db, { id: hana, email: "hana@example.com" }) });
+    const asOther = await getThread(h.db, q, { viewer: await getViewer(h.db, { id: hana, email: "hana@example.com" }, null) });
     expect(asOther?.replies[0]).toMatchObject({ visibility: "hidden-redacted", stanceTag: null });
     const page = await load("topic", "hana", `/t/${q}`, { id: String(q) });
     // The mark is not in the page data, and the hidden reply is not drawn into the reasons panel (the panel has the three positions as keys, all empty).
     expect(JSON.stringify(page)).not.toContain('"stanceTag":"disagree"');
     expect((page as { question: { reasons: Record<string, unknown[]> } }).question.reasons).toEqual({ agree: [], disagree: [], neither: [] });
     // The same rules apply to getEntryViews for individual entries: deletion yields a placeholder, and nonexistent IDs are omitted.
-    const views = await getEntryViews(h.db, [r, q, 987654], await getViewer(h.db, { id: hana, email: "hana@example.com" }));
+    const views = await getEntryViews(h.db, [r, q, 987654], await getViewer(h.db, { id: hana, email: "hana@example.com" }, null));
     expect([...views.keys()].sort((x, y) => x - y)).toEqual([q, r]);
     expect(views.get(r)).toMatchObject({ visibility: "hidden-redacted", stanceTag: null, body: "" });
     expect(views.get(q)).toMatchObject({ visibility: "visible", asksStance: true, kind: "topic" });
-    const own = await getEntryViews(h.db, [r], await getViewer(h.db, { id: taro, email: "taro@example.com" }));
+    const own = await getEntryViews(h.db, [r], await getViewer(h.db, { id: taro, email: "taro@example.com" }, null));
     expect(own.get(r)).toMatchObject({ visibility: "hidden", stanceTag: "disagree", body: "返信。" });
   });
 

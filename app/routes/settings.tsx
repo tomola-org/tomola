@@ -35,7 +35,7 @@ import { googleBrowserFromRequest } from "~/lib/auth/google-browser";
 import { GoogleLogin } from "~/components/google-login";
 import { loginMethodReauthenticationPath } from "~/lib/reauth";
 import { isAPIError } from "better-auth/api";
-import { getCredentialSessionFresh, loginManagementSession, requireMember, requireWriter } from "~/lib/auth/session.server";
+import { getCredentialSessionFresh, getLoginReauthentication, loginManagementSession, requireMember, requireWriter } from "~/lib/auth/session.server";
 import { getWriter } from "~/lib/members.server";
 import { formString } from "~/lib/entry-form.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
@@ -49,7 +49,7 @@ import { HOME_AREA_CHANGE_DAYS } from "~/lib/profile-settings";
 import { enqueuePasskeyNotice, removeOwnPasskey, setPasskeyOnly } from "~/lib/auth/passkeys.server";
 import { lockSigningMember, SigningError, SigningFailureResponse, withMemberWrite } from "~/lib/signing.server";
 import { hasBackupPasskeys, protectedLogin } from "~/lib/auth/login-method.server";
-import { loginReauthentication, requireLoginReauthentication } from "~/lib/auth/login-reauthentication.server";
+import { requireLoginReauthentication } from "~/lib/auth/login-reauthentication.server";
 import { revokeAllCredentials } from "~/lib/auth/revoke-credentials.server";
 import { LoginMethodSettings } from "~/components/login-method-settings";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
@@ -84,7 +84,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   const passkeys = (await auth.api.listPasskeys({ headers: request.headers }))
     .map((p) => ({ id: p.id, name: p.name ?? null, createdAt: p.createdAt ? new Date(p.createdAt).toISOString() : null, backedUp: p.backedUp }))
     .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
-  const current = await loginReauthentication(db, user.id, await loginManagementSession(request));
+  const current = await getLoginReauthentication(request);
   const now = new Date();
   const [tokens, connections] = profile.passkeyOnly ? [0, 0] : await Promise.all([
     db.$count(apiTokens, and(eq(apiTokens.userId, user.id), isNull(apiTokens.revokedAt), or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, now)))),

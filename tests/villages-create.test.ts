@@ -162,7 +162,7 @@ describe("member-created villages", () => {
     if (!topic.ok) throw new Error(topic.error);
     expect((await topicVillage(db, topic.id))?.slug).toBe("club");
     expect((await deleteOwnEntry(db, "owner", topic.id)).ok).toBe(false);
-    const viewer = await getViewer(db, { id: "owner", email: "owner@example.com" });
+    const viewer = await getViewer(db, { id: "owner", email: "owner@example.com" }, null);
     expect((await hideEntry(db, { id: "owner", scope: viewer.scope }, { entryId: topic.id, reason: "other", note: "Owner cannot moderate posts" })).ok).toBe(false);
     expect((await listJoinedVillages(db, "guest")).some(row => row.slug === "club")).toBe(true);
     expect(await setDefaultVillage(db, "guest", "club")).toBe(true);

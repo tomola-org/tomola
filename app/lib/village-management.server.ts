@@ -9,8 +9,8 @@ import { clearVillageChatMemberState } from "./village-chat-notifications.server
 import { and, asc, count, desc, eq, exists, gt, gte, inArray, isNull, not, or, sql } from "drizzle-orm";
 import { hitMemberLimit } from "~/lib/rate-limit.server";
 import type { Db, Tx } from "~/lib/db/client.server";
-import { notifications, profiles, reports, user, villageEvents, villageInvites, villageMembers, villages } from "~/lib/db/schema";
-import { isOperatorEmail } from "~/lib/operators.server";
+import { notifications, profiles, reports, villageEvents, villageInvites, villageMembers, villages } from "~/lib/db/schema";
+import type { Viewer } from "~/lib/roles.server";
 import { enqueueImmediateEmails } from "~/lib/notifications.server";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
 import { handleKey } from "~/lib/handles";
@@ -42,10 +42,6 @@ async function lockedVillage(db: Tx, slug: string) {
 async function isOwner(db: Db, villageId: string, userId: string) {
   const [row] = await db.select({ role: villageMembers.role }).from(villageMembers).where(and(eq(villageMembers.villageId, villageId), eq(villageMembers.userId, userId)));
   return row?.role === "owner";
-}
-async function isOperator(db: Db, userId: string) {
-  const [account] = await db.select({ email: user.email }).from(user).where(eq(user.id, userId));
-  return !!account && isOperatorEmail(account.email);
 }
 async function record(db: Db, villageId: string, actor: Actor, action: string, detail: Record<string, string | null> = {}, now = new Date()) {
   const [event] = await db.insert(villageEvents).values({ villageId, actorId: actor.userId, actorHandle: actor.handle, action, detail, createdAt: now }).returning({ id: villageEvents.id });
@@ -98,8 +94,10 @@ export async function createVillage(db: Db, userId: string, input: { slug: unkno
   });
 }
 
-export async function editVillage(db: Db, userId: string, slug: string, input: { name: unknown; description: unknown; sourceLang?: unknown; resolveReportId?: number }, beforeEdit?: (tx: Tx, operatorEdit: boolean) => Promise<void>): Promise<VillageResult> {
+export async function editVillage(db: Db, viewer: Viewer | string, slug: string, input: { name: unknown; description: unknown; sourceLang?: unknown; resolveReportId?: number }, beforeEdit?: (tx: Tx, operatorEdit: boolean) => Promise<void>): Promise<VillageResult> {
   if (!villagesEnabled()) return fail("disabled");
+  const userId = typeof viewer === "string" ? viewer : viewer.userId;
+  const operator = typeof viewer !== "string" && viewer.scope.operator;
   const description = villageDescriptionText(input.description);
   if (description === null) return fail("invalid");
   return db.transaction(async tx => {
@@ -108,13 +106,13 @@ export async function editVillage(db: Db, userId: string, slug: string, input: {
     const village = await lockedVillage(tx, slug);
     if (!village) return fail("not_found");
     const owner = await isOwner(tx, village.id, userId);
-    if (!owner && !(village.language && await isOperator(tx, userId))) return fail("forbidden");
+    if (!owner && !(village.language && operator)) return fail("forbidden");
     const name = village.language ? village.name : villageNameText(input.name);
     if (name === null) return fail("invalid");
     let resolveReports = false;
     if (input.resolveReportId !== undefined) {
       if (!village.language || !Number.isSafeInteger(input.resolveReportId) || input.resolveReportId <= 0) return fail("invalid");
-      if (!await isOperator(tx, userId)) return fail("forbidden");
+      if (!operator) return fail("forbidden");
       const [source] = await tx.select({ id: reports.id }).from(reports).where(and(eq(reports.id, input.resolveReportId), eq(reports.villageId, village.id), eq(reports.status, "open")));
       if (!source) return fail("not_found");
       resolveReports = true;

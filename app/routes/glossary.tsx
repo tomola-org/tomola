@@ -6,14 +6,14 @@ import type { Route } from "./+types/glossary";
 import { MoreInfo } from "~/components/ui/more-info";
 import { OpenInAi } from "~/components/open-in-ai";
 import { Pagination } from "~/components/pagination";
-import { requireMember } from "~/lib/auth/session.server";
+import { getRequestViewer, requireMember } from "~/lib/auth/session.server";
 import { resolveDisplayLang } from "~/lib/display";
 import { HISTORY_SHOWN, isReviewMark, type GlossaryChangeKind, type GlossaryContent } from "~/lib/glossary";
 import { OBJECTION_PATH, loadGlossaryPage, parseGlossaryQuery, PRINCIPLES_PAGE_READY } from "~/lib/glossary-page.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { LANG_LABELS, type Lang } from "~/lib/languages";
 import { aiOpenLinks } from "~/lib/open-in-ai.server";
-import { getViewer, isModerator } from "~/lib/roles.server";
+import { isModerator } from "~/lib/roles.server";
 import { m } from "~/paraglide/messages.js";
 import { getLocale } from "~/paraglide/runtime.js";
 
@@ -41,7 +41,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const enabled = enabledLangs();
   const query = parseGlossaryQuery(new URL(request.url).searchParams, { to: resolveDisplayLang({ query: null, profile, uiLocale: getLocale(), enabled }) }, enabled);
   if (query === null) throw data("Not found", { status: 404 });
-  const viewer = await getViewer(db, user);
+  const viewer = await getRequestViewer(request);
   // The newest changes of each entry; ?history=all shows every change.
   const historyAll = new URL(request.url).searchParams.get("history") === "all";
   const { items, hasNext } = await loadGlossaryPage(db, viewer, query, { historyLimit: historyAll ? undefined : HISTORY_SHOWN });

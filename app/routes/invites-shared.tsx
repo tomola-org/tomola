@@ -8,7 +8,7 @@ import { SharedInvitationsTable } from "~/components/shared-invitations-table";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { requireFreshSessionToOpen, requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
+import { getRequestViewer, requireFreshSessionToOpen, requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { privatePageHeaders, privatePageReferrerMiddleware } from "~/lib/http/private-page.server";
 import { withMarkdownRead } from "~/lib/markdown-budget.server";
@@ -48,7 +48,7 @@ export async function action({ request }: Route.ActionArgs) {
     if (!await revokeSharedInvitation(db, String(form.get("id") ?? ""), user.id)) throw data("Not found", { status: 404 });
     return data(null, { headers: headers() });
   }
-  const result = await createSharedInvitation(db, user, form);
+  const result = await createSharedInvitation(db, await getRequestViewer(request), form);
   if (result.error === "forbidden") throw data("Not found", { status: 404 });
   if (result.error) return data({ sharedError: result.error }, { status: result.error === "rate_limited" ? 429 : 400, headers: headers() });
   return data({ sharedUrl: inviteUrl(result.token) }, { headers: headers() });

@@ -1,7 +1,7 @@
 import { data, Form, Link, redirect } from "react-router";
 import type { Route } from "./+types/entry-history";
 import { LocalTime } from "~/components/local-time";
-import { getReader, requireMember } from "~/lib/auth/session.server";
+import { getOperatorEvidence, getReader, requireMember } from "~/lib/auth/session.server";
 import { deleteEntryRevision, readEntryHistory } from "~/lib/entry-history.server";
 import { replyLocation } from "~/lib/entries.server";
 import { historyDiff, type HistoryChange } from "~/lib/history-diff.server";
@@ -19,7 +19,7 @@ export const middleware: Route.MiddlewareFunction[] = [async ({ request, params 
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { db, user } = await getReader(request);
-  const history = await readEntryHistory(db, parseId(params.id), user?.id ?? null, params.version, true);
+  const history = await readEntryHistory(db, parseId(params.id), user?.id ?? null, params.version, true, await getOperatorEvidence(request));
   if (!history || (new URL(request.url).pathname.startsWith("/c/") !== (history.kind === "reply"))) throw data("Not found", { status: 404 });
   const back = history.kind === "topic" ? `/t/${history.id}` : await replyLocation(db, history.threadId, history.id);
   const selected = history.selected;

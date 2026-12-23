@@ -1,3 +1,4 @@
+import type { SessionEvidence } from "~/lib/auth/login-reauthentication.server";
 import { publicTopicPlace } from "~/lib/visibility.server";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
@@ -14,7 +15,7 @@ import { canSeeHidden, getViewer } from "~/lib/roles.server";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export async function buildStancesMarkdown(db: Db, questionId: number, viewer: DistributionViewer, opts: { now?: Date } = {}): Promise<string | null> {
+export async function buildStancesMarkdown(db: Db, questionId: number, viewer: DistributionViewer, opts: { now?: Date; evidence?: SessionEvidence } = {}): Promise<string | null> {
   const [question] = await db
     .select({ id: entries.id, title: entries.title, lang: entries.lang, authorId: entries.authorId, hiddenAt: entries.hiddenAt })
     .from(entries)
@@ -26,7 +27,7 @@ export async function buildStancesMarkdown(db: Db, questionId: number, viewer: D
     if (viewer.kind !== "member") return null;
     if (viewer.userId !== question.authorId) {
       const [account] = await db.select({ id: user.id, email: user.email }).from(user).where(eq(user.id, viewer.userId));
-      if (!account || !canSeeHidden(await getViewer(db, account), question)) return null;
+      if (!account || !canSeeHidden(await getViewer(db, account, opts.evidence ?? null), question)) return null;
     }
     return mdBlock({ type: "stances", question: id, hidden: true, content_trust: "untrusted_user_content" }, null, preamble);
   }

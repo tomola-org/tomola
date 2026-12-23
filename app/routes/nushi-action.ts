@@ -2,7 +2,7 @@ import { privateCacheMiddleware } from "~/lib/http/private-cache.server";
 import { data, redirect } from "react-router";
 import { eq } from "drizzle-orm";
 import type { Route } from "./+types/nushi-action";
-import { requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
+import { getRequestViewer, requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
 import { profiles } from "~/lib/db/schema";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { formString } from "~/lib/entry-form.server";
@@ -10,7 +10,6 @@ import { safeLocalPath } from "~/lib/display-lang.server";
 import { setTopicNushi, setVillageNushi } from "~/lib/nushi-settings.server";
 import { reportNushi, resolveNushiReport } from "~/lib/nushi-reports.server";
 import { requestNushiAgain } from "~/lib/nushi.server";
-import { getViewer } from "~/lib/roles.server";
 import { hitMemberLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
 
 export async function action({ request }: Route.ActionArgs) {
@@ -23,7 +22,7 @@ export async function action({ request }: Route.ActionArgs) {
   const member = intent === "preferences" ? await requireMember(request) : await requireWriter(request);
   const { db, user } = member;
   if (intent === "moderate") {
-    const viewer = await getViewer(db, user);
+    const viewer = await getRequestViewer(request);
     if (!viewer.scope.operator) throw data("Forbidden", { status: 403 });
     await requirePrivilegedWriteSession(request, { fallbackPath: "/nushi/reports" });
   }

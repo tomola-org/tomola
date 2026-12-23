@@ -11,14 +11,13 @@ import { ReadingList } from "~/components/reading-list";
 import { readReadingRequest } from "~/lib/reading-page";
 import { readingChunk } from "~/lib/reading-page.server";
 import { TopicList } from "~/components/topic-list";
-import { requireMember } from "~/lib/auth/session.server";
+import { getRequestViewer, requireMember } from "~/lib/auth/session.server";
 import { displayLangFor, langCarry, screenReadLangsFor } from "~/lib/display-lang.server";
 import { listTopics } from "~/lib/entries.server";
 import { listAlternateQuery } from "~/lib/md/alternate";
 import { aiOpenLinks } from "~/lib/open-in-ai.server";
 import { parseAsks, parsePage } from "~/lib/params.server";
 import { toTopicItems } from "~/lib/topic-list.server";
-import { getViewer } from "~/lib/roles.server";
 import { readPeekParam, readStanceMessage, skipRevalidationFor } from "~/lib/stance-ui";
 import { m } from "~/paraglide/messages.js";
 import { loadFollowedNewReplies } from "~/lib/reply-locations.server";
@@ -47,7 +46,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const asksOnly = parseAsks(request);
   const url = new URL(request.url);
   const all = url.searchParams.get("all") === "1";
-  const viewer = await getViewer(db, user);
+  const viewer = await getRequestViewer(request);
   const result = await listTopics(db, { kind: "followed", userId: user.id, unreadOnly: !all }, { reading: readReadingRequest(request, "activity", parsePage(request)), page: parsePage(request), order: "activity", viewer, asksOnly });
   // Distinguish a quiet follow list from a member who has no readable follows.
   const hasFollowedTopics = result.topics.length > 0 || (await listTopics(db, { kind: "followed", userId: user.id }, { limit: 1, viewer })).topics.length > 0;

@@ -1,3 +1,4 @@
+import { operatorViewer } from "./helpers/reauth";
 import { RETENTION } from "~/lib/retention";
 import { moderateWithCurrentVersion as moderateVillage } from "./helpers/village-moderation";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -98,9 +99,9 @@ describe("village reports and operator actions", () => {
     for (const fields of [{ slug: "renamed-language" }, { name: "Renamed language" }]) expect(await moderateVillage(db, op, { reportId: id, intent: "fix", reason: "other", note: "Not permitted", ...fields })).toEqual({ ok: false, error: "forbidden" });
     expect(await moderateVillage(db, op, { reportId: id, intent: "end", reason: "other", note: "Cannot end" })).toEqual({ ok: false, error: "forbidden" });
     expect(await moderateVillage(db, op, { reportId: id, intent: "fix", description: "Corrected language description", reason: "other", note: "Fix description" })).toEqual({ ok: false, error: "forbidden" });
-    expect(await editVillage(db, op.id, "en", { name: "Ignored", description: "Corrected language description" })).toMatchObject({ ok: true });
+    expect(await editVillage(db, operatorViewer(op.id), "en", { name: "Ignored", description: "Corrected language description" })).toMatchObject({ ok: true });
     expect((await db.select().from(reports).where(eq(reports.id, id)))[0].status).toBe("open");
-    expect(await editVillage(db, op.id, "en", { name: "Ignored", description: "Corrected language description", resolveReportId: id })).toMatchObject({ ok: true });
+    expect(await editVillage(db, operatorViewer(op.id), "en", { name: "Ignored", description: "Corrected language description", resolveReportId: id })).toMatchObject({ ok: true });
     expect((await db.select().from(reports).where(eq(reports.id, id)))[0].status).toBe("resolved");
     expect(await db.select().from(moderationActions)).toEqual([]);
     expect(await db.select().from(notifications)).toEqual([]);
@@ -131,10 +132,10 @@ describe("village reports and operator actions", () => {
   it("refuses unrecorded operator editing and ending, while operators who own the village keep owner authority", async () => {
     const { db, village } = await setup();
     vi.stubEnv("OPERATOR_EMAILS", "operator@example.com");
-    expect(await editVillage(db, op.id, village.slug!, { name: "Unrecorded", description: "" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await editVillage(db, operatorViewer(op.id), village.slug!, { name: "Unrecorded", description: "" })).toEqual({ ok: false, error: "forbidden" });
     expect(await endVillage(db, op.id, village.slug!)).toEqual({ ok: false, error: "forbidden" });
     await db.insert(villageMembers).values({ villageId: village.id, userId: op.id, role: "owner" });
-    expect(await editVillage(db, op.id, village.slug!, { name: "Owner edit", description: "" })).toMatchObject({ ok: true });
+    expect(await editVillage(db, operatorViewer(op.id), village.slug!, { name: "Owner edit", description: "" })).toMatchObject({ ok: true });
     expect(await endVillage(db, op.id, village.slug!)).toMatchObject({ ok: true });
     expect(await db.select().from(moderationActions)).toEqual([]);
   });

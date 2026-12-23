@@ -5,14 +5,14 @@ import { AlternativeList, ObjectionList } from "~/components/objections-panel";
 import { ReadingList } from "~/components/reading-list";
 import { readReadingRequest } from "~/lib/reading-page";
 import { readingChunk } from "~/lib/reading-page.server";
-import { getReader } from "~/lib/auth/session.server";
+import { getRequestViewer, getReader } from "~/lib/auth/session.server";
 import { entries } from "~/lib/db/schema";
 import { displayLangFor, langCarry, screenReadLangsFor } from "~/lib/display-lang.server";
 import { loadTitleDisplays } from "~/lib/entry-display.server";
 import type { Lang } from "~/lib/languages";
 import { listObjections } from "~/lib/objections.server";
 import { parseId, parsePage } from "~/lib/params.server";
-import { canSeeHidden, getViewer } from "~/lib/roles.server";
+import { canSeeHidden } from "~/lib/roles.server";
 import { publicTopicPlace } from "~/lib/visibility.server";
 import { m } from "~/paraglide/messages.js";
 
@@ -30,7 +30,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     .from(entries)
     .where(and(eq(entries.id, id), publicTopicPlace()));
   if (!question || question.kind !== "topic" || !question.asksStance || question.deletedAt) throw data("Not found", { status: 404 });
-  if (question.hiddenAt && !canSeeHidden(user ? await getViewer(db, user) : undefined, question)) throw data("Not found", { status: 404 });
+  if (question.hiddenAt && !canSeeHidden(user ? await getRequestViewer(request) : undefined, question)) throw data("Not found", { status: 404 });
   const langs = { readLangs: screenReadLangsFor(request, profile), displayLang: displayLangFor(request, profile) };
   const [result, titles] = await Promise.all([
     listObjections(db, id, { ...langs, page, reading: readReadingRequest(request, "created", page, "list", 50), objectionReading: readReadingRequest(request, "created", page, "vlist", 50, "page") }),

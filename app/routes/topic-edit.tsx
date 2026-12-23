@@ -4,14 +4,13 @@ import { LongFormBody } from "~/components/long-form-body";
 import { data, Link, redirect } from "react-router";
 import type { Route } from "./+types/topic-edit";
 import { TopicEntryEditForm } from "~/components/topic-entry-edit-form";
-import { requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
+import { getRequestViewer, requireMember, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
 import { entryErrorMessage } from "~/components/entry-fields";
 import { editEntry, getEditableEntry } from "~/lib/entries.server";
 import { formString, readEntryForm } from "~/lib/entry-form.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { fixEntry } from "~/lib/moderation.server";
 import { failure, parseId } from "~/lib/params.server";
-import { getViewer } from "~/lib/roles.server";
 import { m } from "~/paraglide/messages.js";
 import { SigningFailureResponse, withMemberWrite } from "~/lib/signing.server";
 import { editedLocation } from "~/lib/posted-ui";
@@ -29,7 +28,7 @@ import { editConflict, editFormValues, editFormVersion } from "~/lib/edit-form.s
 // Moderators cannot correct their own questions.
 async function loaderImplementation({ request, params }: Route.LoaderArgs) {
   const { user, db, profile } = await requireMember(request);
-  const viewer = await getViewer(db, user);
+  const viewer = await getRequestViewer(request);
   const found = await getEditableEntry(db, user.id, parseId(params.id), { kind: "topic", viewer });
   if (!found.ok) failure(found.error);
   const { id, kind, lang, title, body, asksStance, mode } = found.entry;
@@ -76,7 +75,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     const id = parseId(params.id);
     const form = await request.formData();
     const { title, body, lang } = readEntryForm(form);
-    const viewer = await getViewer(db, user);
+    const viewer = await getRequestViewer(request);
     const found = await getEditableEntry(db, user.id, id, { kind: "topic", viewer });
     if (found.ok && found.entry.mode === "moderator-fix") await requirePrivilegedWriteSession(request);
     const rate = await hitMemberLimit(db, "edit", user.id);

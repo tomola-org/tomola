@@ -33,7 +33,7 @@ import { TopicList } from "~/components/topic-list";
 import { tracksNewPosts } from "~/lib/tracks-new-posts";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { PersistentDetails } from "~/components/persistent-details";
-import { getReader, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
+import { getRequestViewer, getReader, requirePrivilegedWriteSession, requireWriter } from "~/lib/auth/session.server";
 import { displayLangFor, langCarry, readingLanguageChoice, screenReadLangsFor, villageReaderFor } from "~/lib/display-lang.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { indexingMeta } from "~/lib/search-indexing";
@@ -49,7 +49,6 @@ import { listAlternateQuery } from "~/lib/md/alternate";
 import { villageMdMiddleware } from "~/lib/md/twin.server";
 import { parseAsks, parseLong, parseOrder, parsePage } from "~/lib/params.server";
 import { toTopicItems } from "~/lib/topic-list.server";
-import { getViewer } from "~/lib/roles.server";
 import { readPeekParam, readStanceMessage, skipRevalidationFor } from "~/lib/stance-ui";
 import { readingHeaders } from "~/lib/public-reading.server";
 import { readingRobotsMeta } from "~/lib/public-reading";
@@ -103,7 +102,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   const order = parseOrder(request);
   const asksOnly = parseAsks(request);
   const titledOnly = !asksOnly && parseLong(request);
-  const viewer = user ? await getViewer(db, user) : undefined;
+  const viewer = user ? await getRequestViewer(request) : undefined;
   const membership = user ? await villageMembership(db, village.id, user.id) : null;
   const operator = viewer?.scope.operator ?? false;
   const rosterPage = parsePageParam(url.searchParams.get("membersPage"));
@@ -195,7 +194,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     const raw = form.get("resolveReportId");
     const resolveReportId = typeof raw === "string" ? parseIdOrNull(raw) : undefined;
     if (resolveReportId === null) throw data("Bad request", { status: 400 });
-    result = await editVillage(db, user.id, params.slug.toLowerCase(), { name: form.get("name"), description: form.get("description"), sourceLang: form.get("sourceLang"), ...(resolveReportId !== undefined ? { resolveReportId } : {}) }, async (tx, operatorEdit) => {
+    result = await editVillage(db, await getRequestViewer(request), params.slug.toLowerCase(), { name: form.get("name"), description: form.get("description"), sourceLang: form.get("sourceLang"), ...(resolveReportId !== undefined ? { resolveReportId } : {}) }, async (tx, operatorEdit) => {
       if (operatorEdit) await requirePrivilegedWriteSession(request);
       // An edit queues paid translations, so it is limited like the edit of a post.
       await enforceMemberLimit(tx, "edit", user.id);

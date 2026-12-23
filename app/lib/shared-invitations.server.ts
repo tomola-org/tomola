@@ -5,7 +5,7 @@ import type { Db, Tx } from "~/lib/db/client.server";
 import { accountDeletions, profiles, sharedInvitations, sharedInvitationUses, user, villages } from "~/lib/db/schema";
 import { hashInvitationToken } from "~/lib/invitations.server";
 import { getWriter } from "~/lib/members.server";
-import { isOperatorEmail } from "~/lib/operators.server";
+import type { Viewer } from "~/lib/roles.server";
 import { hitMemberLimit } from "~/lib/rate-limit.server";
 import { lockSignupVillage } from "~/lib/signup-village.server";
 
@@ -48,8 +48,8 @@ function boundedInteger(value: FormDataEntryValue | null, max: number) {
   return n >= 1 && n <= max ? n : null;
 }
 
-export async function createSharedInvitation(db: Db, actor: { id: string; email: string }, form: FormData, now = new Date()) {
-  if (!isOperatorEmail(actor.email)) return { error: "forbidden" as const };
+export async function createSharedInvitation(db: Db, actor: Viewer, form: FormData, now = new Date()) {
+  if (!actor.scope.operator) return { error: "forbidden" as const };
   const rawLabel = form.get("label");
   const label = typeof rawLabel === "string" ? rawLabel.trim() : "";
   const maxUses = boundedInteger(form.get("maxUses"), 100);
@@ -59,14 +59,14 @@ export async function createSharedInvitation(db: Db, actor: { id: string; email:
       || !maxUses || !ttlDays || (village !== null && typeof village !== "string")) return { error: "invalid" as const };
   const villageId = village || null;
   return db.transaction(async tx => {
-    const [profile] = await tx.select({ id: profiles.userId }).from(profiles).where(eq(profiles.userId, actor.id)).for("update");
-    if (!profile || !(await getWriter(tx, actor.id, { now })).ok) return { error: "forbidden" as const };
+    const [profile] = await tx.select({ id: profiles.userId }).from(profiles).where(eq(profiles.userId, actor.userId)).for("update");
+    if (!profile || !(await getWriter(tx, actor.userId, { now })).ok) return { error: "forbidden" as const };
     const [deletion] = await tx.select({ id: accountDeletions.id }).from(accountDeletions).where(and(
-      eq(accountDeletions.userId, actor.id), inArray(accountDeletions.state, ["pending", "failed"]),
+      eq(accountDeletions.userId, actor.userId), inArray(accountDeletions.state, ["pending", "failed"]),
     ));
     if (deletion) return { error: "forbidden" as const };
-    if (villageId && !await lockSignupVillage(tx, actor.id, villageId)) return { error: "invalid_village" as const };
-    const rate = await hitMemberLimit(tx, "shared-invitation", actor.id, now);
+    if (villageId && !await lockSignupVillage(tx, actor.userId, villageId)) return { error: "invalid_village" as const };
+    const rate = await hitMemberLimit(tx, "shared-invitation", actor.userId, now);
     if (!rate.allowed) {
       // A denied creation must not charge the issuance allowance.
       tx.rollback();
@@ -74,7 +74,7 @@ export async function createSharedInvitation(db: Db, actor: { id: string; email:
     const id = randomUUID();
     const token = randomBytes(32).toString("base64url");
     await tx.insert(sharedInvitations).values({
-      id, tokenHash: hashInvitationToken(token), label, createdBy: actor.id, villageId, maxUses,
+      id, tokenHash: hashInvitationToken(token), label, createdBy: actor.userId, villageId, maxUses,
       createdAt: now, expiresAt: new Date(now.getTime() + ttlDays * 86_400_000),
     });
     return { id, token, error: null };

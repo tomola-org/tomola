@@ -106,7 +106,7 @@ describe("who can fix what", () => {
     await softDeleteEntry(h.db, gone, { now: t(5) });
     expect(await fix(JA_MOD, gone)).toEqual({ ok: false, error: "not_found" });
     // getEditableEntry uses the same gate: moderator-fix for a locked question is available only to an assigned moderator passed as viewer.
-    const viewer = await getViewer(h.db, { id: jamod, email: "jamod@example.com" });
+    const viewer = await getViewer(h.db, { id: jamod, email: "jamod@example.com" }, null);
     expect(await getEditableEntry(h.db, jamod, unlocked.id, { kind: "topic", viewer })).toEqual({ ok: false, error: "forbidden" });
     expect(await getEditableEntry(h.db, jamod, q, { kind: "topic", viewer })).toMatchObject({ ok: true, entry: { mode: "moderator-fix", locked: true } });
     expect(await getEditableEntry(h.db, jamod, reply.id, { kind: "reply", viewer })).toEqual({ ok: false, error: "forbidden" });
@@ -501,7 +501,7 @@ describe("who sees that a question is locked", () => {
     const q = await lockedQuestion();
     const stanceTimeIso = (await row(q)).stanceLockedAt!.toISOString();
     const seen = async (who: string, email: string | null) => {
-      const thread = await getThread(h.db, q, { viewer: email ? await getViewer(h.db, { id: who, email }) : undefined });
+      const thread = await getThread(h.db, q, { viewer: email ? await getViewer(h.db, { id: who, email }, null) : undefined });
       return thread!.topic.stanceLocked;
     };
     expect(await seen(author, "hana@example.com")).toBe(true);

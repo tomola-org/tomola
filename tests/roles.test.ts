@@ -1,3 +1,4 @@
+import { passkeyEvidence } from "./helpers/reauth";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { roles, session, user } from "~/lib/db/schema";
@@ -66,7 +67,7 @@ describe("granting and revoking moderators", () => {
     expect(await revokeModerator(db, "mod", "ja")).toEqual({ ok: true, removed: true });
     expect(await revokeModerator(db, "mod", "ja")).toEqual({ ok: true, removed: false });
     expect(await revokeModerator(db, "mod", "zz")).toEqual({ ok: false, error: "invalid_lang" });
-    expect((await getModScope(db, { id: "mod", email: "mod@example.com" }, {})).langs).toEqual(["th"]);
+    expect((await getModScope(db, { id: "mod", email: "mod@example.com" }, null, {})).langs).toEqual(["th"]);
   });
 });
 
@@ -76,21 +77,24 @@ describe("the scope of a user", () => {
     await grantModerator(db, "op", "mod", "ja");
     await grantModerator(db, "op", "mod", "en");
     const env = { OPERATOR_EMAILS: " OP@example.com " };
-    const mod = await getModScope(db, { id: "mod", email: "mod@example.com" }, env);
+    const mod = await getModScope(db, { id: "mod", email: "mod@example.com" }, null, env);
     expect(mod).toEqual({ operator: false, langs: ["en", "ja"] });
     expect(isModerator(mod)).toBe(true);
     // A Japanese moderator cannot handle English posts because they are out of scope.
     expect(inScope(mod, "ja")).toBe(true);
     expect(inScope(mod, "th")).toBe(false);
-    const op = await getModScope(db, { id: "op", email: "op@example.com" }, env);
+    const proof = await passkeyEvidence(db, "op");
+    expect(await getModScope(db, { id: "op", email: "op@example.com" }, null, env)).toEqual(NO_SCOPE);
+    expect(await getModScope(db, { id: "mem", email: "mem@example.com" }, proof, env)).toEqual(NO_SCOPE);
+    const op = await getModScope(db, { id: "op", email: "op@example.com" }, proof, env);
     expect(op).toEqual({ operator: true, langs: [] });
     expect(inScope(op, "th")).toBe(true);
-    const member = await getModScope(db, { id: "mem", email: "mem@example.com" }, env);
+    const member = await getModScope(db, { id: "mem", email: "mem@example.com" }, null, env);
     expect(member).toEqual(NO_SCOPE);
     expect(isModerator(member)).toBe(false);
     // The environment variable is authoritative for operators: removing someone revokes the role immediately, even if a database row remains.
     await ensureOperatorRow(db, { id: "op", email: "op@example.com" }, env);
-    expect((await getModScope(db, { id: "op", email: "op@example.com" }, { OPERATOR_EMAILS: "" })).operator).toBe(false);
+    expect((await getModScope(db, { id: "op", email: "op@example.com" }, proof, { OPERATOR_EMAILS: "" })).operator).toBe(false);
   });
 });
 
@@ -139,7 +143,7 @@ describe("requireOperator (the route gate) uses the roles", () => {
   const saved = process.env.OPERATOR_EMAILS;
   beforeAll(async () => {
     h = await setupRouteHarness();
-    await h.signIn("hana", { homeArea: "ja" });
+    await h.signIn("hana", { passkey: true, homeArea: "ja" });
     await h.signIn("moriko", { homeArea: "ja" });
     await h.signIn("taro", { homeArea: "ja" });
   });
@@ -168,10 +172,10 @@ describe("requireOperator (the route gate) uses the roles", () => {
     process.env.OPERATOR_EMAILS = "hana@example.com";
     const grant = await h.outcome(() => action(h.args(h.request("/admin/roles", { as: "hana", form: { intent: "grant", userId: h.ids.taro, lang: "th", q: "taro" } }))));
     expect(grant).toMatchObject({ status: 302, location: "/admin/roles?q=taro&saved=granted" });
-    expect((await getModScope(h.db, { id: h.ids.taro, email: "taro@example.com" }, {})).langs).toEqual(["th"]);
+    expect((await getModScope(h.db, { id: h.ids.taro, email: "taro@example.com" }, null, {})).langs).toEqual(["th"]);
     const revoke = await h.outcome(() => action(h.args(h.request("/admin/roles", { as: "hana", form: { intent: "revoke", userId: h.ids.taro, lang: "th" } }))));
     expect(revoke).toMatchObject({ status: 302 });
-    expect((await getModScope(h.db, { id: h.ids.taro, email: "taro@example.com" }, {})).langs).toEqual([]);
+    expect((await getModScope(h.db, { id: h.ids.taro, email: "taro@example.com" }, null, {})).langs).toEqual([]);
     expect(await h.outcome(() => action(h.args(h.request("/admin/roles", { as: "hana", form: { intent: "grant", userId: h.ids.taro, lang: "xx" } }))))).toMatchObject({ status: 400 });
   });
 
@@ -181,7 +185,7 @@ describe("requireOperator (the route gate) uses the roles", () => {
     const setAge = (age: number) => h.db.update(session).set({ createdAt: new Date(Date.now() - age) }).where(eq(session.userId, h.ids.hana));
     const path = "/admin/roles?q=taro";
     const form = { intent: "grant", userId: h.ids.taro, lang: "fr", q: "taro" };
-    const moderatorLangs = async () => (await getModScope(h.db, { id: h.ids.taro, email: "taro@example.com" })).langs;
+    const moderatorLangs = async () => (await getModScope(h.db, { id: h.ids.taro, email: "taro@example.com" }, null)).langs;
     await setAge(CREDENTIAL_FRESH_MS + 60_000);
     try {
       expect(await h.outcome(() => loader(h.args(h.request(path, { as: "hana" }))))).toMatchObject({ status: 200 });
@@ -212,7 +216,7 @@ describe("revoking a member's tokens and Open-in-AI links (compromise response)"
   beforeAll(async () => {
     process.env.OPERATOR_EMAILS = "hana@example.com";
     h = await setupRouteHarness();
-    await h.signIn("hana", { homeArea: "ja" });
+    await h.signIn("hana", { passkey: true, homeArea: "ja" });
     await h.signIn("victim", { homeArea: "ja" });
     await h.signIn("taro", { homeArea: "ja" });
   });

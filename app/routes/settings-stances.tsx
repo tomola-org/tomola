@@ -11,11 +11,10 @@ import { Field, FieldLabel } from "~/components/ui/field";
 import { Checkbox } from "~/components/ui/checkbox";
 import { data, Form, Link, redirect } from "react-router";
 import type { Route } from "./+types/settings-stances";
-import { requireMember } from "~/lib/auth/session.server";
+import { getRequestViewer, requireMember } from "~/lib/auth/session.server";
 import { displayLangFor, screenReadLangsFor } from "~/lib/display-lang.server";
 import { formString } from "~/lib/entry-form.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
-import { getViewer } from "~/lib/roles.server";
 import { isPosition, type Position } from "~/lib/stances";
 import { deleteStanceRecord, listOwnStanceRecords } from "~/lib/stances.server";
 import { m } from "~/paraglide/messages.js";
@@ -46,7 +45,7 @@ export function headers() {
 
 async function loaderImplementation({ request }: Route.LoaderArgs) {
   const { user, db, profile } = await requireMember(request);
-  const records = await listOwnStanceRecords(db, user.id, { readLangs: screenReadLangsFor(request, profile), displayLang: displayLangFor(request, profile), viewer: await getViewer(db, user) });
+  const records = await listOwnStanceRecords(db, user.id, { readLangs: screenReadLangsFor(request, profile), displayLang: displayLangFor(request, profile), viewer: await getRequestViewer(request) });
   return {
     consent: hasStanceConsent(profile),
     next: safeLocalPath(new URL(request.url).searchParams.get("next")),

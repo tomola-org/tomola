@@ -6,6 +6,8 @@ import { getDb, type Db } from "~/lib/db/client.server";
 import { getActiveMember, getWriter } from "~/lib/members.server";
 import type { Profile } from "~/lib/profiles.server";
 import { ensureOperatorRow, getModScope, isModerator, type ModScope } from "~/lib/roles.server";
+import { isOperatorEmail } from "~/lib/operators.server";
+import { checkLoginReauthentication, readSessionEvidence } from "./login-reauthentication.server";
 import { getAuth } from "./auth.server";
 import { isCredentialSessionFresh, reauthenticationUrl } from "./credential-session.server";
 import { safeLocalPath } from "~/lib/display-lang.server";
@@ -213,9 +215,20 @@ export const getReader = perRequest(getReaderImplementation, reader => reader.us
 // this gate's public/private and membership checks without consuming page reads.
 export const getTranslationReader = perRequest(request => getReaderImplementation(request, false), reader => reader.user?.id);
 export const requireWriter = perRequest(requireWriterImplementation, member => member.user.id);
+// Read-only consumers share one lookup. Mutations recheck under the member lock.
+const getSessionEvidence = perRequest(async request => {
+  const user = await getSessionUser(request);
+  return user ? readSessionEvidence(await getDb(), user.id, sessionIds.get(request)) : null;
+});
+export const getOperatorEvidence = perRequest(async request => {
+  const user = await getSessionUser(request);
+  return user && isOperatorEmail(user.email) ? getSessionEvidence(request) : null;
+});
+export const getLoginReauthentication = perRequest(async request =>
+  checkLoginReauthentication(await getDb(), await getSessionEvidence(request)));
 export const getMemberScope = perRequest(async request => {
   const { db, user } = await requireMember(request);
-  return getModScope(db, user);
+  return getModScope(db, user, await getOperatorEvidence(request));
 });
 export const getRequestViewer = perRequest(async request => {
   const { user } = await requireMember(request);

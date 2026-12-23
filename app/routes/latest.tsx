@@ -6,13 +6,12 @@ import { ReadingList } from "~/components/reading-list";
 import { readReadingRequest } from "~/lib/reading-page";
 import { readingChunk } from "~/lib/reading-page.server";
 import { TopicList } from "~/components/topic-list";
-import { getReader } from "~/lib/auth/session.server";
+import { getRequestViewer, getReader } from "~/lib/auth/session.server";
 import { displayLangFor, langCarry, screenReadLangsFor } from "~/lib/display-lang.server";
 import { listTopics } from "~/lib/entries.server";
 import { listAlternateQuery } from "~/lib/md/alternate";
 import { aiOpenLinks } from "~/lib/open-in-ai.server";
 import { parseAsks, parsePage } from "~/lib/params.server";
-import { getViewer } from "~/lib/roles.server";
 import { readPeekParam, readStanceMessage, skipRevalidationFor } from "~/lib/stance-ui";
 import { toTopicItems } from "~/lib/topic-list.server";
 import { m } from "~/paraglide/messages.js";
@@ -44,7 +43,7 @@ export function meta({ location, matches }: Route.MetaArgs) {
 export async function loader({ request }: Route.LoaderArgs) {
   const { user, db, profile } = await getReader(request);
   const asksOnly = parseAsks(request);
-  const result = await listTopics(db, { kind: "all" }, { reading: readReadingRequest(request, "activity", parsePage(request)), page: parsePage(request), viewer: user ? await getViewer(db, user) : undefined, asksOnly });
+  const result = await listTopics(db, { kind: "all" }, { reading: readReadingRequest(request, "activity", parsePage(request)), page: parsePage(request), viewer: user ? await getRequestViewer(request) : undefined, asksOnly });
   const url = new URL(request.url);
   const peekId = user ? readPeekParam(url) : null;
   return {

@@ -1,3 +1,4 @@
+import type { SessionEvidence } from "~/lib/auth/login-reauthentication.server";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { isSharedVillageKind } from "./villages";
@@ -70,13 +71,13 @@ export type EntryHistory = {
 
 // Only the selected surviving version and its surviving predecessor leave the
 // server. Tombstones and the index never carry original text or mention data.
-export function readEntryHistory(db: Db, id: number, viewerId: string | null, version?: string, screen = false): Promise<EntryHistory | null> {
+export function readEntryHistory(db: Db, id: number, viewerId: string | null, version?: string, screen = false, evidence: SessionEvidence = null): Promise<EntryHistory | null> {
   // One snapshot keeps current text, revision times and tombstones consistent
   // without introducing reader locks into the topic → reply write order.
-  return db.transaction(tx => readHistory(tx, id, viewerId, version, screen), { isolationLevel: "repeatable read", accessMode: "read only" });
+  return db.transaction(tx => readHistory(tx, id, viewerId, version, screen, evidence), { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
-async function readHistory(db: Db, id: number, viewerId: string | null, version: string | undefined, screen: boolean): Promise<EntryHistory | null> {
+async function readHistory(db: Db, id: number, viewerId: string | null, version: string | undefined, screen: boolean, evidence: SessionEvidence): Promise<EntryHistory | null> {
   const [row] = await db.select({
     entry: { kind: entries.kind, authorId: entries.authorId, lang: entries.lang, threadId: entries.threadId, hiddenAt: entries.hiddenAt, createdAt: entries.createdAt },
     topic: { authorId: rootTopic.authorId, lang: rootTopic.lang, hiddenAt: rootTopic.hiddenAt },
@@ -88,7 +89,7 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
     if (!screen || !viewerId) return null;
     const [account] = await db.select({ id: user.id, email: user.email }).from(user).where(eq(user.id, viewerId));
     if (!account) return null;
-    const viewer = await getViewer(db, account);
+    const viewer = await getViewer(db, account, evidence);
     if (entry.hiddenAt && !canSeeHidden(viewer, entry) || topic.hiddenAt && !canSeeHidden(viewer, topic)) return null;
   }
   const revisions = await db.select({ id: entryRevisions.id,

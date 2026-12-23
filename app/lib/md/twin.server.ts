@@ -1,3 +1,4 @@
+import { getOperatorEvidence } from "~/lib/auth/session.server";
 import { parseHomeScope } from "~/lib/home-scope";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
 import { data } from "react-router";
@@ -68,7 +69,8 @@ async function threadMd(request: Request, stem: string): Promise<Response> {
   const lang = resolveDisplayLang({ query: query.lang, profile: auth.profile ?? { displayLang: null, readLangs: [] }, uiLocale: auth.profile?.uiLocale, enabled: enabledLangs() });
   const agent = request.headers.get("user-agent") ?? "";
   const countRead = request.method === "GET" && (!isBrowserRobot(agent) || isAiCrawler(agent));
-  const markdown = await buildThreadMarkdown(auth.db, id, { ...query, readingMethod: countRead ? "via" in auth && auth.via === "read-token" ? "api" : "markdown" : undefined, lang: query.allTranslations ? "all" : lang, displayLang: lang, k: auth.carryK, readLangs: auth.profile?.readLangs ?? [], readerId: auth.profile?.userId });
+  const markdown = await buildThreadMarkdown(auth.db, id, { ...query, readingMethod: countRead ? "via" in auth && auth.via === "read-token" ? "api" : "markdown" : undefined, lang: query.allTranslations ? "all" : lang, displayLang: lang, k: auth.carryK, readLangs: auth.profile?.readLangs ?? [], readerId: auth.profile?.userId,
+    evidence: "via" in auth && auth.via === "session" ? await getOperatorEvidence(request) : null });
   return markdown === null ? notFound(request, "text") : memberResponse(request, markdown, { rate: auth.rate });
 }
 

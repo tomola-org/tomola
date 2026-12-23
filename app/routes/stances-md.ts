@@ -1,3 +1,4 @@
+import { getOperatorEvidence } from "~/lib/auth/session.server";
 import type { Route } from "./+types/stances-md";
 import { guarded, memberResponse, methodNotAllowed, notFound } from "~/lib/api/http.server";
 import { authenticateRead } from "~/lib/api/read-auth.server";
@@ -16,7 +17,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     const { auth } = authed;
     const id = parseIdOrNull(params.id);
     if (id === null) return notFound(request, "text");
-    const markdown = await buildStancesMarkdown(auth.db, id, distributionViewerFor({ userId: auth.userId, profile: auth.profile }));
+    const markdown = await buildStancesMarkdown(auth.db, id, distributionViewerFor({ userId: auth.userId, profile: auth.profile }), { evidence: auth.via === "session" ? await getOperatorEvidence(request) : null });
     return markdown === null ? notFound(request, "text") : memberResponse(request, markdown, { rate: auth.rate });
   });
 }

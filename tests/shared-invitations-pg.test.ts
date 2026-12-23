@@ -1,3 +1,4 @@
+import { operatorViewer } from "./helpers/reauth";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -62,7 +63,7 @@ describe.skipIf(!REAL_PG_URL)("shared invitation registration on PostgreSQL", { 
 
   async function link(maxUses = 1, villageId?: string, issuer = operator) {
     vi.stubEnv("OPERATOR_EMAILS", issuer.email);
-    const result = await createSharedInvitation(db, issuer, input(`Link ${++seq}`, maxUses, villageId), new Date(Date.now() + seq * 1000));
+    const result = await createSharedInvitation(db, operatorViewer(issuer.id), input(`Link ${++seq}`, maxUses, villageId), new Date(Date.now() + seq * 1000));
     expect(result.error).toBeNull();
     if (result.error) throw new Error(result.error);
     expect(await findSharedInvitation(db, { token: result.token })).toMatchObject({ id: result.id });
@@ -187,14 +188,14 @@ describe.skipIf(!REAL_PG_URL)("shared invitation registration on PostgreSQL", { 
 
     const deletion = await requestAccountDeletion(db, issuer.id, { confirmation: issuer.id });
     const writing = await scratch.open("shared-issuing");
-    expect(await createSharedInvitation(writing, issuer, input("Pending departure"))).toEqual({ error: "forbidden" });
+    expect(await createSharedInvitation(writing, operatorViewer(issuer.id), input("Pending departure"))).toEqual({ error: "forbidden" });
     const admin = await scratch.admin();
     try {
       await completeAccountDeletion(await scratch.open(), deletion, {
         execute: async (mutate, lock) => {
           const held = holdTx(await scratch.open(), async tx => { await lock(tx); return mutate(tx); });
           const result = await held.ready;
-          const creation = createSharedInvitation(writing, issuer, input("Concurrent link"));
+          const creation = createSharedInvitation(writing, operatorViewer(issuer.id), input("Concurrent link"));
           try { await waitForLockWait(admin, "shared-issuing"); }
           finally { await held.commit(); }
           expect(await creation).toEqual({ error: "forbidden" });
