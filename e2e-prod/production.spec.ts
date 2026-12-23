@@ -455,9 +455,8 @@ test("a stance, a reason, Insightful, Reconsider my stance, the history, the ope
   await expect(mika).toHaveURL(/#c-\d+$/);
   // boss reads the reply in the reasons panel and presses Insightful (a fetcher: the page stays, the count is "Insightful 1 (1 language)")
   await boss.goto(questionPath);
-  // The day's draw was already fixed before this reply existed. It stays unchanged.
-  await expect(boss.locator("#reasons").getByText(reason)).toHaveCount(0);
-  const panel = boss.locator(new URL(mika.url()).hash);
+  await expect(boss.locator(new URL(mika.url()).hash).getByText(reason)).toBeVisible();
+  const panel = boss.locator('#reasons [data-position="disagree"]');
   await expect(panel.getByText(reason)).toBeVisible();
   const press = panel.getByRole("button", { name: enMessages.metrics_dir_insightful, exact: true });
   await press.click();

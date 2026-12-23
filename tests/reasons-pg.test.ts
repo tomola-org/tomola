@@ -1,10 +1,11 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Db } from "~/lib/db/client.server";
 import { reasonSelections } from "~/lib/db/schema";
 import { createReply, createTopic } from "~/lib/entries.server";
 import { loadReasonsPanel } from "~/lib/reasons.server";
+import { setVote } from "~/lib/votes.server";
 import { NO_SCOPE } from "~/lib/roles.server";
 import { addMember } from "./helpers/db";
 import { holdTx, waitForLockWait } from "./helpers/pg-concurrency";
@@ -63,22 +64,30 @@ describe.skipIf(!REAL_PG_URL)("persistent reason draws across PostgreSQL connect
     } finally { resume(); await firstRead.catch(() => {}); }
   }, 30_000);
 
-  it("waits for an uncommitted first draw and uses its winner rather than drawing again", async () => {
+  it.each(["initial draw", "addition"])("preserves the winning %s and appends a new reason after waiting", async (mode) => {
     const [dbA, dbB] = await Promise.all([scratch.open("reason-waiter"), scratch.open("reason-winner")]);
     const w = await world(dbA);
+    if (mode === "addition") await loadReasonsPanel(dbA, w.topic, { now: NOW });
     const original = await createReply(dbB, w.first, w.topic, { lang: "ja", body: "Original reason", stanceTag: "agree" });
     if (!original.ok) throw new Error("reply failed");
     const winner = holdTx(dbB, (tx) => loadReasonsPanel(tx, w.topic, { viewer: w.viewer, now: NOW }));
     const selected = await winner.ready;
-    const added = await createReply(dbA, w.second, w.topic, { lang: "en", body: "Later reason", stanceTag: "agree" });
+    const added = await createReply(dbA, w.second, w.topic, { lang: "ja", body: "Later reason", stanceTag: "agree" });
     if (!added.ok) throw new Error("reply failed");
+    // A fresh draw would put the later reason first.
+    expect((await setVote(dbA, w.first, added.id, true)).ok).toBe(true);
     const waiter = loadReasonsPanel(dbA, w.topic, { viewer: w.viewer, now: NOW });
     try {
       await waitForLockWait(await scratch.admin(), "reason-waiter");
       await winner.commit();
-      expect((await waiter).pick).toEqual(selected.pick);
-      expect((await waiter).pick.agree).toEqual([original.id]);
-      expect((await waiter).pick.agree).not.toContain(added.id);
+      expect(selected.pick.agree).toEqual([original.id]);
+      expect((await waiter).pick.agree).toEqual([original.id, added.id]);
+      const stored = () => dbA.select({ pick: reasonSelections.pick, version: sql<string>`xmin::text` })
+        .from(reasonSelections).where(eq(reasonSelections.questionId, w.topic));
+      const snapshot = await stored();
+      expect(snapshot.map(row => row.pick)).toEqual([(await waiter).pick]);
+      expect((await loadReasonsPanel(dbB, w.topic, { now: NOW })).pick).toEqual((await waiter).pick);
+      expect(await stored()).toEqual(snapshot);
     } finally { await winner.rollback(); await waiter.catch(() => {}); }
   }, 30_000);
 });

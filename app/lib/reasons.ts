@@ -55,18 +55,34 @@ function shuffled<T>(items: readonly T[], rng: () => number): T[] {
   return out;
 }
 
-export function pickReasons(candidates: readonly ReasonCandidate[], opts: { rng: () => number; slots?: number }): ReasonPick {
+export function pickReasons(candidates: readonly ReasonCandidate[], opts: {
+  rng: () => number;
+  slots?: number;
+  previous?: { pick: ReasonPick; missingAuthors: string[] };
+}): ReasonPick {
   const slots = opts.slots ?? REASON_SLOTS;
   const rng = opts.rng;
   // Sorted by entry id, so that the order the database happens to return does not decide the result.
   const sorted = [...candidates].sort((a, b) => a.entryId - b.entryId);
   const pool = new Map<Position, ReasonCandidate[]>(POSITIONS.map((p) => [p, sorted.filter((c) => c.position === p)]));
-  const pick: ReasonPick = { agree: [], disagree: [], neither: [] };
-  const usedWriters = new Set<string>();
+  const pick: ReasonPick = opts.previous ? structuredClone(opts.previous.pick) : { agree: [], disagree: [], neither: [] };
+  const usedWriters = new Set(opts.previous?.missingAuthors);
   const shownLangs = new Map<Position, Set<Lang>>(POSITIONS.map((p) => [p, new Set<Lang>()]));
+  if (opts.previous) {
+    const byId = new Map(candidates.map(c => [c.entryId, c]));
+    for (const position of POSITIONS) {
+      for (const id of pick[position]) {
+        const c = byId.get(id);
+        if (!c) continue;
+        usedWriters.add(c.authorId);
+        if (c.position === position) shownLangs.get(position)!.add(c.lang);
+      }
+    }
+  }
   for (let round = 0; round < slots; round++) {
     // The order of the positions is drawn again in every round, so that no position gets the first choice of writers every time.
     for (const position of shuffled(POSITIONS, rng)) {
+      if (round < pick[position].length) continue;
       const eligible = (pool.get(position) ?? []).filter((c) => !usedWriters.has(c.authorId));
       if (eligible.length === 0) continue;
       const seen = shownLangs.get(position)!;

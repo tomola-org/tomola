@@ -11,7 +11,7 @@ import type { Lang, SourceLang } from "~/lib/languages";
 import { markdownToPlainText, MAX_SOURCE_CHARS, plainExcerpt } from "~/lib/plain-text.server";
 import { pickReasons, reasonsSeed, seededRandom, type ReasonCandidate, type ReasonPick } from "~/lib/reasons";
 import type { Viewer } from "~/lib/roles.server";
-import { isPosition, POSITIONS, type Position } from "~/lib/stances";
+import { isPosition, POSITIONS, REASON_SLOTS, type Position } from "~/lib/stances";
 import { replyPagesOf } from "~/lib/thread-page.server";
 import { publicTopicPlace } from "~/lib/visibility.server";
 
@@ -60,12 +60,39 @@ export type ReasonsPanel = {
   locations: Map<number, string>;
 };
 
-// One stored draw per question and UTC day, shared by Web and MCP. A conflict
-// chooses the row already stored by the other reader, even across processes.
-// Eligibility is checked on each read: removal, exclusion and a changed position
-// empty a slot rather than causing another draw. New replies and changes to
-// counted Insightful (presses, undoing or voter exclusion) wait until tomorrow;
-// Insightful is not an eligibility condition for a stored pick.
+// Web and MCP share one draw per question and UTC day. Each successful
+// update appends to that draw. A competing writer must start from the winner.
+async function dailyReasons(db: Db, questionId: number, now: Date): Promise<ReasonPick> {
+  const day = now.toISOString().slice(0, 10);
+  const where = and(eq(reasonSelections.questionId, questionId), eq(reasonSelections.day, day));
+  for (;;) {
+    const [selected] = await db.select({ pick: reasonSelections.pick }).from(reasonSelections).where(where);
+    const candidates = await loadReasonCandidates(db, questionId);
+    const rng = seededRandom(reasonsSeed(questionId, now));
+    if (!selected) {
+      await db.insert(reasonSelections).values({ questionId, day, pick: pickReasons(candidates, { rng }) }).onConflictDoNothing();
+      // Read the winning row and refresh eligibility even if we lost the insert.
+      continue;
+    }
+
+    const saved = selected.pick;
+    const eligible = new Map(candidates.map(c => [c.entryId, c.position]));
+    const ids = POSITIONS.flatMap(p => saved[p]);
+    if (candidates.some(c => saved[c.position].length < REASON_SLOTS && !ids.includes(c.entryId))) {
+      // Soft-deleted, hidden and excluded replies still reserve their writers.
+      const missing = ids.filter(id => !eligible.has(id));
+      const authors = missing.length ? await db.select({ id: entries.authorId }).from(entries).where(inArray(entries.id, missing)) : [];
+      const pick = pickReasons(candidates, { rng, previous: { pick: saved, missingAuthors: authors.map(a => a.id) } });
+      if (POSITIONS.some(p => pick[p].length > saved[p].length)) {
+        await db.update(reasonSelections).set({ pick }).where(and(where, eq(reasonSelections.pick, saved)));
+        continue;
+      }
+    }
+    // Filter only for display. Even a changed position keeps its original slot.
+    return Object.fromEntries(POSITIONS.map(p => [p, saved[p].filter(id => eligible.get(id) === p)])) as ReasonPick;
+  }
+}
+
 // Explicit seeds draw from the current signals as a test-only override and do not modify the daily snapshot.
 export async function loadReasonsPanel(db: Db, questionId: number, opts: { viewer?: Viewer; now?: Date; seed?: number; lang?: string | null }): Promise<ReasonsPanel> {
   const now = opts.now ?? new Date();
@@ -74,23 +101,7 @@ export async function loadReasonsPanel(db: Db, questionId: number, opts: { viewe
     pick = pickReasons(await loadReasonCandidates(db, questionId), { rng: seededRandom(opts.seed) });
   } else {
     const [question] = await db.select({ id: entries.id }).from(entries).where(and(eq(entries.id, questionId), eq(entries.kind, "topic"), eq(entries.asksStance, true), isNull(entries.deletedAt), isNull(entries.hiddenAt), publicTopicPlace()));
-    if (!question) {
-      pick = { agree: [], disagree: [], neither: [] };
-    } else {
-      const day = now.toISOString().slice(0, 10);
-      const where = and(eq(reasonSelections.questionId, questionId), eq(reasonSelections.day, day));
-      let [selected] = await db.select({ pick: reasonSelections.pick }).from(reasonSelections).where(where);
-      if (!selected) {
-        const candidates = await loadReasonCandidates(db, questionId);
-        await db.insert(reasonSelections).values({ questionId, day, pick: pickReasons(candidates, { rng: seededRandom(reasonsSeed(questionId, now)) }) }).onConflictDoNothing({ target: [reasonSelections.questionId, reasonSelections.day] });
-        [selected] = await db.select({ pick: reasonSelections.pick }).from(reasonSelections).where(where);
-      }
-      // A competing reader may have drawn after a new reply arrived. Refresh
-      // eligibility after selecting the winner, rather than using our old draw.
-      const candidates = await loadReasonCandidates(db, questionId);
-      const eligible = new Map(candidates.map((c) => [c.entryId, c.position]));
-      pick = Object.fromEntries(POSITIONS.map((p) => [p, selected.pick[p].filter((id) => eligible.get(id) === p)])) as ReasonPick;
-    }
+    pick = question ? await dailyReasons(db, questionId, now) : { agree: [], disagree: [], neither: [] };
   }
   const ids = POSITIONS.flatMap((p: Position) => pick[p]);
   const [views, pages] = await Promise.all([

@@ -453,7 +453,7 @@ describe("loadReasonsPanel", () => {
     expect(new Set(authors).size).toBe(authors.length);
   });
 
-  it("stores the first draw for the whole UTC day and defers new replies until the next day", async () => {
+  it("keeps filled slots for the whole UTC day and draws afresh at midnight", async () => {
     const w = await world();
     await manyReasons(w);
     const at = (iso: string) => loadReasonsPanel(w.db, w.q, { viewer: viewers.member, now: new Date(iso) });
@@ -519,12 +519,43 @@ describe("loadReasonsPanel", () => {
     expect(stored[0].pick).toEqual(before.pick);
   });
 
-  it("stores an empty draw too and admits new reasons on the next UTC day", async () => {
+  it("fills an initially empty draw on the same UTC day for every reader", async () => {
     const w = await world();
     const empty = await loadReasonsPanel(w.db, w.q, { viewer: viewers.member, now: NOW });
     const id = await reply(w, "jp1", "ja", "agree");
-    expect((await loadReasonsPanel(w.db, w.q, { viewer: viewers.operator, now: NOW })).pick).toEqual(empty.pick);
+    expect(all(empty.pick)).toEqual([]);
+    for (const viewer of [viewers.operator, viewers.member]) {
+      expect((await loadReasonsPanel(w.db, w.q, { viewer, now: NOW })).pick.agree).toEqual([id]);
+    }
     expect((await loadReasonsPanel(w.db, w.q, { viewer: viewers.member, now: new Date(NOW.getTime() + 86_400_000) })).pick.agree).toEqual([id]);
+  });
+
+  it("appends to a partial draw using the existing language, writer and Insightful preferences", async () => {
+    const w = await world();
+    const read = async () => (await loadReasonsPanel(w.db, w.q, { now: NOW })).pick;
+    const first = await reply(w, "jp1", "ja", "agree");
+    expect((await read()).agree).toEqual([first]);
+    await reply(w, "jp1", "ja", "disagree");
+    const same = await reply(w, "jp2", "ja", "agree");
+    const preferred = await reply(w, "en1", "en", "agree");
+    await reply(w, "en2", "en", "agree");
+    for (const id of [same, preferred]) await setVote(w.db, "viewer", id, true);
+    expect(await read()).toEqual({ agree: [first, preferred, same], disagree: [], neither: [] });
+  });
+
+  it("reserves a removed pick and its writer while filling only unused slots", async () => {
+    const w = await world();
+    const read = async () => (await loadReasonsPanel(w.db, w.q, { now: NOW })).pick;
+    const first = await reply(w, "jp1", "ja", "agree");
+    expect((await read()).agree).toEqual([first]);
+    await w.db.update(entries).set({ deletedAt: NOW }).where(eq(entries.id, first));
+    await reply(w, "jp1", "ja", "disagree");
+    for (const id of ["jp2", "jp3", "en1"]) await reply(w, id, "ja", "agree");
+    const after = await read();
+    expect(after.agree).toHaveLength(2);
+    expect(after.disagree).toEqual([]);
+    const [saved] = await w.db.select().from(reasonSelections).where(eq(reasonSelections.questionId, w.q));
+    expect(saved.pick.agree).toEqual([first, ...after.agree]);
   });
 
   it("converges concurrent readers to one persistent draw", async () => {

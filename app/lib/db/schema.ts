@@ -1997,8 +1997,7 @@ export const notifiedMentions = pgTable(
   ],
 );
 
-// The first draw for a question's UTC day survives new replies and later reads.
-// Removed or no-longer-eligible replies are filtered without refilling the draw.
+// The daily draw grows only into unused slots. Ineligible replies keep their slots.
 export const reasonSelections = pgTable(
   "reason_selections",
   {

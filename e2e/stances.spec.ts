@@ -317,9 +317,13 @@ test("the member's own record: the privacy statement, the history in time order,
 // Insightful, the reasons panel and "Reconsider my stance". saki (Japanese, the author) holds Agree; tom (English) has no stance (his record was deleted above).
 const REASON = "I disagree: training runs are not the only risk.";
 
-test("the daily reasons panel keeps its empty selection when a new tagged reply arrives, while the thread shows the reply", async () => {
+test("the first tagged reply fills an empty panel for readers with and without a stance", async () => {
   // tom writes a reply marked as a reason for disagreeing
   await tom.goto(questionPath);
+  await expect(tom.locator("#reasons").getByText(enMessages.reasons_empty_help)).toBeVisible();
+  await tom.locator("#reasons").getByRole("link", { name: enMessages.reasons_write }).click();
+  await expect(tom).toHaveURL(/#reply$/);
+  await expect(tom.getByRole("group", { name: enMessages.stance_tag_label })).toBeInViewport();
   const form = tom.locator("#reply form");
   await form.getByLabel(enMessages.field_body).fill(REASON);
   await form.getByRole("radio", { name: enMessages.stance_tag_disagree, exact: true }).check();
@@ -328,29 +332,18 @@ test("the daily reasons panel keeps its empty selection when a new tagged reply 
 
   await saki.goto(questionPath);
   const panel = saki.locator("#reasons");
-  await expect(panel.getByText(enMessages.reasons_empty_help)).toBeVisible();
-  await expect(panel.locator("[data-position], details")).toHaveCount(0);
-  await expect(panel.getByText(REASON)).toHaveCount(0);
+  await expect(panel.locator('[data-position="disagree"]').getByText(REASON)).toBeVisible();
   await expect(saki.locator("#replies").getByText(REASON)).toBeVisible();
   await expect(panel.locator("[id^='fn'], [id^='user-content-fn']")).toHaveCount(0);
-  // With an empty daily draw the single entry opens the reply form without choosing a position.
-  await panel.getByRole("link", { name: enMessages.reasons_write }).click();
-  await expect(saki).toHaveURL(/#reply$/);
-  await expect(saki.getByRole("group", { name: enMessages.stance_tag_label })).toBeInViewport();
-  // no count per language and no language name next to a number in the panel
-  await saki.goto(questionPath);
-  await expectNoLanguageNumberPairs(saki.locator("#reasons"));
-  // A member with no stance sees the same empty daily selection.
+  await expectNoLanguageNumberPairs(panel);
   await tom.goto(questionPath);
-  await expect(tom.locator('#reasons [data-position="disagree"]').getByText(REASON)).toHaveCount(0);
+  await expect(tom.locator('#reasons [data-position="disagree"]').getByText(REASON)).toBeVisible();
   await expect(tom.locator("#replies").getByText(REASON)).toBeVisible();
-  await expect(tom.locator("#reasons").getByText(enMessages.reasons_empty_help)).toBeVisible();
-  await expect(tom.locator("#reasons [data-position]")).toHaveCount(0);
 });
 
 test("pressing Insightful on the new reply keeps the page and offers Reconsider my stance while the daily panel stays unchanged", async () => {
   await saki.goto(questionPath);
-  const inPanel = saki.locator("#replies").getByRole("button", { name: enMessages.insightful_give, exact: true });
+  const inPanel = saki.locator("#reasons").getByRole("button", { name: enMessages.insightful_give, exact: true });
   const inList = saki.locator("#replies").getByRole("button", { name: enMessages.insightful_give, exact: true });
   await expect(inPanel).toHaveAttribute("aria-pressed", "false");
   await expect(saki.getByRole("link", { name: enMessages.insightful_review })).toHaveCount(0);
@@ -360,10 +353,10 @@ test("pressing Insightful on the new reply keeps the page and offers Reconsider 
   expect(await saki.evaluate(() => (window as unknown as { __stay?: boolean }).__stay)).toBe(true);
   // the page reads its data again after the press: the same reply in the list shows the same state and count (the panel is not re-drawn: it is the same for the whole day)
   await expect(inList).toHaveAttribute("aria-pressed", "true");
-  for (const scope of [saki.locator("#replies")]) await expect(scope.getByText(formatMessage(enMessages.insightful_count_short, { total: 1, langs: 1 }), { exact: true })).toBeVisible();
-  await expect(saki.locator("#reasons").getByText(REASON)).toHaveCount(0);
+  for (const scope of [saki.locator("#reasons"), saki.locator("#replies")]) await expect(scope.getByText(formatMessage(enMessages.insightful_count_short, { total: 1, langs: 1 }), { exact: true })).toBeVisible();
+  await expect(saki.locator("#reasons").getByText(REASON)).toBeVisible();
   // saki holds a stance (Agree), so the pressed reply offers the link; it carries no sentence that asks for a change
-  const link = saki.locator("#replies").getByRole("link", { name: enMessages.insightful_review });
+  const link = saki.locator("#reasons").getByRole("link", { name: enMessages.insightful_review });
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute("href", /\?review=\d+#stance$/);
   await expect(saki.locator("#replies").getByRole("link", { name: enMessages.insightful_review })).toBeVisible();
