@@ -23,10 +23,10 @@ test("a public reader opens word search from the header on narrow and wide scree
       await page.setViewportSize({ width, height: 800 });
       await expect(width < 640 ? header.locator('a[href="/search"]') : header.getByRole("searchbox")).toBeVisible();
       expect(await header.evaluate(element => {
-        const controls = [...element.querySelectorAll('a[href="/search"], input[name="q"], [role="combobox"], a[href^="/login"]')]
+        const controls = [...element.querySelectorAll('a[href="/search"], input[name="q"], [role="combobox"], select, a[href^="/login"]')]
           .map(control => control.getBoundingClientRect()).filter(box => box.width > 0);
         const centers = controls.map(box => box.y + box.height / 2);
-        return controls.length === 3 && Math.max(...centers) - Math.min(...centers) <= 1 &&
+        return controls.length === 4 && Math.max(...centers) - Math.min(...centers) <= 1 &&
           controls.every(box => box.left >= 0 && box.right <= innerWidth);
       }), `${lang} at ${width}px`).toBe(true);
     }
@@ -159,9 +159,9 @@ test("a public reader opens posts and originals and logs in with a return path",
     expect(posts).toContain("/open-in-ai/link");
     expect(prompt).toContain("o=");
     await guest.goto("/a/ja?lang=en");
-    await expect(guest.locator("header").getByRole("combobox")).toBeVisible();
+    await expect(guest.locator("header").getByRole("combobox", { name: enMessages.language_select, exact: true })).toBeVisible();
     await expect(guest.getByRole("button", { name: enMessages.open_in_ai, exact: true }).first()).toBeVisible();
-    await guest.locator("header").getByRole("combobox").click();
+    await guest.locator("header").getByRole("combobox", { name: enMessages.language_select, exact: true }).click();
     await guest.getByRole("option", { name: "日本語", exact: true }).click();
     await expect(guest.locator("html")).toHaveAttribute("lang", "ja");
   } finally {

@@ -116,11 +116,36 @@ test("failed appearance saves restore the saved choice and leave the page palett
   await expectDocumentScheme(page, null);
 });
 
-test("signed-out readers follow their device without a member appearance control or attribute", async ({ page }) => {
+test("signed-out readers can override the device just for this tab", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const control = page.getByRole("combobox", { name: en.settings_color_scheme, exact: true });
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto("/");
     await expectDocumentScheme(page, null);
-    await expect(page.getByRole("combobox", { name: en.settings_color_scheme, exact: true })).toHaveCount(0);
+    await waitForClientRoute(page);
+    await expect(control).toHaveValue("");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const choice = colorScheme === "light" ? "dark" : "light";
+    const cookies = await page.context().cookies();
+    const local = await page.evaluate(() => JSON.stringify(localStorage));
+    const writes: string[] = [];
+    page.on("request", req => { if (req.method() === "POST") writes.push(req.url()); });
+    await control.selectOption(choice);
+    await expect(page.locator("html")).toHaveCSS("color-scheme", choice);
+    expect(await page.context().cookies()).toEqual(cookies);
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(local);
+    expect(writes).toEqual([]);
+    await page.reload();
+    await waitForClientRoute(page);
+    await expect(control).toHaveValue(choice);
+    await expect(page.locator("html")).toHaveCSS("color-scheme", choice);
+    const other = await page.context().newPage();
+    try {
+      await other.goto("/");
+      await expectDocumentScheme(other, null);
+    } finally { await other.close(); }
+    await control.selectOption("");
+    await expectDocumentScheme(page, null);
   }
 });

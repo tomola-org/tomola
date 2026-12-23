@@ -1,8 +1,9 @@
 import { getSessionCookie } from "better-auth/cookies";
-import { getSessionProfile } from "~/lib/auth/session.server";
+import { getSessionProfile, getSessionUser } from "~/lib/auth/session.server";
 
-export async function memberColorScheme(request: Request) {
+export async function pageAppearance(request: Request) {
   // Guests need no session lookup. Members reuse the profile read by locale
   // negotiation and route gates, including when a locale cookie takes priority.
-  return getSessionCookie(request) ? (await getSessionProfile(request))?.colorScheme ?? null : null;
+  if (!getSessionCookie(request) || !await getSessionUser(request)) return { guest: true, colorScheme: null };
+  return { guest: false, colorScheme: (await getSessionProfile(request))?.colorScheme ?? null };
 }

@@ -838,6 +838,24 @@ a.topic-title[data-remark] {
   align-items: center;
 }
 .guest-header > .logo { grid-column: 1; grid-row: 1 / 3; }
+.guest-appearance {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 2rem;
+  block-size: 2rem;
+  font-size: 1.25rem;
+}
+.guest-appearance:focus-within { outline: 2px solid var(--ring); }
+.guest-appearance select {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
 .guest-header-links {
   grid-column: 2;
   grid-row: 1;
@@ -866,6 +884,12 @@ a.topic-title[data-remark] {
   .guest-header > .guest-header-account:has([role="search"]) { grid-row: 1; gap: .25rem; }
   .guest-header-account:has([role="search"]) .locale-trigger { min-inline-size: 0; padding-inline: .25rem; }
   .guest-header-account .locale-trigger [data-slot="select-value"] { overflow: hidden; }
+  .guest-header > .guest-header-account:has(.guest-appearance) { gap: .25rem; }
+  .guest-header-account:has(.guest-appearance) .locale-trigger { padding-inline: .25rem; gap: .125rem; }
+}
+@media (max-width: 22rem) {
+  /* Keep the globe and the accessible language name beside the appearance control. */
+  .guest-header-account:has([role="search"]):has(.guest-appearance) .locale-trigger [data-slot="select-value"] { display: none; }
 }
 /* Keep the controls as direct children, in their original keyboard order. */
 .member-header {
