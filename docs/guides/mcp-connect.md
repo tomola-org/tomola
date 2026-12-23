@@ -2,7 +2,7 @@
 
 tomola is the server software. Connect to the URL of the site you use; example hosts below are placeholders, not a single service required by the software. Client products and their account settings are supplied by their respective providers.
 
-For public reading without a login, use `https://<tomola host>/mcp/public`. It offers only `tomola_latest`, `tomola_thread` and `tomola_privacy`, shares the anonymous reading limit of 600 requests per IP per hour, and is unavailable when `PUBLIC_READING` is disabled. The glossary requires the member endpoint.
+For public reading without a login, use `https://<tomola host>/mcp/public`. It offers only `tomola_latest`, `tomola_thread` and `tomola_privacy`, shares the anonymous reading limit of 600 requests per IP per hour, and is unavailable when `PUBLIC_READING` is disabled. The MCP tool `tomola_glossary` requires the member endpoint. For current terms, translation candidates and notes without signing in, use `/glossary` or `/glossary.md` when public reading is enabled.
 
 Members use only `https://<tomola host>/mcp` for reading and drafts. With an OAuth connection, you log in in a browser and check the client ID, the declared name, the website and the permissions. The name is self-declared and may claim to be another service. The read permission is `read`, the draft permission is `draft`, and keeping the connection is `offline_access`. Clients registered with the `refresh_token` grant and allowed `offline_access` are offered a persistent connection at consent even if they request only resource scopes.
 
@@ -96,7 +96,7 @@ Reading is limited to 600 requests per member per hour, shared across the web, R
 
 "Open in AI" creates a URL through a same-origin POST when pressed. With `PUBLIC_READING=1`, a publicly readable resource receives a credential-free URL with an `o` return marker; that marker grants no reading permission. Protected resources instead require a member and receive an `oai2` delegation lasting 300 seconds, scoped to the canonical page, reply pages, display language and filter query. Initial HTML/loaders and ordinary copy links contain no delegated key. Treat a delegated URL as a credential; links inside its returned Markdown do not inherit `k`.
 
-Public reading permits thread and eligible list Markdown and `/mcp/public` without authentication. The member MCP endpoint and protected endpoints such as the glossary, stance distributions, search and the manifest still require authentication. MCP uses neither cookies nor `k` for authentication.
+Public reading permits thread and eligible list Markdown, current entries at `/glossary.md` and `/mcp/public` without authentication. The member MCP endpoint, glossary history and downloads, stance distributions, search and the manifest still require authentication. MCP uses neither cookies nor `k` for authentication.
 
 ## Protocol and security
 

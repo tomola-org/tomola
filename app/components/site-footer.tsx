@@ -12,10 +12,8 @@ export function SiteFooter({ labels, sourceUrl, previewNotice = null, member = f
   return (
     <footer data-member-links={member ? "" : undefined} className={`mt-10 flex flex-wrap ${member ? "gap-x-1 gap-y-2 sm:gap-4" : "gap-4"} border-t pt-3 ui-meta text-muted-foreground`}>
       {previewNotice && <p className="w-full ui-help" role="note">{previewNotice}</p>}
-      {member && <>
-        <Link to="/glossary" className="underline">{labels?.nav_glossary ?? m.nav_glossary()}</Link>
-        <Link to="/moderation" className="underline">{labels?.nav_moderation_log ?? m.nav_moderation_log()}</Link>
-      </>}
+      {(member || publicReading) && <Link to="/glossary" className="underline">{labels?.nav_glossary ?? m.nav_glossary()}</Link>}
+      {member && <Link to="/moderation" className="underline">{labels?.nav_moderation_log ?? m.nav_moderation_log()}</Link>}
       <Link to="/principles" className="underline">
         {labels?.footer_principles ?? m.footer_principles()}
       </Link>

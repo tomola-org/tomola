@@ -1,11 +1,11 @@
 import type { Db } from "~/lib/db/client.server";
 import type { GlossaryChangeKind, GlossaryContent } from "~/lib/glossary";
-import { canEditGlossary, countGlossaryRevisions, editorLabel, listGlossary, listGlossaryRevisions } from "~/lib/glossary.server";
+import { canEditGlossary, countGlossaryRevisions, editorLabel, listGlossary, listGlossaryRevisions, listPublicGlossary, type PublicGlossaryItem } from "~/lib/glossary.server";
 import { isLang, LANGS, type Lang } from "~/lib/languages";
 import { parsePageParam } from "~/lib/pagination";
 import type { Viewer } from "~/lib/roles.server";
 
-// Shared listing/history reads for member /glossary and /glossary.md.
+// The HTML and Markdown routes share the same boundary for anonymous reads.
 // Expose editors only as strings passed through editorLabel. Never pass raw handles to the UI or Markdown, keeping visibility changes centralized.
 
 // How to appeal adoption/rejection: the principles/appeals page. Enable after /principles is added. Until its destination exists, show text without a link.
@@ -40,15 +40,7 @@ export type GlossaryHistoryItem = {
   proposalId: number | null;
 };
 
-export type GlossaryPageItem = {
-  id: number;
-  term: string;
-  lang: Lang;
-  targetLang: Lang;
-  candidates: string[];
-  note: string;
-  keepOriginal: boolean;
-  needsReview: boolean;
+export type GlossaryPageItem = PublicGlossaryItem & {
   deleted: boolean;
   // Last editor and time; for deleted entries, the person who deleted them.
   lastBy: string | null;
@@ -65,8 +57,10 @@ export async function loadGlossaryPage(
   viewer: Viewer | null,
   query: GlossaryQuery,
   opts: { historyLimit?: number } = {},
-): Promise<{ items: GlossaryPageItem[]; hasNext: boolean }> {
-  const { entries, hasNext } = await listGlossary(db, { from: query.from ?? undefined, to: query.to ?? undefined, deleted: query.deleted, page: query.page });
+): Promise<{ items: (PublicGlossaryItem | GlossaryPageItem)[]; hasNext: boolean }> {
+  const filters = { from: query.from ?? undefined, to: query.to ?? undefined, page: query.page };
+  if (!viewer) return listPublicGlossary(db, filters);
+  const { entries, hasNext } = await listGlossary(db, { ...filters, deleted: query.deleted });
   const ids = entries.map((e) => e.id);
   const [histories, totals] = await Promise.all([listGlossaryRevisions(db, ids, { limit: opts.historyLimit }), countGlossaryRevisions(db, ids)]);
   return {
@@ -93,7 +87,7 @@ export async function loadGlossaryPage(
         after: r.after,
         proposalId: r.proposalEntryId,
       })),
-      canEdit: viewer !== null && canEditGlossary(viewer.scope, e.targetLang),
+      canEdit: canEditGlossary(viewer.scope, e.targetLang),
     })),
   };
 }

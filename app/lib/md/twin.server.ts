@@ -109,7 +109,7 @@ export const serveAreaMd = (request: Request, stem: string): Promise<Response> =
   serveList(request, () => (isLang(stem) ? { kind: "area", lang: stem } : null));
 
 // Public-capability selection uses the same target and list rules as the twins.
-// Protected API/export resources and hidden placeholders retain member delegation.
+// Protected API/export resources, hidden placeholders and the member glossary with history retain member delegation.
 export async function canReadMarkdownPublicly(db: Db, resource: string): Promise<boolean> {
   const url = new URL(resource, "http://tomola.invalid");
   const path = url.pathname.replace(/\.txt$/, ".md");

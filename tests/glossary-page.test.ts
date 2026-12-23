@@ -12,6 +12,8 @@ import { createGlossaryEntry, deleteGlossaryEntry, updateGlossaryEntry, type Glo
 import { grantModerator } from "~/lib/roles.server";
 import { createApiToken } from "~/lib/tokens.server";
 import { getGlossaryVersion } from "~/lib/translations.server";
+import { renderInRouter } from "./helpers/render-in-router";
+import { routeElement, routeMeta } from "./helpers/route-fixtures";
 import { parseBlocks } from "./helpers/md";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { setTestLocale } from "./stubs/paraglide-runtime";
@@ -226,6 +228,53 @@ const mdBody = async (query: string, as = "aki") => {
   const blocks = parseBlocks(await res.text());
   return { res, blocks, items: (parse(blocks[0].body, { schema: "core" }) ?? []) as Array<Record<string, unknown>> };
 };
+
+describe("the public glossary", () => {
+  beforeEach(() => vi.stubEnv("PUBLIC_READING", "1"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("limits both loader data and the rendered page to current entries even with member filters", async () => {
+    const route = await page();
+    const path = "/glossary?to=ja&from=en&deleted=1&history=all";
+    const loaderData = await route.loader(h.args(h.request(path)));
+    expect(loaderData.items.map(e => e.term)).toEqual(["alignment", "orphan"]);
+    expect(loaderData.items[0]).toMatchObject({ candidates: ["アラインメント", "アライメント"], note: "AI safety" });
+    expect(JSON.stringify(loaderData)).not.toMatch(/jamod|boss|history|lastBy|lastAt|proposal|corrigibility|修正可能性|deleted=1|glossary\.yaml/);
+    expect(route.headers()).toMatchObject({ "X-Robots-Tag": "noindex" });
+    expect(routeMeta(route.meta, { loaderData, rootData: { publicReading: true } })).toContainEqual({ name: "robots", content: "noindex" });
+    const html = await renderInRouter(() => routeElement(route.default, { loaderData }), path);
+    expect(html).toContain("アライメント");
+    expect(html).not.toMatch(/@jamod|@boss|corrigibility|href="\/(?:admin\/glossary|t\/|glossary\.yaml)|href="[^"]*deleted=1/);
+    const member = await route.loader(h.args(h.request("/glossary?to=ja", { as: "aki" })));
+    expect(member.items[0]).toMatchObject({ lastBy: "@jamod", history: [expect.objectContaining({ proposalId: topicId }), expect.objectContaining({ by: "@boss" })] });
+    const memberHtml = await renderInRouter(() => routeElement(route.default, { loaderData: member }), "/glossary?to=ja");
+    expect(memberHtml).toContain(`href="/t/${topicId}"`);
+    expect(memberHtml).toContain('href="/glossary.yaml"');
+    expect((await data("?to=ja&deleted=1")).items.map(e => e.term)).toEqual(["corrigibility"]);
+  });
+
+  it("omits private fields from Markdown, preserves paging and honors authenticated reads", async () => {
+    const response = await mdLoader("?to=ja&deleted=1&history=all");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const text = await response.text();
+    expect(text).not.toMatch(/jamod|boss|last_edited|history|proposal|corrigibility|修正可能性|deleted=1|glossary\.yaml/);
+    const rows = parse(parseBlocks(text)[0].body);
+    expect(rows.map((row: { term: string }) => row.term)).toEqual(["alignment", "orphan"]);
+    expect(rows[0]).toMatchObject({ candidates: ["アラインメント", "アライメント"], note: "AI safety" });
+    const paged = parseBlocks(await (await mdLoader("?to=de&deleted=1")).text());
+    expect(paged[1].fm.next).toMatch(/glossary\.md\?page=2&to=de$/);
+    const member = await mdBody("?to=ja");
+    expect(member.items[0]).toMatchObject({ last_edited_by: "@jamod", history: expect.any(Array) });
+    expect((await mdBody("?to=ja&deleted=1")).items[0].term).toBe("corrigibility");
+    expect((await mdLoader("?k=invalid")).status).toBe(401);
+    const alias = await import("~/routes/glossary-md");
+    expect((await alias.loader(h.args(h.request("/glossary.txt")))).status).toBe(401);
+    const download = await import("~/routes/glossary-export");
+    expect((await download.loader(h.args(h.request("/glossary.yaml")))).status).toBe(401);
+  });
+});
 
 describe("/glossary.md", () => {
   it("needs the same authentication as the other Markdown twins: 401 for a visitor, a read token reads, a draft token is refused (403)", async () => {

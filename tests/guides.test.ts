@@ -281,11 +281,11 @@ describe("/api/openapi.json", () => {
     try {
       const doc = await (await get("/api/openapi.json")).json();
       const authenticated = [{ readToken: [] }, { readTokenQuery: [] }, { sessionCookie: [] }];
-      for (const path of ["/t/{id}.md", "/latest.md", "/home.md", "/a/{lang}.md"]) {
+      for (const path of ["/t/{id}.md", "/latest.md", "/home.md", "/a/{lang}.md", "/glossary.md"]) {
         expect(doc.paths[path].get.security, path).toEqual(setting === "1" ? [...authenticated, {}] : authenticated);
         expect(doc.paths[path].get.responses).toHaveProperty("401");
       }
-      for (const path of ["/following.md", "/search.md", "/t/{id}/stances.md", "/glossary.md", "/changes.md", "/manifest.json"]) {
+      for (const path of ["/following.md", "/search.md", "/t/{id}/stances.md", "/glossary.yaml", "/changes.md", "/manifest.json"]) {
         expect(doc.paths[path].get.security, path).toEqual(authenticated);
       }
     } finally { vi.unstubAllEnvs(); }

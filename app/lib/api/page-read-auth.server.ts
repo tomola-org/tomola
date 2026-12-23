@@ -8,7 +8,7 @@ import { rememberAiOpenRead, verifyAiOpenMarker } from "~/lib/ai-open-return.ser
 
 type PublicReadAuth = { db: Db; profile: null; carryK: null; rate: RateLimitResult | null };
 
-// Opt-in only for the thread and selected list twins. API/MCP authentication stays unchanged.
+// Only selected public pages and feeds opt in. API/MCP authentication stays unchanged.
 export async function authenticatePageRead(request: Request, allowPublic = true): Promise<ReadAuthResult | { ok: true; auth: PublicReadAuth }> {
   const authorization = request.headers.get("authorization");
   const hasBearer = authorization !== null && /^Bearer(?:[ \t]|$)/i.test(authorization);

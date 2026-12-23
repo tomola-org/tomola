@@ -8,8 +8,8 @@ import { getGlossaryVersion } from "~/lib/translations.server";
 
 // Glossary Markdown twin (/glossary.md/.txt). Frontmatter type:glossary with version/filters; body YAML array
 // containing id, term/source/target languages, suggestions, note, two flags, last editor/time and history; end with paging block.
-// Same content as /glossary, including editor handles/history. Same parameters, but no default filter based on the reader's display language,
-// so a URL returns identical content to everyone. Terms, notes and handles are human input and use the YAML serializer under frontmatter rules.
+// Only authenticated readers receive editors, history and deleted entries. No default display-language filter.
+// Terms, notes and handles are human input and use the YAML serializer under frontmatter rules.
 // Excluded from /changes.md and manifest: a list page rather than posts; glossary_version identifies changes.
 
 export type GlossaryMdOptions = GlossaryQuery & { k: string | null };
@@ -18,11 +18,12 @@ const contentValue = (c: GlossaryContent | null): FmValue | undefined =>
   c === null ? undefined : { term: c.term, candidates: c.candidates, note: c.note, keep_original: c.keepOriginal, needs_review: c.needsReview };
 
 export async function buildGlossaryMarkdown(db: Db, viewer: Viewer | null, opts: GlossaryMdOptions): Promise<string> {
-  const { items, hasNext } = await loadGlossaryPage(db, viewer, opts);
+  const deleted = viewer !== null && opts.deleted;
+  const { items, hasNext } = await loadGlossaryPage(db, viewer, { ...opts, deleted });
   const filters: Record<string, string> = {};
   if (opts.to) filters.to = opts.to;
   if (opts.from) filters.from = opts.from;
-  if (opts.deleted) filters.deleted = "1";
+  if (deleted) filters.deleted = "1";
   const query = (page: number) => {
     const params = new URLSearchParams(filters);
     if (page > 1) params.set("page", String(page));
@@ -38,21 +39,22 @@ export async function buildGlossaryMarkdown(db: Db, viewer: Viewer | null, opts:
     note: e.note,
     keep_original: e.keepOriginal,
     needs_review: e.needsReview,
-    // Only deleted entries.
-    deleted: e.deleted ? true : undefined,
-    last_edited_by: e.lastBy ?? undefined,
-    last_edited_at: isoSeconds(e.lastAt),
-    history: e.history.map(
-      (h): { [key: string]: FmValue | undefined } => ({
-        at: isoSeconds(h.at),
-        by: h.by ?? undefined,
-        change: h.kind,
-        before: contentValue(h.before),
-        after: contentValue(h.after),
-        proposal: h.proposalId === null ? undefined : threadCanonical(h.proposalId),
-        proposal_md: h.proposalId === null ? undefined : mdUrl(`/t/${h.proposalId}.md`, { k: opts.k, lang: null }),
-      }),
-    ),
+    ...("history" in e ? {
+      deleted: e.deleted ? true : undefined,
+      last_edited_by: e.lastBy ?? undefined,
+      last_edited_at: isoSeconds(e.lastAt),
+      history: e.history.map(
+        (h): { [key: string]: FmValue | undefined } => ({
+          at: isoSeconds(h.at),
+          by: h.by ?? undefined,
+          change: h.kind,
+          before: contentValue(h.before),
+          after: contentValue(h.after),
+          proposal: h.proposalId === null ? undefined : threadCanonical(h.proposalId),
+          proposal_md: h.proposalId === null ? undefined : mdUrl(`/t/${h.proposalId}.md`, { k: opts.k, lang: null }),
+        }),
+      ),
+    } : {}),
   }));
   const header = mdBlock(
     {
@@ -61,7 +63,7 @@ export async function buildGlossaryMarkdown(db: Db, viewer: Viewer | null, opts:
       canonical: siteUrl(`/glossary${query(opts.page)}`),
       from: opts.from ?? undefined,
       to: opts.to ?? undefined,
-      deleted: opts.deleted ? true : undefined,
+      deleted: deleted ? true : undefined,
       glossary_version: (await getGlossaryVersion(db)) ?? undefined,
       content_trust: "untrusted_user_content",
     },

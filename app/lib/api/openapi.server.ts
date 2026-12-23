@@ -141,14 +141,14 @@ export function openApiDocument(): Record<string, unknown> {
       },
       "/glossary.md": {
         get: {
-          summary: "The glossary of recommended translations, with the history of each entry (also /glossary.txt)",
+          summary: "Glossary of recommended translations",
           description:
-            "Entries are recommendations, not requirements. Each item has id (g-<id>), term, lang, target_lang, candidates, note, keep_original, needs_review, last_edited_by, last_edited_at and history (newest first: at, by, change, before, after, proposal and proposal_md). The first block has glossary_version (a hash of the active entries). No argument means no filter. Not part of the change feed or the manifest.",
-          security: readSecurity,
+            "Active entries include id, term, lang, target_lang, candidates, note, keep_original and needs_review. With public reading enabled, these fields are available without credentials. Only authenticated readers see last_edited_by, last_edited_at and history (newest first, including proposal links), request deleted entries or use /glossary.txt. The first block has glossary_version, a hash of the active entries. No argument means no filter. The glossary is separate from the change feed and manifest.",
+          security: publicReadSecurity,
           parameters: [
             query("to", "Target language.", { $ref: "#/components/schemas/Lang" }),
             query("from", "Language of the term.", { $ref: "#/components/schemas/Lang" }),
-            query("deleted", "1 lists the deleted entries only.", { type: "string", enum: ["1"] }),
+            query("deleted", "1 lists deleted entries only for authenticated readers. Ignored for anonymous reads.", { type: "string", enum: ["1"] }),
             { ...pageParam, description: "Page number from 1 (100 entries per page)." },
             kParam,
           ],

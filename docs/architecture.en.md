@@ -218,6 +218,8 @@ Markdown translations preserve formulas and their occurrence counts separately f
 
 Source edits do not silently overwrite human corrections; their need for renewed review is tracked. When an automatic retranslation model is configured, a report has a one-time retry slot for the same source revision and target language. Reports without a configured retry model, and issues remaining after that retry, go to human review.
 
+With `PUBLIC_READING=1`, anyone can read current terms, translation candidates and notes at `/glossary` and `/glossary.md`. Editor names, revision history, deleted entries, proposal links, the `/glossary.yaml` download and `/glossary.txt` remain available only to members.
+
 Glossary entries contain candidates and notes rather than one universally correct translation. Entries can originate in any language. Proposal discussion, adoption, and revision history are distinct. Changes affect subsequent translations or retranslations, without unconditionally retranslating every post. Simplified and Traditional Chinese are separate languages, with vocabulary differences included in translation.
 
 Jobs have deduplication, queued/running/done/failed states, retries, and recovery after worker failure. Recorded LLM usage determines budget state and can reduce comparison work or pause processing. Internal usage estimates do not guarantee the provider's final bill.

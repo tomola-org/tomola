@@ -50,6 +50,14 @@ it("keeps the ordinary footer links when the root loader failed", async () => {
   }
 });
 
+it("links public readers to the glossary and keeps the moderation log for members", async () => {
+  for (const publicReading of [true, false]) {
+    const markup = await renderInRouter(() => createElement(SiteFooter, { labels: undefined, sourceUrl: null, publicReading }));
+    expect(markup.includes('href="/glossary"')).toBe(publicReading);
+    expect(markup).not.toContain('href="/moderation"');
+  }
+});
+
 it("keeps footer labels when member data survives a root loader failure", async () => {
   const markup = await renderInRouter(() => createElement(SiteFooter, { labels: undefined, sourceUrl: null, member: true }));
   expect(markup).toContain(m.nav_glossary());

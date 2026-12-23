@@ -462,8 +462,7 @@ export type GlossaryListOptions = {
   limit?: number;
 };
 
-// Listing in term/source-language/target-language order. hasNext indicates a subsequent page.
-export async function listGlossary(db: Db, opts: GlossaryListOptions = {}): Promise<{ entries: GlossaryEntryView[]; hasNext: boolean }> {
+function glossaryListing(opts: GlossaryListOptions) {
   const { limit, offset } = checkPagination({ page: opts.page, limit: opts.limit }, GLOSSARY_PAGE_SIZE);
   const where: SQL[] = [opts.deleted ? isNotNull(glossaryEntries.deletedAt) : isNull(glossaryEntries.deletedAt)];
   if (opts.from) where.push(eq(glossaryEntries.lang, opts.from));
@@ -472,12 +471,32 @@ export async function listGlossary(db: Db, opts: GlossaryListOptions = {}): Prom
   if (opts.editableBy && !opts.editableBy.operator) {
     where.push(opts.editableBy.langs.length > 0 ? inArray(glossaryEntries.targetLang, [...opts.editableBy.langs]) : sql`false`);
   }
+  return { limit, offset, condition: and(...where), order: [asc(glossaryEntries.term), asc(glossaryEntries.lang), asc(glossaryEntries.targetLang), asc(glossaryEntries.id)] };
+}
+
+export type PublicGlossaryItem = Parsed & { id: number };
+
+// Anonymous reads never join profiles or select editorial metadata.
+export async function listPublicGlossary(db: Db, { from, to, page }: Pick<GlossaryListOptions, "from" | "to" | "page">) {
+  const { condition, order, limit, offset } = glossaryListing({ from, to, page });
+  const g = glossaryEntries;
+  const rows = await db.select({
+    id: g.id, term: g.term, lang: g.lang, targetLang: g.targetLang,
+    candidates: g.candidates, note: g.note, keepOriginal: g.keepOriginal, needsReview: g.needsReview,
+  }).from(g).where(condition).orderBy(...order).limit(limit + 1).offset(offset);
+  const items: PublicGlossaryItem[] = rows.slice(0, limit).map(row => ({ ...row, lang: row.lang as Lang, targetLang: row.targetLang as Lang }));
+  return { items, hasNext: rows.length > limit };
+}
+
+// Listing in term/source-language/target-language order. hasNext indicates a subsequent page.
+export async function listGlossary(db: Db, opts: GlossaryListOptions = {}): Promise<{ entries: GlossaryEntryView[]; hasNext: boolean }> {
+  const { condition, order, limit, offset } = glossaryListing(opts);
   const rows = await db
     .select({ entry: glossaryEntries, handle: profiles.handle })
     .from(glossaryEntries)
     .leftJoin(profiles, eq(profiles.userId, glossaryEntries.updatedBy))
-    .where(and(...where))
-    .orderBy(asc(glossaryEntries.term), asc(glossaryEntries.lang), asc(glossaryEntries.targetLang), asc(glossaryEntries.id))
+    .where(condition)
+    .orderBy(...order)
     .limit(limit + 1)
     .offset(offset);
   return {

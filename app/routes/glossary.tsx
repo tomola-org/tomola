@@ -6,7 +6,9 @@ import type { Route } from "./+types/glossary";
 import { MoreInfo } from "~/components/ui/more-info";
 import { OpenInAi } from "~/components/open-in-ai";
 import { Pagination } from "~/components/pagination";
-import { getRequestViewer, requireMember } from "~/lib/auth/session.server";
+import { getReader, getRequestViewer } from "~/lib/auth/session.server";
+import { readingHeaders } from "~/lib/public-reading.server";
+import { readingRobotsMeta } from "~/lib/public-reading";
 import { resolveDisplayLang } from "~/lib/display";
 import { HISTORY_SHOWN, isReviewMark, type GlossaryChangeKind, type GlossaryContent } from "~/lib/glossary";
 import { OBJECTION_PATH, loadGlossaryPage, parseGlossaryQuery, PRINCIPLES_PAGE_READY } from "~/lib/glossary-page.server";
@@ -22,11 +24,12 @@ import { getLocale } from "~/paraglide/runtime.js";
 // Editing: /admin/glossary for operators and target-language moderators. Proposals are question topics (/t/new?propose_term=1…); no dedicated columns or review screen.
 
 export function headers() {
-  return { "Cache-Control": "private" };
+  return readingHeaders();
 }
 
-export function meta({ loaderData }: Route.MetaArgs) {
+export function meta({ loaderData, matches }: Route.MetaArgs) {
   return [
+    ...readingRobotsMeta(matches),
     { title: m.glossary_title() },
     ...(loaderData ? [{ tagName: "link" as const, rel: "alternate", type: "text/markdown", href: loaderData.alternate }] : []),
   ];
@@ -35,15 +38,18 @@ export function meta({ loaderData }: Route.MetaArgs) {
 const dateOf = (d: Date) => d.toISOString().slice(0, 10);
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { user, db, profile } = await requireMember(request);
+  const { user, db, profile } = await getReader(request);
   // Default target language: viewer's display language; source: all languages, without privileging English. ?lang= overrides this page's display language only, not filtering.
   // The filters offer the enabled languages only (ENABLED_LANGS); a ?to= or ?from= of another language falls back to the default.
   const enabled = enabledLangs();
-  const query = parseGlossaryQuery(new URL(request.url).searchParams, { to: resolveDisplayLang({ query: null, profile, uiLocale: getLocale(), enabled }) }, enabled);
+  const params = new URL(request.url).searchParams;
+  const to = resolveDisplayLang({ profile: profile ?? { displayLang: null, readLangs: [] }, uiLocale: getLocale(), enabled });
+  const query = parseGlossaryQuery(params, { to }, enabled);
   if (query === null) throw data("Not found", { status: 404 });
-  const viewer = await getRequestViewer(request);
+  const viewer = user ? await getRequestViewer(request) : null;
+  if (!viewer) query.deleted = false;
   // The newest changes of each entry; ?history=all shows every change.
-  const historyAll = new URL(request.url).searchParams.get("history") === "all";
+  const historyAll = params.get("history") === "all";
   const { items, hasNext } = await loadGlossaryPage(db, viewer, query, { historyLimit: historyAll ? undefined : HISTORY_SHOWN });
   const filters: Record<string, string> = {};
   if (query.to) filters.to = query.to;
@@ -54,30 +60,20 @@ export async function loader({ request }: Route.LoaderArgs) {
   return {
     query,
     langs: enabled,
+    ...(!viewer ? { reader: true } : {}),
     // Operators or moderators assigned any language can enter /admin/glossary, including to add entries when none exist yet.
-    canEditAny: isModerator(viewer.scope),
+    canEditAny: !!viewer && isModerator(viewer.scope),
     // How to appeal acceptance decisions: rules and appeals pages. Omit links if those pages do not exist yet.
     objectionPath: PRINCIPLES_PAGE_READY ? OBJECTION_PATH : null,
     alternate: `/glossary.md${mdQuery.size > 0 ? `?${mdQuery}` : ""}`,
     aiOpen: aiOpenLinks(request, profile, "/glossary", { extra: filters }),
     page: query.page,
     hasNext,
-    items: items.map((e) => ({
-      id: e.id,
-      term: e.term,
-      lang: e.lang,
-      targetLang: e.targetLang,
-      candidates: e.candidates,
-      note: e.note,
-      keepOriginal: e.keepOriginal,
-      needsReview: e.needsReview,
-      deleted: e.deleted,
-      lastBy: e.lastBy,
+    items: items.map((e) => "history" in e ? {
+      ...e,
       lastAt: dateOf(e.lastAt),
-      canEdit: e.canEdit,
-      historyTotal: e.historyTotal,
-      history: e.history.map((h) => ({ id: h.id, kind: h.kind, at: dateOf(h.at), by: h.by, before: h.before, after: h.after, proposalId: h.proposalId })),
-    })),
+      history: e.history.map((h) => ({ ...h, at: dateOf(h.at) })),
+    } : e),
   };
 }
 
@@ -105,13 +101,13 @@ function proposeUrl(params: Record<string, string>): string {
 }
 
 export default function Glossary({ loaderData }: Route.ComponentProps) {
-  const { query, langs, canEditAny, objectionPath, aiOpen, items, page, hasNext } = loaderData;
+  const { query, langs, reader, canEditAny, objectionPath, aiOpen, items, page, hasNext } = loaderData;
   const newTerm = proposeUrl({ ...(query.from ? { from: query.from } : {}), ...(query.to ? { to: query.to } : {}) });
   return (
     <main className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">{m.glossary_title()}</h1>
-        <OpenInAi mdUrl={aiOpen.mdUrl} mdPath={aiOpen.mdPath} />
+        <OpenInAi mdUrl={aiOpen.mdUrl} mdPath={aiOpen.mdPath} reader={reader} />
       </div>
       {/* The one sentence a reader needs first; how the list is used and who decides what is in it is one fold behind it. */}
       <div className="ui-help text-muted-foreground">
@@ -166,7 +162,7 @@ export default function Glossary({ loaderData }: Route.ComponentProps) {
           {m.glossary_filter_apply()}
         </Button>
       </Form>
-      <div className="flex flex-wrap items-center gap-4 ui-meta">
+      {!reader && <div className="flex flex-wrap items-center gap-4 ui-meta">
         <Link to={newTerm} className="underline">
           {m.glossary_propose_new()}
         </Link>
@@ -181,7 +177,7 @@ export default function Glossary({ loaderData }: Route.ComponentProps) {
         <Link to={`/glossary?${new URLSearchParams({ ...(query.from ? { from: query.from } : {}), ...(query.to ? { to: query.to } : {}), ...(query.deleted ? {} : { deleted: "1" }) })}`} className="underline">
           {query.deleted ? m.glossary_show_current() : m.glossary_show_deleted()}
         </Link>
-      </div>
+      </div>}
       {query.deleted && <h2 className="text-lg font-semibold">{m.glossary_deleted_heading()}</h2>}
       {items.length === 0 && <p>{m.glossary_no_match()}</p>}
       <ul className="space-y-3">
@@ -193,76 +189,78 @@ export default function Glossary({ loaderData }: Route.ComponentProps) {
               </span>{" "}
               <span className="ui-meta text-muted-foreground">{m.glossary_pair({ from: LANG_LABELS[e.lang], to: LANG_LABELS[e.targetLang] })}</span>
             </p>
-            {!e.deleted && (
+            {!("deleted" in e && e.deleted) && <>
               <p>
                 {e.candidates.length > 0 ? <span lang={e.targetLang}>{e.candidates.join("、")}</span> : <span className="text-muted-foreground">{m.glossary_no_candidates()}</span>}
               </p>
-            )}
-            {!e.deleted && (e.keepOriginal || e.needsReview) && (
-              <p className="flex flex-wrap gap-2 ui-meta">
-                {e.keepOriginal && <span className="rounded border px-1">{m.glossary_keep()}</span>}
-                {e.needsReview && <span className="rounded border border-notice-strong px-1 text-notice-foreground">{m.glossary_needs_review_badge()}</span>}
-              </p>
-            )}
-            {!e.deleted && e.note !== "" && <p className="text-sm">{e.note}</p>}
-            <p className="ui-meta text-muted-foreground">
-              {(e.deleted ? m.glossary_deleted_at : m.glossary_last_edited)({ who: e.lastBy ?? m.glossary_editor_unknown(), date: e.lastAt })}
-            </p>
-            <details>
-              <summary className="cursor-pointer ui-meta">{m.glossary_history({ count: e.historyTotal })}</summary>
-              <ol className="mt-2 space-y-2">
-                {e.history.map((h) => (
-                  <li key={h.id} className="space-y-1 border-l-2 ps-3">
-                    <p className="ui-meta">
-                      {h.at} · {h.by ?? m.glossary_editor_unknown()} · {h.kind === "updated" && isReviewMark(h.before, h.after) ? m.glossary_change_reviewed() : KIND_LABEL[h.kind]()}
-                      {h.proposalId !== null && (
-                        <>
-                          {" · "}
-                          <Link to={`/t/${h.proposalId}`} className="underline">
-                            {m.glossary_proposal_link({ id: h.proposalId })}
-                          </Link>
-                        </>
-                      )}
-                    </p>
-                    {h.before && (
-                      <div>
-                        <span className="ui-meta text-muted-foreground">{m.glossary_before()}</span>
-                        <Content content={h.before} lang={e.lang} targetLang={e.targetLang} />
-                      </div>
-                    )}
-                    {h.after && (
-                      <div>
-                        <span className="ui-meta text-muted-foreground">{m.glossary_after()}</span>
-                        <Content content={h.after} lang={e.lang} targetLang={e.targetLang} />
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ol>
-              {e.historyTotal > e.history.length && (
-                <p className="mt-2 ui-meta">
-                  <Link to={`/glossary?${new URLSearchParams({ ...(query.from ? { from: query.from } : {}), ...(query.to ? { to: query.to } : {}), ...(query.deleted ? { deleted: "1" } : {}), ...(page > 1 ? { page: String(page) } : {}), history: "all" })}#g-${e.id}`} className="underline">
-                    {m.glossary_history_all({ count: e.historyTotal })}
-                  </Link>
+              {(e.keepOriginal || e.needsReview) && (
+                <p className="flex flex-wrap gap-2 ui-meta">
+                  {e.keepOriginal && <span className="rounded border px-1">{m.glossary_keep()}</span>}
+                  {e.needsReview && <span className="rounded border border-notice-strong px-1 text-notice-foreground">{m.glossary_needs_review_badge()}</span>}
                 </p>
               )}
-            </details>
-            <p className="flex flex-wrap gap-4 ui-meta">
-              {e.deleted ? (
-                <Link to={proposeUrl({ from: e.lang, to: e.targetLang })} className="underline">
-                  {m.glossary_propose_term()}
-                </Link>
-              ) : (
-                <Link to={proposeUrl({ entry: String(e.id) })} className="underline">
-                  {m.glossary_propose_entry()}
-                </Link>
-              )}
-              {e.canEdit && !e.deleted && (
-                <Link to={`/admin/glossary?${new URLSearchParams({ to: e.targetLang, from: e.lang })}#g-${e.id}`} className="underline">
-                  {m.glossary_edit_link()}
-                </Link>
-              )}
-            </p>
+              {e.note !== "" && <p className="text-sm">{e.note}</p>}
+            </>}
+            {"history" in e && <>
+              <p className="ui-meta text-muted-foreground">
+                {(e.deleted ? m.glossary_deleted_at : m.glossary_last_edited)({ who: e.lastBy ?? m.glossary_editor_unknown(), date: e.lastAt })}
+              </p>
+              <details>
+                <summary className="cursor-pointer ui-meta">{m.glossary_history({ count: e.historyTotal })}</summary>
+                <ol className="mt-2 space-y-2">
+                  {e.history.map((h) => (
+                    <li key={h.id} className="space-y-1 border-l-2 ps-3">
+                      <p className="ui-meta">
+                        {h.at} · {h.by ?? m.glossary_editor_unknown()} · {h.kind === "updated" && isReviewMark(h.before, h.after) ? m.glossary_change_reviewed() : KIND_LABEL[h.kind]()}
+                        {h.proposalId !== null && (
+                          <>
+                            {" · "}
+                            <Link to={`/t/${h.proposalId}`} className="underline">
+                              {m.glossary_proposal_link({ id: h.proposalId })}
+                            </Link>
+                          </>
+                        )}
+                      </p>
+                      {h.before && (
+                        <div>
+                          <span className="ui-meta text-muted-foreground">{m.glossary_before()}</span>
+                          <Content content={h.before} lang={e.lang} targetLang={e.targetLang} />
+                        </div>
+                      )}
+                      {h.after && (
+                        <div>
+                          <span className="ui-meta text-muted-foreground">{m.glossary_after()}</span>
+                          <Content content={h.after} lang={e.lang} targetLang={e.targetLang} />
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+                {e.historyTotal > e.history.length && (
+                  <p className="mt-2 ui-meta">
+                    <Link to={`/glossary?${new URLSearchParams({ ...(query.from ? { from: query.from } : {}), ...(query.to ? { to: query.to } : {}), ...(query.deleted ? { deleted: "1" } : {}), ...(page > 1 ? { page: String(page) } : {}), history: "all" })}#g-${e.id}`} className="underline">
+                      {m.glossary_history_all({ count: e.historyTotal })}
+                    </Link>
+                  </p>
+                )}
+              </details>
+              <p className="flex flex-wrap gap-4 ui-meta">
+                {e.deleted ? (
+                  <Link to={proposeUrl({ from: e.lang, to: e.targetLang })} className="underline">
+                    {m.glossary_propose_term()}
+                  </Link>
+                ) : (
+                  <Link to={proposeUrl({ entry: String(e.id) })} className="underline">
+                    {m.glossary_propose_entry()}
+                  </Link>
+                )}
+                {e.canEdit && !e.deleted && (
+                  <Link to={`/admin/glossary?${new URLSearchParams({ to: e.targetLang, from: e.lang })}#g-${e.id}`} className="underline">
+                    {m.glossary_edit_link()}
+                  </Link>
+                )}
+              </p>
+            </>}
           </li>
         ))}
       </ul>

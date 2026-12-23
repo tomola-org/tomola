@@ -162,7 +162,7 @@ describe("public reading configuration and browser boundaries", () => {
       expect(html).toContain("@writer");
       expect(html).toContain(messageMarkup(m.login_title()));
       expect(html).not.toMatch(/href="\/u\/|data-member-menu|data-admin-menu|role="search"|<textarea|action="\/(?:vote|stance|follow)|name="intent"/);
-      expect(html).not.toMatch(/href="\/(?:settings|glossary|moderation|following|notifications|t\/new)/);
+      expect(html).not.toMatch(/href="\/(?:settings|moderation|following|notifications|t\/new)/);
       for (const id of Object.values(h.ids)) expect(html).not.toContain(id);
       if (!path.endsWith("objections")) {
         // The note that stances are for members is on the question's page only; a list row of a question does not repeat it.
@@ -236,7 +236,7 @@ describe("public reading configuration and browser boundaries", () => {
 
   it("keeps all excluded screens behind login", async () => {
     vi.stubEnv("PUBLIC_READING", "1");
-    const routes = ["search", "member-page", "introductions", "following", "notifications", "settings", "drafts", "glossary", "moderation", "mod", "admin-roles"];
+    const routes = ["search", "member-page", "introductions", "following", "notifications", "settings", "drafts", "moderation", "mod", "admin-roles"];
     for (const name of routes) {
       const mod = await import(`../app/routes/${name}.tsx`);
       expect(await h.outcome(async () => (await mod.loader(h.args(h.request(`/${name}`), { handle: "writer" })))), name).toMatchObject({ status: 302 });
@@ -352,7 +352,7 @@ describe("public Markdown authentication", () => {
   it("does not open protected twins or read APIs", async () => {
     vi.stubEnv("PUBLIC_READING", "1");
     expect((await serveListMd(h.request("/following.md"), { kind: "following" })).status).toBe(401);
-    for (const name of ["stances-md", "search-md", "changes-md", "manifest", "glossary-md", "glossary-export"]) {
+    for (const name of ["stances-md", "search-md", "changes-md", "manifest", "glossary-export"]) {
       const mod = await import(`../app/routes/${name}.ts`);
       const out = await h.outcome(async () => (await mod.loader(h.args(h.request(`/${name}`), { id: String(ids.question) }))));
       expect(out.status, name).toBe(401);
@@ -390,6 +390,12 @@ describe("public read limits", () => {
     const refused = await serveThreadMd(get(`/t/${ids.topic}.md`), String(ids.topic));
     expect(refused.status).toBe(429); expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
     expect((await h.outcome(async () => (await home.loader(h.args(get("/")))))).status).toBe(429);
+    const glossary = await import("~/routes/glossary");
+    expect((await h.outcome(() => glossary.loader(h.args(get("/glossary"))))).status).toBe(429);
+    const markdown = await import("~/routes/glossary-md");
+    expect((await markdown.loader(h.args(get("/glossary.md")))).status).toBe(429);
+    const rss = await import("~/routes/feed");
+    expect((await rss.loader(h.args(get("/u/writer/feed.xml"), { handle: "writer" }))).status).toBe(429);
     expect((await h.outcome(async () => (await home.loader(h.args(h.request("/", { headers: { "x-forwarded-for": "192.0.2.81" } })))))).status).toBe(200);
     vi.stubEnv("TRUSTED_PROXY_HOPS", "");
   });
