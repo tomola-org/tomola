@@ -4,7 +4,7 @@ import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { expectModerationReauthentication, withStaleSession } from "./helpers/reauth";
 import { createTopic } from "~/lib/entries.server";
 import { buildThreadMarkdown } from "~/lib/md/thread.server";
-import { entries, moderationActions, nushiAnswers, nushiReports, nushiRequests, nushiSources, rateLimits } from "~/lib/db/schema";
+import { entries, moderationActions, nushiAnswers, nushiReports, nushiRequests, nushiSources, nushiTranslations, rateLimits } from "~/lib/db/schema";
 import { personalVillage } from "~/lib/personal-villages.server";
 import { setTopicNushi, setVillageNushi } from "~/lib/nushi-settings.server";
 import { processNushiRequest } from "~/lib/nushi.server";
@@ -70,6 +70,32 @@ it("keeps request status on shown replies and preserves answered call markers", 
   expect(page.nushi.entries[failed.id]).toBeUndefined();
   expect(page.nushi.entries[visible.id]).toContain("data-nushi-status");
   expect(page.nushi.entries[answered.id]).toContain(m.nushi_source_unavailable());
+});
+
+it("uses the original Nushi answer in the all-originals view", async () => {
+  const { loader } = await import("~/routes/topic");
+  const owner = h.ids.znushi_route_owner;
+  const village = (await personalVillage(h.db, owner))!;
+  const [topic] = await h.db.insert(entries).values({
+    kind: "topic", authorId: owner, villageId: village.id, lang: "en", body: "Orchard opening days",
+  }).returning();
+  const [request] = await h.db.insert(nushiRequests).values({
+    threadId: topic.id, entryId: topic.id, villageId: village.id, callerId: owner, revision: 0,
+    sourceHash: "fixture", expiresAt: new Date(), state: "answered",
+  }).returning();
+  const [answer] = await h.db.insert(nushiAnswers).values({
+    requestId: request.id, answer: { status: "answered", readings: [{ text: "日曜開園", citations: [] }], citations: [] },
+    scope: { posts: 1, from: null, to: null, truncated: false, materialLanguage: "ja", answerLangCode: null, materialIndex: [] },
+    lang: "ja", engine: "fake", model: "fake", promptVersion: "fixture",
+  }).returning();
+  await h.db.insert(nushiTranslations).values({
+    answerId: answer.id, lang: "en", readings: ["Open on Sundays."], engine: "fake", model: "fake",
+  });
+  const read = async (query: string) => (await loader(h.args(h.request(`/t/${topic.id}?${query}`), { id: String(topic.id) }))).nushi.entries[topic.id];
+  expect(await read("lang=en")).toContain("Open on Sundays.");
+  const original = await read("orig=all");
+  expect(original).toContain("日曜開園");
+  expect(original).not.toContain("Open on Sundays.");
 });
 
 it("allows anonymous public reads, marks the author as AI, and uses no-store", async () => {

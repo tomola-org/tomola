@@ -9,7 +9,7 @@ import { entries, translations } from "~/lib/db/schema";
 import { decideShown, isStale, pickOlderTranslation, pickTranslation, SHOWN_KINDS, wantsTranslation, type ShownKind, type Shown } from "~/lib/display";
 import { renderTranslationHtml } from "~/lib/entry-render.server";
 import { headlineFromBody } from "~/lib/headline.server";
-import { originalLanguageOf, originalLanguageTag, type Lang, type LangSource, type SourceLang } from "~/lib/languages";
+import { originalLanguageOf, originalLanguageTag, type Lang, type SourceLang } from "~/lib/languages";
 import { RENDER_VERSION, type RenderedEntry } from "~/lib/markdown.server";
 import type { MentionTargets } from "~/lib/mentions-md.server";
 import { resolveSourceSnapshotsFor, resolveTranslationMentionsFor, type SourceMentionSnapshot } from "~/lib/mentions.server";
@@ -68,7 +68,7 @@ export type TranslationView = {
   reportNotice: ReportNotice | null;
 };
 export type EntryDisplay = {
-  // HTML language when the saved category or fallback is not a language tag.
+  // HTML language for posts stored in the "other" category.
   sourceTag?: string;
   needsCurrent?: boolean;
   wait?: TranslationWait;
@@ -81,7 +81,7 @@ export type EntryDisplay = {
   translation: TranslationView | null;
 };
 
-export type DisplayInput = { id: number; kind: "topic" | "reply"; lang: SourceLang; langCode?: string | null; langSource?: LangSource | null; sourceHash: string | null };
+export type DisplayInput = { id: number; kind: "topic" | "reply"; lang: SourceLang; langCode?: string | null; sourceHash: string | null };
 export type DisplayOptions = {
   // Topic HTML only: browser translation work and first-display reports.
   browser?: ReadonlySet<number>;
@@ -281,7 +281,7 @@ export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[],
     const current = rows?.body && rows.body.sourceHash === entry.sourceHash && !isStale(rows.body.flags);
     const wait = translationWaitForAvailability(NORMAL_WAIT, availability.get(availabilityKey(entry.id, opts.displayLang)));
     out.set(entry.id, {
-      ...(!card && (entry.lang === "other" || entry.langSource === "default") ? { sourceTag: originalLanguageTag(entry) } : {}),
+      ...(!card && entry.lang === "other" ? { sourceTag: originalLanguageTag(entry) } : {}),
       ...(wait.kind === "stopped" ? { wait } : {}),
       ...(browser(entry.id) && !card && wants && !current && force !== "original" && availability.get(availabilityKey(entry.id, opts.displayLang)) !== "unavailable" ? { needsCurrent: true } : {}),
       shown: decideShown({ wants, hasTranslation: translation !== null, hasOlder: translation?.older != null, force }),
@@ -420,18 +420,21 @@ export async function loadTitlelessBodies(db: Db, topics: ReadonlyArray<{ id: nu
   return bodies;
 }
 
+// Titles and excerpts have no per-post switches on the originals page.
+export type ListDisplayOptions = Pick<DisplayOptions, "readLangs" | "displayLang"> & { originalsOnly?: boolean };
+
 export async function loadTitleDisplays(
   db: Db,
   // body need not be given. When it is not, this function reads the bodies of the topics without a title only, in one query (the bodies of topics with a title are not read).
   topics: ReadonlyArray<Omit<DisplayInput, "kind"> & { title: string | null; body?: string; asksStance?: boolean }>,
-  opts: Pick<DisplayOptions, "readLangs" | "displayLang" | "actionVersions"> & { readingTime?: boolean },
+  opts: ListDisplayOptions & { actionVersions?: boolean; readingTime?: boolean },
   // Shared selection preserves saved text; only screen callers opt into typography.
   typeset = false,
 ): Promise<Map<number, TitleDisplay>> {
   const bodies = await loadTitlelessBodies(db, topics);
   const inputs = topics.map((t) => ({ ...t, kind: "topic" as const }));
-  const picked = await loadTopicLineTranslations(db, inputs, opts.displayLang);
-  const wants = (entry: Pick<DisplayInput, "lang" | "langCode">) => wantsTranslation(originalLanguageOf(entry), opts.readLangs, opts.displayLang);
+  const picked = await loadTopicLineTranslations(db, opts.originalsOnly ? [] : inputs, opts.displayLang);
+  const wants = (entry: Pick<DisplayInput, "lang" | "langCode">) => !opts.originalsOnly && wantsTranslation(originalLanguageOf(entry), opts.readLangs, opts.displayLang);
   const [availability, minutes] = await Promise.all([
     loadTranslationAvailability(db, inputs.filter(e => !picked.get(e.id)?.hasBody && wants(e)), [opts.displayLang]),
     opts.readingTime ? loadReadingMinutes(db, inputs.map(entry => ({

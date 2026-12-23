@@ -5,7 +5,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { entries, profiles, reasonSelections, votes } from "~/lib/db/schema";
 import { isStale, wantsTranslation, type ShownKind } from "~/lib/display";
-import { loadPickedTranslations } from "~/lib/entry-display.server";
+import { loadPickedTranslations, type ListDisplayOptions } from "~/lib/entry-display.server";
 import { getEntryViews, replyLocationAt, type EntryView } from "~/lib/entries.server";
 import type { Lang, SourceLang } from "~/lib/languages";
 import { markdownToPlainText, MAX_SOURCE_CHARS, plainExcerpt } from "~/lib/plain-text.server";
@@ -133,17 +133,18 @@ export type ReasonExcerpt = {
 
 // The excerpts of the picked replies, by the rule of the other lists (the objections panel, search results): the display language's translation when the reader would read one
 // (the original language is not among their reading languages) and it exists, otherwise the original.
-export async function loadReasonExcerpts(db: Db, views: readonly Pick<EntryView, "id" | "lang" | "sourceHash" | "body">[], opts: { readLangs: readonly Lang[]; displayLang: Lang }): Promise<Map<number, ReasonExcerpt>> {
+export async function loadReasonExcerpts(db: Db, views: readonly Pick<EntryView, "id" | "lang" | "sourceHash" | "body">[], opts: ListDisplayOptions): Promise<Map<number, ReasonExcerpt>> {
   const picked = await loadPickedTranslations(
     db,
-    views.map((v) => ({ id: v.id, kind: "reply" as const, lang: v.lang, sourceHash: v.sourceHash })),
+    opts.originalsOnly ? [] : views.map((v) => ({ id: v.id, kind: "reply" as const, lang: v.lang, sourceHash: v.sourceHash })),
     opts.displayLang,
     ["body"],
   );
   const out = new Map<number, ReasonExcerpt>();
-  const availability = await loadTranslationAvailability(db, views.filter(e => !picked.get(e.id)?.body && wantsTranslation(e.lang, opts.readLangs, opts.displayLang)), [opts.displayLang]);
+  const wantsExcerpt = (lang: SourceLang) => !opts.originalsOnly && wantsTranslation(lang, opts.readLangs, opts.displayLang);
+  const availability = await loadTranslationAvailability(db, views.filter(e => !picked.get(e.id)?.body && wantsExcerpt(e.lang)), [opts.displayLang]);
   for (const v of views) {
-    const wants = wantsTranslation(v.lang, opts.readLangs, opts.displayLang);
+    const wants = wantsExcerpt(v.lang);
     const body = wants ? (picked.get(v.id)?.body ?? null) : null;
     const source = body ? body.text : v.body;
     const text = (await plainExcerpt(source, REASON_EXCERPT_CHARS));

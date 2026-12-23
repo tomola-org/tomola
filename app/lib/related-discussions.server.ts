@@ -6,7 +6,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "~/lib/db/client.server";
 import { entries, entryReferences } from "~/lib/db/schema";
 import { parseEntryReferences } from "~/lib/entry-references.server";
-import { loadTitleDisplays } from "~/lib/entry-display.server";
+import { loadTitleDisplays, type ListDisplayOptions } from "~/lib/entry-display.server";
 import { loadReplyLocations } from "~/lib/reply-locations.server";
 import type { Lang, SourceLang } from "~/lib/languages";
 import { touchQuestion } from "~/lib/questions.server";
@@ -105,7 +105,7 @@ async function rebuildEntryReferencesImplementation(db: Db, opts: { fromId: numb
 
 export type RelatedDirection = { sourceHref: string; targetHref: string };
 export type RelatedDiscussion = { id: number; title: { text: string; lang: SourceLang }; incoming: RelatedDirection | null; outgoing: RelatedDirection | null };
-type Display = { readLangs: readonly Lang[]; displayLang: Lang; lang?: string | null; typesetTitles?: boolean };
+type Display = ListDisplayOptions & { lang?: string | null; typesetTitles?: boolean };
 
 // Shared qualification/grouping for HTML, loader data and Markdown. Every
 // endpoint and both topics must be public content, even for an operator.
@@ -166,7 +166,7 @@ export async function listRelatedDiscussions(db: Db, topicId: number, opts: Disp
     list = readingPage(chosen, request, cursor, candidates.length > (request.page - 1) * 20 + request.count);
   }
   const pageCount = Math.max(1, Math.ceil(groups.size / 20));
-  const titles = await loadTitleDisplays(db, chosen, { readLangs: [...opts.readLangs], displayLang: opts.displayLang }, opts.typesetTitles ?? false);
+  const titles = await loadTitleDisplays(db, chosen, opts, opts.typesetTitles ?? false);
   const representatives = chosen.flatMap(group => [group.incoming, group.outgoing].filter(link => link !== undefined));
   const locations = await loadReplyLocations(db, [...new Set(representatives.flatMap(link => [link.sourceTopicId, link.targetTopicId]))],
     [...new Set(representatives.flatMap(link => [link.sourceId, link.targetId]))], { lang: opts.lang });

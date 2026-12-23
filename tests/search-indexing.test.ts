@@ -1,7 +1,9 @@
 import { and, eq } from "drizzle-orm";
+import { createElement } from "react";
 import { RouterContextProvider } from "react-router";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { entries, jobs, profiles, translations, villages, villageTranslations } from "~/lib/db/schema";
+import { TranslatedEntry } from "~/components/translated-entry";
+import { entries, entryReferences, jobs, profiles, translations, villages, villageTranslations } from "~/lib/db/schema";
 import { createTopic } from "~/lib/entries.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { prepareUiLocale } from "~/lib/http/member-locale.server";
@@ -20,6 +22,7 @@ import * as sitemap from "~/routes/sitemap";
 import * as topic from "~/routes/topic";
 import * as topicTranslations from "~/routes/topic-translations";
 import * as villagePage from "~/routes/village";
+import { renderInRouter } from "./helpers/render-in-router";
 import { routeMeta } from "./helpers/route-fixtures";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { setTestLocale } from "./stubs/paraglide-runtime";
@@ -104,6 +107,7 @@ describe("public search pages", () => {
   let german: number;
   let italian: number;
   let fallback: number;
+  let shortReply: number;
   let mixedReply: number;
   let mixedPreview: number;
   let preview: number;
@@ -129,7 +133,11 @@ describe("public search pages", () => {
     translatedOther = await create("other", "Translated outside enabled languages");
     german = await create("de", "Ein Text");
     italian = await create("other", "Un testo", "it");
-    fallback = await create("ja", "Unidentified text");
+    fallback = await create("ja", "短い題");
+    shortReply = await create("ja", "読書");
+    await h.db.insert(entries).values({
+      kind: "reply", threadId: shortReply, authorId: author, lang: "ja", langSource: "default", body: "ありがとう",
+    });
     await h.db.update(entries).set({ langSource: "default" }).where(eq(entries.id, fallback));
     preview = await create("fr", "Texte original");
     mixedPreview = await create("fr", "Discussion");
@@ -138,7 +146,7 @@ describe("public search pages", () => {
     await h.db.update(entries).set({ deletedAt: edited }).where(eq(entries.id, deleted));
     const [village] = await h.db.insert(villages).values({ kind: "closed", name: "Fixture village" }).returning({ id: villages.id });
     await h.db.update(entries).set({ villageId: village.id }).where(eq(entries.id, closed));
-    for (const entryId of [id, translatedOther, german, italian, hidden, deleted, closed]) {
+    for (const entryId of [id, fallback, translatedOther, german, italian, hidden, deleted, closed]) {
       const [source] = await h.db.select().from(entries).where(eq(entries.id, entryId));
       await h.db.insert(translations).values([
         { entryId, field: "title", lang: "en", kind: "primary", sourceHash: source.sourceHash, text: "Public title", createdAt: created, updatedAt: translated },
@@ -462,7 +470,7 @@ describe("public search pages", () => {
   });
 
   it("excludes empty reply pages and variations of the default list", async () => {
-    for (const query of ["page=3", "tag=agree", "order=activity", "peek=1", "page=2&page=1",
+    for (const query of ["page=3", "tag=agree", "order=activity", "peek=1", "review=2", "write=agree", "reply_to=c-1", "nushi_reply=2", "page=2&page=1",
       `orig=${id}`, `page=2&tr=${id}`, "page=2&old=1", "page=2&lang=fr", "page=3&orig=all",
       "orig=all", "page=2&orig=all&lang=en", "page=2&orig=all&orig=all", "page=2&orig=all&order=activity"]) {
       const result = await discussion(`/t/${id}?${query}`, id);
@@ -499,9 +507,9 @@ describe("public search pages", () => {
     }
   });
 
-  it("publishes untagged originals without guessing a language or advertising a neutral fallback", async () => {
+  it("keeps unknown source codes out of language alternates", async () => {
     const xml = await (await loadSitemap()).text();
-    for (const entry of [other, translatedOther, fallback]) {
+    for (const entry of [other, translatedOther]) {
       const href = `${origin}/t/${entry}?orig=all`;
       const result = await discussion(href, entry);
       expect(result.page.topic).toMatchObject({ display: { shown: "original", sourceTag: "" } });
@@ -510,13 +518,77 @@ describe("public search pages", () => {
       expect(xml).not.toContain(`href="${href}"`);
     }
     expect(xml).not.toContain(`<loc>${origin}/t/${other}</loc>`);
-    const ordinary = await discussion(`/t/${fallback}`, fallback);
-    expect(ordinary.ui).toBe("ja");
-    noIndex(ordinary.tags, ordinary.response);
-    expect(xml).not.toContain(`<loc>${origin}/t/${fallback}</loc>`);
-    expect(xml).not.toContain(`/t/${fallback}?lang=ja`);
     expect(xml).not.toContain('hreflang="other"');
     expect(xml).not.toContain('hreflang="und"');
+  });
+
+  it("keeps a topic's saved default language for its URLs but omits its uncertain language alternate", async () => {
+    const xml = await (await loadSitemap()).text();
+    const base = `${origin}/t/${fallback}`;
+    for (const href of [base, base + "?lang=ja", base + "?lang=en"]) {
+      const result = await discussion(href, fallback);
+      expect(result.page.indexing?.canonical).toBe(href);
+      expect(result.response.headers.get("X-Robots-Tag")).toBeNull();
+      expect(result.tags).not.toContainEqual(expect.objectContaining({ hrefLang: "ja" }));
+      expect(xml).toContain(`<loc>${href}</loc>`);
+    }
+    expect(xml).not.toContain(`href="${base}?lang=ja"`);
+    expect(xml).toContain(`hreflang="en" href="${base}?lang=en"`);
+    expect(xml).not.toContain(base + "?orig=all");
+    const duplicate = await discussion(base + "?orig=all", fallback);
+    noIndex(duplicate.tags, duplicate.response);
+  });
+
+  it("keeps a disabled default language available as an untagged original", async () => {
+    vi.stubEnv("ENABLED_LANGS", "en,fr,zh-Hans");
+    const base = `${origin}/t/${fallback}`;
+    const result = await discussion(base + "?orig=all", fallback);
+    expect(result.page.topic).toMatchObject({ lang: "ja", display: { shown: "original" } });
+    expect(result.page.indexing).toEqual({ canonical: base + "?orig=all", alternates: [] });
+    const xml = await (await loadSitemap()).text();
+    expect(xml).toContain(`<loc>${base}?orig=all</loc>`);
+    expect(xml).not.toContain(`href="${base}?orig=all"`);
+    expect(xml).not.toContain(base + "?lang=ja");
+  });
+
+  it("keeps the saved language on the heading and body of a default-language topic and reply", async () => {
+    const { page, ui } = await discussion(`/t/${fallback}`, fallback);
+    expect(ui).toBe("ja");
+    const article = page.topic;
+    const reply = (await discussion(`/t/${shortReply}`, shortReply)).page.replies[0];
+    if (article.placeholder !== null || reply.placeholder !== null) throw new Error("Expected visible posts");
+    const html = await renderInRouter(() => createElement(TranslatedEntry, {
+      id: article.id, kind: "topic", lang: article.lang, title: article.title, html: article.html, display: article.display, meta: null,
+    }));
+    expect(html).toMatch(/<h1\b[^>]*\blang="ja"/);
+    const bodyLang = (markup: string, body: string) => markup.split(body)[0].match(/\blang="([^"]*)"[^>]*>$/)?.[1];
+    expect(bodyLang(html, article.html)).toBe("ja");
+    const response = await renderInRouter(() => createElement(TranslatedEntry, {
+      id: reply.id, kind: "reply", lang: reply.lang, title: null, html: reply.html, display: reply.display, meta: null,
+    }));
+    expect(bodyLang(response, reply.html)).toBe("ja");
+  });
+
+  it("adds no originals edition for a same-language reply saved from the author's default", async () => {
+    const base = `${origin}/t/${shortReply}`;
+    const xml = await (await loadSitemap()).text();
+    for (const href of [base, base + "?lang=ja"]) {
+      expect((await discussion(href, shortReply)).page.indexing?.canonical).toBe(href);
+      expect(xml).toContain(`<loc>${href}</loc>`);
+    }
+    expect(xml).not.toContain(base + "?orig=all");
+    const duplicate = await discussion(base + "?orig=all", shortReply);
+    noIndex(duplicate.tags, duplicate.response);
+  });
+
+  it("canonicalizes unrelated parameters on ordinary, translated and originals pages", async () => {
+    for (const query of ["", "page=2&lang=en", "page=2&orig=all"]) {
+      const path = `/t/${id}`;
+      const href = origin + path + (query ? "?" + query : "");
+      const result = await discussion(`${path}?utm_source=mail&fbclid=123&${query}`, id);
+      expect(result.tags).toContainEqual({ tagName: "link", rel: "canonical", href });
+      expect(result.response.headers.get("X-Robots-Tag")).toBeNull();
+    }
   });
 
   it("uses the ordinary source edition once its language is enabled", async () => {
@@ -566,6 +638,73 @@ describe("public search pages", () => {
     expect(xml).toContain(`<loc>${origin}${path}?orig=all</loc>`);
     expect(xml).not.toContain(`<loc>${origin}${path}</loc>`);
     expect(xml).not.toContain(`<loc>${origin}${path}?lang=fr</loc>`);
+  });
+
+  it("adds the originals edition only for replies translated in every eligible edition", async () => {
+    const authorId = h.ids.sitemap_writer;
+    const sourceHash = "a".repeat(64);
+    const [question] = await h.db.insert(entries).values({
+      kind: "topic", authorId, lang: "ja", body: "読書会", sourceHash,
+    }).returning();
+    const [reply] = await h.db.insert(entries).values({
+      kind: "reply", authorId, threadId: question.id, lang: "en", langSource: "default", body: "Thank you!", sourceHash,
+    }).returning();
+    const base = `${origin}/t/${question.id}`;
+    const check = async (needed: boolean) => {
+      const result = await discussion(base + "?orig=all", question.id);
+      const xml = await (await loadSitemap()).text();
+      expect(xml.includes(`<loc>${base}?orig=all</loc>`)).toBe(needed);
+      if (needed) expect(result.page.indexing?.canonical).toBe(base + "?orig=all");
+      else noIndex(result.tags, result.response);
+    };
+    await check(false);
+    await h.db.insert(translations).values({
+      entryId: reply.id, field: "body", lang: "ja", kind: "primary", text: "ありがとう", sourceHash, flags: ["untranslated"],
+    });
+    await check(false);
+    await h.db.update(translations).set({ flags: [] }).where(eq(translations.entryId, reply.id));
+    await check(true);
+    await h.db.insert(translations).values({
+      entryId: question.id, field: "body", lang: "en", kind: "primary", text: "Reading group", sourceHash,
+    });
+    expect((await discussion(base + "?lang=en", question.id)).page.replies).toMatchObject([{ display: { shown: "original" } }]);
+    await check(false);
+  });
+
+  it("shows original excerpts and linked titles throughout the originals edition", async () => {
+    vi.stubEnv("VILLAGES", "1");
+    const [village] = await h.db.insert(villages).values({ kind: "open", name: "Books", slug: "book-discussion" }).returning();
+    const post = { authorId: h.ids.sitemap_writer, lang: "ja", sourceHash: "c".repeat(64), body: "本文" };
+    const question = { ...post, kind: "topic", asksStance: true, villageId: village.id };
+    const [parent] = await h.db.insert(entries).values({ ...question, title: "元の問い" }).returning();
+    const [current] = await h.db.insert(entries).values({ ...question, lang: "fr", title: "Pourquoi ?", altOf: parent.id }).returning();
+    const [alternative, related] = await h.db.insert(entries).values([
+      { ...question, title: "別の問い", altOf: current.id }, { ...question, title: "関連する話題" },
+    ]).returning();
+    const reply = { ...post, kind: "reply", threadId: current.id };
+    const [reason, objection] = await h.db.insert(entries).values([
+      { ...reply, body: "賛成の理由", stanceTag: "agree" }, { ...reply, body: "反対意見", stanceTag: "objection" },
+    ]).returning();
+    await h.db.insert(entryReferences).values({ sourceEntryId: current.id, targetEntryId: related.id });
+    const french = { lang: "fr", kind: "primary", sourceHash: post.sourceHash };
+    await h.db.insert(translations).values([
+      ...[parent, alternative, related].map(row => ({ ...french, entryId: row.id, field: "title", text: "Titre " + row.id })),
+      ...[reason, objection].map(row => ({ ...french, entryId: row.id, field: "body", text: "Réponse " + row.id })),
+    ]);
+    const base = `${origin}/t/${current.id}`;
+    for (const original of [false, true]) {
+      const { page } = await discussion(original ? base + "?orig=all" : base, current.id);
+      const lang = original ? "ja" : "fr";
+      const title = (row: typeof parent) => ({ text: original ? row.title : "Titre " + row.id, lang });
+      const excerpt = (row: typeof reason) => original ? row.body : "Réponse " + row.id;
+      expect(page.question.reasons?.agree[0].excerpt).toMatchObject({ text: excerpt(reason), lang, pending: false });
+      expect(page.question.objections?.objections[0]).toMatchObject({ excerpt: excerpt(objection), lang });
+      expect(page.question.objections?.alternatives[0].title).toMatchObject(title(alternative));
+      expect(page.question.origin?.title).toMatchObject(title(parent));
+      expect(page.related.rows[0].title).toMatchObject(title(related));
+      expect(page.continuation?.topics.find(item => item.id === related.id)?.title).toMatchObject(title(related));
+      if (original) expect(page.indexing?.canonical).toBe(base + "?orig=all");
+    }
   });
 
   it("keeps exclusions out of metadata and withholds restricted content", async () => {

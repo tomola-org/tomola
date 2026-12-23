@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql, type SQLWrapper } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { entries, translations } from "~/lib/db/schema";
 import { isStale, pickTranslation, SHOWN_KINDS } from "~/lib/display";
@@ -6,30 +6,24 @@ import { defaultUiLocale, enabledLangs, previewLangs } from "~/lib/enabled-langs
 import type { Thread } from "~/lib/entries.server";
 import type { EntryDisplay } from "~/lib/entry-display.server";
 import { originalLanguageOf, originalLanguageTag, type Lang, type LangSource } from "~/lib/languages";
-import { NOTICE_PARAMS } from "~/lib/notice-params";
 import { pageSearch } from "~/lib/pagination";
 import { READING_ONLY_PARAM } from "~/lib/reading-lang";
 import type { SearchIndexing } from "~/lib/search-indexing";
 import type { IndexableVersion } from "~/lib/search-indexing.server";
 import { SHARE_LANG_PARAM } from "~/lib/share-language";
+import { translationRank } from "~/lib/translation-rank.server";
 import { publicTopicPlace, undeletedTopic } from "~/lib/visibility.server";
 
 export const publicIndexTopic = () => and(undeletedTopic(), isNull(entries.hiddenAt), publicTopicPlace())!;
 
-// A reading-language hint or a one-time notice may accompany an explicit
-// edition. Filtered lists and per-entry switches have no canonical edition.
+// Parameters unrelated to the view (including campaign links) disappear
+// from the canonical URL. A share or reading hint alone is a separate view.
+const viewParams = ["tag", "order", "peek", "review", "write", "reply_to", "nushi_reply", "tr", "old"];
 export function isTopicIndexQuery(params: URLSearchParams) {
-  if (params.getAll("page").length > 1) return false;
-  if (params.has("orig")) {
-    return params.get("orig") === "all" && params.getAll("orig").length === 1
-      && [...params.keys()].every(key => key === "orig" || key === "page");
-  }
-  const allowed = new Set(["page", "lang", ...NOTICE_PARAMS]);
-  if (params.has("lang")) {
-    allowed.add(READING_ONLY_PARAM);
-    allowed.add(SHARE_LANG_PARAM);
-  }
-  return [...params.keys()].every(key => allowed.has(key));
+  if (params.getAll("page").length > 1 || viewParams.some(key => params.has(key))) return false;
+  if (!params.has("lang") && (params.has(READING_ONLY_PARAM) || params.has(SHARE_LANG_PARAM))) return false;
+  const originals = params.getAll("orig");
+  return !originals.length || (originals.length === 1 && originals[0] === "all" && !params.has("lang"));
 }
 
 export type IndexTopic = {
@@ -42,41 +36,56 @@ export type IndexTopic = {
   updatedAt?: Date;
 };
 
-type Source = Pick<IndexTopic, "lang" | "langCode" | "langSource">;
-export function differentSources(topic: Source, reply: Source) {
-  if (topic.langSource === "default" || reply.langSource === "default") return true;
+type Source = Pick<IndexTopic, "lang" | "langCode">;
+function differentSources(topic: Source, reply: Source) {
   const source = originalLanguageOf(topic);
   if (source !== "other") return source !== originalLanguageOf(reply);
   return !topic.langCode || topic.langCode !== reply.langCode;
+}
+
+export type ReplyEditions = Source & { translated: readonly string[] };
+
+// A language difference alone does not hide an original. Missing or excluded
+// translations leave the source visible. Only the set of usable targets matters.
+export function replyTranslationLanguages(db: Db, reply: { id: SQLWrapper; sourceHash: SQLWrapper; mentionRevision: SQLWrapper }) {
+  const targets = db.selectDistinct({ lang: translations.lang }).from(translations).where(and(
+    eq(translations.entryId, reply.id), eq(translations.field, "body"),
+    sql`${translationRank(reply)} is not null`,
+  )).orderBy(translations.lang);
+  return sql<string[]>`array${targets}`;
 }
 
 type TopicEdition = { query: string; tag: string; lastmod?: Date };
 
 // Generate the sitemap and HTML links from the same set of public editions.
 // Keep the URL selector separate from the language of the actual text.
-export function topicIndexEditions(origin: string, topic: Source & { id: number; updatedAt?: Date },
-  page: number, versions: readonly IndexableVersion[], mixed: boolean) {
+export function topicIndexEditions(origin: string, topic: Pick<IndexTopic, "id" | "lang" | "langCode" | "langSource" | "updatedAt">,
+  page: number, versions: readonly IndexableVersion[], replies: readonly ReplyEditions[]) {
   const base = `${origin}/t/${topic.id}${pageSearch("", page)}`;
   const url = (query: string) => query ? `${base}${page === 1 ? "?" : "&"}${query}` : base;
   const source = originalLanguageOf(topic);
-  const hasSource = versions.some(v => v.lang === source);
-  // A fallback chosen when detection failed still governs the screen.
-  // It cannot identify the original for a language-specific search result.
-  const uncertain = topic.langSource === "default";
-  // In a preview language, the ordinary source edition can also translate
-  // foreign replies. Only the originals view guarantees their source text.
-  const originalsOnly = uncertain || (mixed && previewLangs().some(lang => lang === source));
-  const editions: TopicEdition[] = versions
-    .filter(v => !originalsOnly || v.lang !== source)
-    .map(({ lang, lastmod }) => ({ query: `lang=${lang}`, tag: lang, lastmod }));
-  // Without language preferences a neutral request gets the enabled source
-  // or the site default. Never advertise an excluded fallback.
-  const fallback = hasSource ? source : defaultUiLocale();
-  const neutral = editions.some(e => e.tag === fallback);
-  if (!hasSource || uncertain || mixed) {
-    const tag = mixed ? "" : originalLanguageTag(topic);
-    editions.push({ query: "orig=all", tag: versions.some(v => v.lang === tag) ? "" : tag,
-      lastmod: mixed ? undefined : topic.updatedAt });
+  const foreign = replies.filter(reply => differentSources(topic, reply));
+  const translated = (reply: ReplyEditions, lang: string) =>
+    originalLanguageOf(reply) !== lang && reply.translated.includes(lang);
+  // An ordinary preview-language edition must never publish a translated reply.
+  const hideSource = previewLangs().some(lang => lang === source) && foreign.some(reply => translated(reply, source));
+  const ordinary = versions.filter(v => !hideSource || v.lang !== source);
+  const hasSource = ordinary.some(v => v.lang === source);
+  // With no preferences the server selects the enabled source, even if
+  // its preview translation of a reply prevents indexing this page.
+  const fallback = versions.some(v => v.lang === source) ? source : defaultUiLocale();
+  const neutral = ordinary.some(v => v.lang === fallback);
+  // A saved default selects the same URLs and screen language as any other
+  // source. Only the language alternate requires a confirmed language.
+  const sourceTag = topic.langSource === "default" ? "" : originalLanguageTag(topic);
+  const editions: TopicEdition[] = ordinary.map(({ lang, lastmod }) => ({
+    query: `lang=${lang}`, tag: lang === source ? sourceTag : lang, lastmod,
+  }));
+  const missingReply = foreign.some(reply => ordinary.every(v => translated(reply, v.lang)));
+  if (!hasSource || missingReply) {
+    const tag = foreign.length ? "" : sourceTag;
+    editions.push({ query: "orig=all", tag: ordinary.some(v => v.lang === tag) ? "" : tag,
+      lastmod: foreign.length ? undefined : topic.updatedAt });
   }
   if (neutral) {
     editions.push({ query: "", tag: "x-default", lastmod: topic.updatedAt });
@@ -88,8 +97,8 @@ export function topicIndexEditions(origin: string, topic: Source & { id: number;
   }));
 }
 
-export function shownTopicIndexing(origin: string, thread: Thread, params: URLSearchParams,
-  versions: readonly IndexableVersion[], displayOf: (id: number) => EntryDisplay): SearchIndexing | null {
+export async function shownTopicIndexing(db: Db, origin: string, thread: Thread, params: URLSearchParams,
+  versions: readonly IndexableVersion[], displayOf: (id: number) => EntryDisplay): Promise<SearchIndexing | null> {
   const { topic, replies, page } = thread;
   const visible = replies.filter(r => r.visibility === "visible");
   const article = displayOf(topic.id);
@@ -109,8 +118,15 @@ export function shownTopicIndexing(origin: string, thread: Thread, params: URLSe
     })) return null;
   }
   const query = originals ? "orig=all" : lang === null ? "" : `lang=${lang}`;
-  const mixed = visible.some(r => differentSources(topic, r));
-  return topicIndexEditions(origin, topic, page, versions, mixed).find(e => e.query === query)?.indexing ?? null;
+  const foreign = visible.filter(reply => differentSources(topic, reply));
+  // An unavailable topic source already requires orig=all. In that case
+  // only the languages matter when deciding whether to add an alternate.
+  const sources = foreign.length && versions.some(v => v.lang === originalLanguageOf(topic))
+    ? await db.selectDistinct({
+      lang: entries.lang, langCode: entries.langCode, translated: replyTranslationLanguages(db, entries),
+    }).from(entries).where(inArray(entries.id, foreign.map(reply => reply.id)))
+    : foreign.map(({ lang, langCode }) => ({ lang, langCode, translated: [] }));
+  return topicIndexEditions(origin, topic, page, versions, sources).find(e => e.query === query)?.indexing ?? null;
 }
 
 export type IndexTranslation = {

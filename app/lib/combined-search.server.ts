@@ -7,7 +7,8 @@ import { retainedAuthorColumn } from "./deleted-member.server";
 import { isStale, type ShownKind } from "./display";
 import type { Lang, SourceLang } from "./languages";
 import { BudgetPausedError, LlmError } from "./llm/index.server";
-import { FLAG_STRUCTURE_MISMATCH, HIDDEN_PRIMARY_FLAGS } from "./llm/flags";
+import { FLAG_STRUCTURE_MISMATCH } from "./llm/flags";
+import { translationRank } from "./translation-rank.server";
 import { plainExcerpt } from "./plain-text.server";
 import { SEARCH_LIMIT, searchFound, toHits, type SearchFound, type SearchHit, type SearchOptions, type SearchTranslation } from "./search.server";
 import { publicTopicPlace } from "./visibility.server";
@@ -23,19 +24,6 @@ export type CombinedFound = SearchFound & { match?: LiteralMatch };
 export type CombinedHit = SearchHit & { matchKind: "literal" | "semantic"; match?: LiteralMatch };
 export type CombinedResults = { found: CombinedFound[]; literalOnly: boolean };
 
-// SQL counterpart of pickTranslation: current human, usable primary, then stale human.
-// Pick before testing the text, so a hidden primary or an older alternative cannot reveal a match.
-function translationRank() {
-  const sameMentions = sql`(${translations.mentionRevision} is null or ${translations.mentionRevision} = ${entries.mentionRevision})`;
-  const hidden = sql`array[${sql.join(HIDDEN_PRIMARY_FLAGS.map(flag => sql`${flag}`), sql`, `)}]::text[]`;
-  return sql<number | null>`case
-    when ${translations.kind} = 'human' then case when 'stale' = any(${translations.flags}) or not ${sameMentions} then 2 else 0 end
-    when ${translations.kind} = 'primary' and ${entries.sourceHash} is not null
-      and ${translations.sourceHash} = ${entries.sourceHash} and ${sameMentions}
-      and not (${translations.flags} && ${hidden}) then 1
-    else null end`;
-}
-
 // Exclude HTML tags and their attributes. Search saved Markdown, never cached HTML.
 // strpos has no wildcard or escape syntax: %, _ and backslash are ordinary characters.
 // Keep the non-greedy comment pattern separate: PostgreSQL alternation uses longest-match rules.
@@ -46,6 +34,7 @@ const searchableBody = (text: SQLWrapper) => sql<string>`regexp_replace(regexp_r
 type LiteralOptions = Pick<SearchOptions, "readLangs" | "displayLang" | "limit" | "villageId"> & { excludedAuthorIds?: readonly string[] };
 
 function literalMatch(db: Db, query: string, opts: LiteralOptions) {
+  // Pick before testing the text, so a hidden primary or an older alternative cannot reveal a match.
   const rank = translationRank();
   const picked = (field: "title" | "body") => db.select({
     text: translations.text, kind: translations.kind, engine: translations.engine,

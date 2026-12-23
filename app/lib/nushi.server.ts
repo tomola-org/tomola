@@ -231,7 +231,7 @@ export async function readNushiAnswer(db: Db, id: number, language?: Lang, env: 
   return (await presentNushiAnswers(db, rows, place, env))[0] ?? null;
 }
 
-export async function threadNushi(db: Db, threadId: number, entryIds: number[], language: Lang, requestEntryIds: readonly number[] = entryIds) {
+export async function threadNushi(db: Db, threadId: number, entryIds: number[], language: Lang | undefined, requestEntryIds: readonly number[] = entryIds) {
   if (!nushiEnabled()) return { available: false, answers: [], requests: [] };
   const [place, requests] = await Promise.all([
     nushiPlace(db, threadId),

@@ -191,7 +191,8 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   const shown = [topic, ...replies].filter((e) => e.visibility === "visible" || e.visibility === "hidden");
   const displayLang = displayLangFor(request, profile);
   const readLangs = screenReadLangsFor(request, profile);
-  const langs = { readLangs, displayLang };
+  const originalsOnly = url.searchParams.getAll("orig").includes("all");
+  const langs = { readLangs, displayLang, originalsOnly };
   const carriedLang = langCarry(request);
   const topicVisible = topic.visibility === "visible";
   const topicReadable = topic.visibility !== "hidden-redacted";
@@ -212,7 +213,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   // ?orig=<id>, ?tr=<id>, and ?old=<id> are link targets for switching versions without JavaScript.
   const displaysPromise = loadEntryDisplays(
     db,
-    shown.map((e) => ({ id: e.id, kind: e.kind, lang: e.lang, langCode: e.langCode, langSource: e.langSource, sourceHash: e.sourceHash })),
+    shown.map((e) => ({ id: e.id, kind: e.kind, lang: e.lang, langCode: e.langCode, sourceHash: e.sourceHash })),
     {
       browser: new Set(interactive ? shown.filter(e => e.visibility === "visible").map(e => e.id) : []),
       responseLink,
@@ -300,7 +301,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     return view && resume.context === `${topic.sourceHash}:${view}`;
   });
   const indexing = indexingOrigin && versions
-    ? setDocumentIndexing(context, shownTopicIndexing(indexingOrigin, thread, url.searchParams, versions, displayOf))
+    ? setDocumentIndexing(context, await shownTopicIndexing(db, indexingOrigin, thread, url.searchParams, versions, displayOf))
     : null;
   const browserReading: ReadingDisplay = {
     sourceLang: topic.lang, readLang: articleDisplay.shown === "original" ? topic.lang : displayLang,
@@ -337,7 +338,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   })();
   const nushiPromise = (async () => {
     const nushi = topicVisible
-      ? await threadNushi(db, topic.id, [topic.id, ...replies.map(reply => reply.id)], displayLang, shown.map(entry => entry.id))
+      ? await threadNushi(db, topic.id, [topic.id, ...replies.map(reply => reply.id)], originalsOnly ? undefined : displayLang, shown.map(entry => entry.id))
       : { available: false, answers: [], requests: [] };
     const refreshable = await Promise.all(nushi.answers.map(async answer => await canRefreshNushi(db, answer, user?.id) ? answer.id : null));
     return { nushi, refreshable: refreshable.filter((id): id is number => id !== null) };
@@ -354,7 +355,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     !showVillage ? null : showContinuation ? continuation?.village ?? null
       : topicVillage(db, topic.id).then(value => value ? localizeVillage(db, value, langs) : null),
     publicReading() && topicVisible && !user
-      ? topicShare(db, topic, url.search, indexingOrigin && !hasShareMarker ? { shown: articleDisplay.shown, lang: displayLang } : undefined) : null,
+      ? topicShare(db, topic, url.search, originalsOnly || (indexingOrigin && !hasShareMarker) ? { shown: articleDisplay.shown, lang: displayLang } : undefined) : null,
     nushiPromise,
     nushiOn ? nushiPreferences(db, user?.id, request) : { hide: false, citations: true },
     (nushiOn || postAskAiEnabled()) && user?.id === topic.authorId ? nushiTopicDisabled(db, topic.id) : null,

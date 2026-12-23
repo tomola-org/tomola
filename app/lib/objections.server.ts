@@ -7,7 +7,7 @@ import { retainedAuthorColumn } from "./deleted-member.server";
 import type { Db } from "~/lib/db/client.server";
 import { entries, profiles } from "~/lib/db/schema";
 import { wantsTranslation } from "~/lib/display";
-import { loadPickedTranslations, loadTitleDisplays, type TitleDisplay } from "~/lib/entry-display.server";
+import { loadPickedTranslations, loadTitleDisplays, type ListDisplayOptions, type TitleDisplay } from "~/lib/entry-display.server";
 import { replyLocationAt } from "~/lib/entries.server";
 import type { Lang } from "~/lib/languages";
 import { rankedThreadReplies, replyPageAt, replyPagesOf } from "~/lib/thread-page.server";
@@ -28,8 +28,6 @@ export type ObjectionPanel = { hasItems: boolean; alternatives: AltItem[]; objec
 // The excerpt is plain text (Markdown removed), this many characters.
 const EXCERPT_LENGTH = 160;
 const PAGE_SIZE = 50;
-
-type Langs = { readLangs: readonly Lang[]; displayLang: Lang };
 
 // The panel keeps posts without an author profile.
 const writerNotExcluded = isNull(profiles.reactionsExcludedAt);
@@ -90,7 +88,7 @@ type Row = {
   createdAt: Date;
 };
 
-async function toAltItems(db: Db, rows: readonly Row[], opts: Langs): Promise<AltItem[]> {
+async function toAltItems(db: Db, rows: readonly Row[], opts: ListDisplayOptions): Promise<AltItem[]> {
   const names = await loadDisplayNames(db, rows.map(row => row.authorHandle));
   const titles = await loadTitleDisplays(
     db,
@@ -109,11 +107,11 @@ async function toAltItems(db: Db, rows: readonly Row[], opts: Langs): Promise<Al
   }));
 }
 
-async function toObjectionItems(db: Db, rows: readonly Row[], opts: Langs): Promise<ObjectionItem[]> {
+async function toObjectionItems(db: Db, rows: readonly Row[], opts: ListDisplayOptions): Promise<ObjectionItem[]> {
   const names = await loadDisplayNames(db, rows.map(row => row.authorHandle));
   const picked = await loadPickedTranslations(
     db,
-    rows.map((r) => ({ id: r.id, kind: "reply" as const, lang: r.lang as Lang, sourceHash: r.sourceHash })),
+    opts.originalsOnly ? [] : rows.map((r) => ({ id: r.id, kind: "reply" as const, lang: r.lang as Lang, sourceHash: r.sourceHash })),
     opts.displayLang,
     ["body"],
   );
@@ -136,7 +134,7 @@ async function toObjectionItems(db: Db, rows: readonly Row[], opts: Langs): Prom
 }
 
 // Panel: alternatives/objections, latest one per author, newest first up to OBJECTION_PANEL_LIMIT each.
-export async function loadObjectionPanel(db: Db, questionId: number, opts: Langs & { limit?: number }): Promise<ObjectionPanel> {
+export async function loadObjectionPanel(db: Db, questionId: number, opts: ListDisplayOptions & { limit?: number }): Promise<ObjectionPanel> {
   const limit = opts.limit ?? OBJECTION_PANEL_LIMIT;
   const [alternatives, objections] = await Promise.all([
     latestPerAuthor(db, altFilter(db, questionId), limit),
@@ -156,7 +154,7 @@ export async function loadObjectionPanel(db: Db, questionId: number, opts: Langs
 export async function listObjections(
   db: Db,
   questionId: number,
-  opts: Langs & { page: number; reading?: ReadingRequest; objectionReading?: ReadingRequest },
+  opts: ListDisplayOptions & { page: number; reading?: ReadingRequest; objectionReading?: ReadingRequest },
 ): Promise<{ alternatives: AltItem[]; objections: ObjectionItem[]; hasNext: boolean; alternativesList?: { topics: AltItem[]; list: ReadingPage }; objectionsList?: { topics: ObjectionItem[]; list: ReadingPage } }> {
   if (!Number.isInteger(opts.page) || opts.page < 1) throw new RangeError("page must be a positive integer");
   const limit = opts.reading?.count ?? PAGE_SIZE, objectionLimit = opts.objectionReading?.count ?? PAGE_SIZE;
@@ -203,7 +201,7 @@ export async function listObjectionRefs(db: Db, questionId: number): Promise<Obj
 
 // Original question shown on an alternative's page, title for linking. Null if missing, non-question, deleted or hidden: show only 「元の問いは読めません」.
 // /t/new?alt_of= uses the same eligibility decision for new alternatives.
-export async function loadAltOrigin(db: Db, originId: number, opts: Langs): Promise<{ id: number; title: TitleDisplay } | null> {
+export async function loadAltOrigin(db: Db, originId: number, opts: ListDisplayOptions): Promise<{ id: number; title: TitleDisplay } | null> {
   const [row] = await db
     .select({ id: entries.id, kind: entries.kind, asksStance: entries.asksStance, lang: entries.lang, title: entries.title, sourceHash: entries.sourceHash, deletedAt: entries.deletedAt, hiddenAt: entries.hiddenAt })
     .from(entries)

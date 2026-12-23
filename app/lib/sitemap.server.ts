@@ -1,11 +1,11 @@
-import { and, asc, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { entries } from "~/lib/db/schema";
 import { MAX_PAGE, REPLIES_PER_PAGE } from "~/lib/pagination";
 import { principlesIndexVersions } from "~/lib/principles.server";
 import { indexablePage, type IndexableVersion } from "~/lib/search-indexing.server";
 import { rankedThreadReplies } from "~/lib/thread-page.server";
-import { differentSources, loadTopicIndexVersions, publicIndexTopic, topicIndexEditions, type IndexTopic } from "~/lib/topic-indexing.server";
+import { loadTopicIndexVersions, publicIndexTopic, replyTranslationLanguages, topicIndexEditions, type IndexTopic, type ReplyEditions } from "~/lib/topic-indexing.server";
 import { loadVillageIndexVersions, VILLAGE_INDEX_BATCH } from "~/lib/village-indexing.server";
 import type { SearchIndexing } from "~/lib/search-indexing";
 
@@ -39,19 +39,24 @@ type UrlGroup = { id: Cursor; urls: string[] };
 // Rank before checking visibility. Deleted and hidden replies occupy slots in
 // the reader's unfiltered thread, but never justify a page on their own.
 async function publicReplyPages(db: Db, topics: readonly IndexTopic[]) {
-  const byId = new Map(topics.map(topic => [topic.id, { topic, mixed: new Map([[1, false]]) }]));
+  const byId = new Map(topics.map(topic => [topic.id, { topic, replies: new Map<number, ReplyEditions[]>([[1, []]]) }]));
   const ranked = rankedThreadReplies(db, inArray(entries.threadId, [...byId.keys()]));
   const page = sql<number>`1 + (${ranked.position} - 1) / ${REPLIES_PER_PAGE}`.mapWith(Number);
   const rows = await db.selectDistinct({
-    id: ranked.threadId, page, lang: ranked.lang, langCode: ranked.langCode, langSource: ranked.langSource,
-  }).from(ranked).where(and(
+    id: ranked.threadId, page, lang: ranked.lang, langCode: ranked.langCode,
+    // Same-language replies are always original in the topic's own edition.
+    translated: sql<string[]>`case when ${ranked.lang} = ${entries.lang} and ${ranked.lang} <> 'other'
+      then '{}'::text[] else ${replyTranslationLanguages(db, ranked)} end`,
+  }).from(ranked).innerJoin(entries, eq(entries.id, ranked.threadId)).where(and(
     isNull(ranked.hiddenAt), isNull(ranked.deletedAt),
     sql`${ranked.position} <= ${MAX_PAGE * REPLIES_PER_PAGE}`,
   ));
   for (const row of rows) {
     if (row.id === null) continue;
-    const { topic, mixed } = byId.get(row.id)!;
-    mixed.set(row.page, mixed.get(row.page) || differentSources(topic, row));
+    const { replies } = byId.get(row.id)!;
+    const group = replies.get(row.page) ?? [];
+    group.push(row);
+    replies.set(row.page, group);
   }
   return byId.values();
 }
@@ -77,15 +82,15 @@ async function* sitemapGroups(db: Db, origin: string, cursor: Cursor): AsyncGene
       hasTitle: sql<boolean>`${entries.title} is not null`, updatedAt: entries.updatedAt,
     }).from(entries).where(and(gt(entries.id, after), publicIndexTopic())).orderBy(asc(entries.id)).limit(BATCH);
     if (!batch.length) return;
-    const [versions, replies] = await Promise.all([
+    const [versions, threads] = await Promise.all([
       loadTopicIndexVersions(db, batch), publicReplyPages(db, batch),
     ]);
-    for (const { topic, mixed } of replies) {
-      const pages = [...mixed.keys()].sort((a, b) => a - b);
+    for (const { topic, replies } of threads) {
+      const pages = [...replies.keys()].sort((a, b) => a - b);
       for (const page of pages) {
         if (typeof cursor === "object" && topic.id === cursor.topic && page <= cursor.page) continue;
         const id = page === pages.at(-1) ? topic.id : { topic: topic.id, page };
-        const urls = topicIndexEditions(origin, topic, page, versions.get(topic.id) ?? [], mixed.get(page)!)
+        const urls = topicIndexEditions(origin, topic, page, versions.get(topic.id) ?? [], replies.get(page)!)
           .map(({ indexing, lastmod }) => xmlUrl(indexing, lastmod));
         yield { id, urls };
       }
