@@ -2711,7 +2711,7 @@
   "history_removed": "Retiré",
   "history_delete": "Supprimer cette version",
   "history_delete_confirm": "Supprimer cette version précédente ? Son texte sera définitivement effacé. Cette action est irréversible.",
-  "history_protected": "Cette version est nécessaire à une mesure de modération ou à un recours en cours et ne peut pas encore être supprimée.",
+  "history_protected": "Supprimer cette version ? Elle ne sera plus visible du public dès sa suppression. Une copie privée sera conservée uniquement le temps nécessaire à l’examen.",
   "history_back": "Retour à la publication",
   "stats_title": "tomola en chiffres",
   "stats_guide": "Comment lire ces chiffres",

@@ -6,7 +6,7 @@ import { and, asc, eq, getTableColumns, gt, inArray, isNull, ne, or, sql } from 
 import { withMarkdownRestore } from "./markdown-budget.server";
 import { isPrunedRevision } from "./retention";
 import type { Db, Tx } from "~/lib/db/client.server";
-import { appeals, entries, entryRevisions, moderationActions, profiles, reports, chatReportSnapshots, villageMembers, villageEvents, villages } from "~/lib/db/schema";
+import { appeals, entries, entryRevisions, moderationActions, profiles, reports, chatReportSnapshots, villageMembers, villageEvents, villages, type SavedMentionBinding } from "~/lib/db/schema";
 import { applyEntryEdit, hasNul, recomputeThreadActivity, renderEntryHtml } from "~/lib/entries.server";
 import { isSourceLang, type SourceLang } from "~/lib/languages";
 import { APPEALABLE_ACTIONS, isReason, type AppealStatus, type ModerationAction, type ReportReason } from "~/lib/moderation";
@@ -56,6 +56,7 @@ export type AppealableAction = {
   entry: { id: number; threadId: number; kind: "topic" | "reply"; lang: SourceLang; title: string | null; body: string } | null;
   // For fix_entry, the title and body immediately before the edit (entry_revisions at the action's revision_id). entry holds the current title and body. Null for other actions.
   before: PreFixText | null;
+  beforeDeleted: boolean;
   appeal: AppealSummary | null;
   villageAppealOwn?: boolean;
 };
@@ -102,15 +103,22 @@ async function loadAction(db: Db, actionId: number) {
 
 type LoadedAction = NonNullable<Awaited<ReturnType<typeof loadAction>>>;
 
-// The text a fix_entry action replaced: the entry_revisions row the action recorded (revision_id). Null for other actions, or when the revision is gone.
-async function loadPreFixText(db: Db, action: LoadedAction): Promise<PreFixText | null> {
+// The appellant sees only the same surviving source as other history readers.
+// Distinguish an author's deletion from an irreversible retention purge.
+async function loadPreFixText(db: Db, action: LoadedAction) {
   if (action.action !== "fix_entry" || action.revisionId === null || action.targetEntryId === null) return null;
   const [revision] = await db
-    .select({ title: entryRevisions.title, body: entryRevisions.body })
+    .select({ title: entryRevisions.title, body: entryRevisions.body, deletedAt: entryRevisions.deletedAt })
     .from(entryRevisions)
     .where(and(eq(entryRevisions.id, action.revisionId), eq(entryRevisions.entryId, action.targetEntryId)));
-  return revision && !isPrunedRevision(revision) ? revision : null;
+  return revision;
 }
+
+// Use only for the existing review queue and reversal, after checking authority.
+const reviewText = {
+  title: sql<string | null>`coalesce(${entryRevisions.reviewCopy}->>'title', ${entryRevisions.title})`,
+  body: sql<string>`coalesce(${entryRevisions.reviewCopy}->>'body', ${entryRevisions.body})`,
+};
 
 // Whether this member may appeal the action. Return null for anyone other than its subject, without revealing another person's action.
 export async function getAppealableAction(db: Db, userId: string, actionId: number): Promise<AppealableAction | null> {
@@ -119,6 +127,7 @@ export async function getAppealableAction(db: Db, userId: string, actionId: numb
   if (action.targetVillageId === null && action.affectedUserId !== userId) return null;
   const [appeal] = await db.select().from(appeals).where(and(eq(appeals.actionId, actionId), action.targetVillageId === null ? eq(appeals.appellantId, userId) : undefined));
   if (action.targetVillageId !== null && appeal?.appellantId !== userId && !await isVillageOwner(db, action.targetVillageId, userId)) return null;
+  const previous = await loadPreFixText(db, action);
   let entry: AppealableAction["entry"] = null;
   if (action.targetEntryId !== null) {
     const [e] = await db
@@ -142,7 +151,8 @@ export async function getAppealableAction(db: Db, userId: string, actionId: numb
     createdAt: action.createdAt,
     until: action.until,
     entry,
-    before: await loadPreFixText(db, action),
+    before: previous && !previous.deletedAt && !isPrunedRevision(previous) ? { title: previous.title, body: previous.body } : null,
+    beforeDeleted: !!previous?.deletedAt,
     appeal: appeal
       ? { id: appeal.id, status: appeal.status as AppealStatus, text: appeal.text, decisionNote: appeal.decisionNote, createdAt: appeal.createdAt, decidedAt: appeal.decidedAt, reversed: appeal.reversed }
       : null,
@@ -280,7 +290,7 @@ export async function listOpenAppeals(db: Db, reviewer: { id: string; scope: Mod
     villageIds.length ? db.select({ id: villageMembers.villageId }).from(villageMembers).where(and(inArray(villageMembers.villageId, villageIds), eq(villageMembers.userId, reviewer.id), eq(villageMembers.role, "owner"))) : Promise.resolve([]),
     villageIds.length ? db.select().from(villages).where(inArray(villages.id, villageIds)) : Promise.resolve([]),
     eventIds.length ? db.select().from(villageEvents).where(inArray(villageEvents.id, eventIds)) : Promise.resolve([]),
-    revisionIds.length ? db.select().from(entryRevisions).where(inArray(entryRevisions.id, revisionIds)) : Promise.resolve([]),
+    revisionIds.length ? db.select({ id: entryRevisions.id, entryId: entryRevisions.entryId, ...reviewText }).from(entryRevisions).where(inArray(entryRevisions.id, revisionIds)) : Promise.resolve([]),
   ]);
   const actionById = new Map(actions.map(a => [a.id, a]));
   const entryById = new Map(entryRows.map(e => [e.id, e]));
@@ -463,7 +473,8 @@ async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, a
   }
   if (action.targetEntryId === null) return false;
   if (action.action === "fix_entry" && action.revisionId !== null) {
-    const [revision] = await db.select({ title: entryRevisions.title, body: entryRevisions.body }).from(entryRevisions).where(eq(entryRevisions.id, action.revisionId));
+    const [revision] = await db.select(reviewText).from(entryRevisions)
+      .where(and(eq(entryRevisions.id, action.revisionId), eq(entryRevisions.entryId, action.targetEntryId)));
     if (!revision || isPrunedRevision(revision)) return false;
     await lockReferenceTopics(db, { entryId: action.targetEntryId, body: revision.body });
   }
@@ -494,12 +505,13 @@ async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, a
   if (action.action === "fix_entry") {
     if (action.revisionId === null) return false;
     const [revision] = await db
-      .select({ title: entryRevisions.title, body: entryRevisions.body, mentionRevision: entryRevisions.mentionRevision })
+      .select({ ...reviewText, mentionRevision: entryRevisions.mentionRevision,
+        bindings: sql<SavedMentionBinding[] | null>`${entryRevisions.reviewCopy}->'bindings'` })
       .from(entryRevisions)
       .where(and(eq(entryRevisions.id, action.revisionId), eq(entryRevisions.entryId, entry.id)));
-    if (!revision) return false;
+    if (!revision || isPrunedRevision(revision)) return false;
     const [later] = await db
-      .select({ title: entryRevisions.title, body: entryRevisions.body })
+      .select(reviewText)
       .from(entryRevisions)
       .where(and(eq(entryRevisions.entryId, entry.id), gt(entryRevisions.id, action.revisionId)))
       .orderBy(asc(entryRevisions.id))
@@ -508,7 +520,7 @@ async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, a
     if (produced.title !== entry.title || produced.body !== entry.body) return false;
     // Nothing to put back when the current text is already the earlier one.
     if (revision.title === entry.title && revision.body === entry.body) return false;
-    const bindings = await readMentionBindings(db, entry.id, revision.mentionRevision);
+    const bindings = revision.bindings ?? await readMentionBindings(db, entry.id, revision.mentionRevision);
     const mentions = (await resolveSourceMentions(db, entry.body, entry.id)).targets;
     const { revisionId } = await applyEntryEdit(db, {
       entryId: entry.id,

@@ -1,3 +1,4 @@
+import { deleteEntryRevision } from "~/lib/entry-history.server";
 import { reportNushi } from "~/lib/nushi-reports.server";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -371,7 +372,11 @@ it("marks stale answers in MCP and excludes their content after history deletion
   expect(stale).toContain(m.nushi_sources_edited());
   const quote = f.answer.answer.citations[0].original.quote;
   expect(stale).toContain(quote);
-  await f.db.update(entryRevisions).set({ deletedAt: new Date() }).where(eq(entryRevisions.entryId, f.source));
+  const [old] = await f.db.select().from(entryRevisions).where(eq(entryRevisions.entryId, f.source));
+  await f.db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, f.source));
+  expect(await deleteEntryRevision(f.db, "nushi-owner", f.source, old.id)).toEqual({ ok: true });
+  await f.db.update(entries).set({ hiddenAt: null }).where(eq(entries.id, f.source));
+  expect((await f.db.select().from(entryRevisions).where(eq(entryRevisions.id, old.id)))[0].reviewCopy?.body).toBe(old.body);
   const hidden = JSON.stringify(await read());
   expect(hidden).not.toContain(quote);
   expect(hidden).toContain("hidden: true");

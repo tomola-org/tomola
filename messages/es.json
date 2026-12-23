@@ -2711,7 +2711,7 @@
   "history_removed": "Eliminado",
   "history_delete": "Eliminar esta versión",
   "history_delete_confirm": "¿Desea eliminar esta versión anterior? Su texto se eliminará de forma permanente. Esta acción no se puede deshacer.",
-  "history_protected": "Esta versión es necesaria para una medida de moderación o una apelación sin resolver y aún no se puede eliminar.",
+  "history_protected": "¿Eliminar esta versión? Dejará de ser pública de inmediato. Se conservará una copia privada solo mientras sea necesaria para la revisión.",
   "history_back": "Volver a la publicación",
   "stats_title": "tomola en números",
   "stats_guide": "Cómo leer estas cifras",

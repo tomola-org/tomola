@@ -14,6 +14,21 @@ import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 let h: RouteHarness | undefined;
 afterEach(() => h?.restore());
 
+it("anonymizes withdrawn mention targets without rebuilding their public snapshots", async () => {
+  const db = await createTestDb();
+  await addMember(db, "source", "source_writer");
+  await addMember(db, "target", "mention_target");
+  const [post] = await db.insert(entries).values({ kind: "topic", authorId: "source", body: "Current", lang: "en", mentionRevision: 1 }).returning();
+  await db.insert(entryRevisions).values({
+    entryId: post.id, editorId: "source", body: "", deletedAt: new Date(),
+    reviewCopy: { title: null, body: "@mention_target", bindings: [{ spelling: "@mention_target", prefix: "mention_target", userId: "target" }] },
+  });
+  await deleteAccount(db, "target", { confirmation: "mention_target" });
+  await backfillMentionSnapshots(db);
+  expect((await db.select().from(entryRevisions))[0].reviewCopy?.bindings).toMatchObject([{ userId: null }]);
+  expect(await db.select().from(entryMentionSnapshots)).toMatchObject([{ revision: 1, body: "Current" }]);
+});
+
 it("preserves frozen mention targets in retained posts and revisions across backfill and name reuse", async () => {
   const db = await createTestDb();
   await addMember(db,"quit-source","quit_source");await addMember(db,"quit-target","quit_target");

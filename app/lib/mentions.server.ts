@@ -1,6 +1,6 @@
 import { withMarkdownPersistedRead } from "./markdown-budget.server";
 import { withMarkdownRead } from "./markdown-budget.server";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { entries, entryMentionSnapshots, entryRevisions, profiles, type SavedMentionBinding } from "~/lib/db/schema";
 import { handleKey } from "~/lib/handles";
@@ -133,7 +133,7 @@ async function backfillMentionSnapshotsImplementation(db: Db): Promise<number> {
   return db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(2026100301)`);
     const current = await tx.select({ entryId: entries.id, revision: entries.mentionRevision, body: entries.body, sourceHash: entries.sourceHash }).from(entries);
-    const old = await tx.select({ entryId: entryRevisions.entryId, revision: entryRevisions.mentionRevision, body: entryRevisions.body, title: entryRevisions.title }).from(entryRevisions);
+    const old = await tx.select({ entryId: entryRevisions.entryId, revision: entryRevisions.mentionRevision, body: entryRevisions.body, title: entryRevisions.title }).from(entryRevisions).where(isNull(entryRevisions.deletedAt));
     let n = 0;
     for (const row of [...current, ...old.map(row => ({ ...row, sourceHash: sourceHash(row.title, row.body) }))]) {
       const [exists] = await tx.select({ revision: entryMentionSnapshots.revision }).from(entryMentionSnapshots).where(and(eq(entryMentionSnapshots.entryId, row.entryId), eq(entryMentionSnapshots.revision, row.revision)));

@@ -48,6 +48,7 @@ async function loaderImplementation({ request, params }: Route.LoaderArgs) {
     until: found.until ? found.until.toISOString().slice(0, 16).replace("T", " ") : null,
     entry: found.entry,
     before: found.before,
+    beforeDeleted: found.beforeDeleted,
     appeal: found.appeal
       ? { status: found.appeal.status, text: found.appeal.text, decisionNote: found.appeal.decisionNote, reversed: found.appeal.reversed, createdAt: found.appeal.createdAt.toISOString().slice(0, 10) }
       : null,
@@ -97,7 +98,7 @@ export default function Appeal({ loaderData, actionData }: Route.ComponentProps)
               {m.appeal_entry()} · <span lang={entry.lang}>{entry.lang === "other" ? m.source_language_other() : LANG_LABELS[entry.lang]}</span>
             </summary>
             {action === "fix_entry" ? (
-              <FixBeforeNow before={before} now={{ title: entry.title, body: entry.body }} lang={entry.lang} />
+              <FixBeforeNow deleted={loaderData.beforeDeleted} before={before} now={{ title: entry.title, body: entry.body }} lang={entry.lang} />
             ) : (
               <>
                 {entry.title && (

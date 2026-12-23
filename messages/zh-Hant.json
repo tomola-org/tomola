@@ -2027,7 +2027,7 @@
   "history_removed": "刪除",
   "history_delete": "刪除此版本",
   "history_delete_confirm": "要刪除這個先前的版本嗎？其內容將永久刪除，且無法復原。",
-  "history_protected": "此版本為審查處分或尚未完成的申訴所需，目前還無法刪除。",
+  "history_protected": "要刪除此版本嗎？此版本將立即停止公開，僅在審查需要期間保留一份非公開副本。",
   "history_back": "返回貼文",
   "stats_title": "數據中的 tomola",
   "stats_guide": "如何看這些數據",

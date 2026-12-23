@@ -2027,7 +2027,7 @@
   "history_removed": "删除",
   "history_delete": "删除此版本",
   "history_delete_confirm": "要删除这个之前的版本吗？其内容将被永久删除，且无法恢复。",
-  "history_protected": "此版本为版务处理或尚未处理完的申诉所需，暂时无法删除。",
+  "history_protected": "要删除此版本吗？此版本将立即停止公开，仅在审核需要期间保留一份非公开副本。",
   "history_back": "返回帖子",
   "stats_title": "tomola 的数据",
   "stats_guide": "如何看这些数据",

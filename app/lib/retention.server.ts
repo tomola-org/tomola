@@ -3,6 +3,7 @@ import type { Db } from "~/lib/db/client.server";
 import { emailChanges, aiQuestionReports, nushiReports, chatAccessLog, chatNushiReservations, llmUsage, mediaUploadTickets, notifications, nushiReservations, pushDeliveries, pushSubscriptions, session, signingChallenges, suspendedEmailHashes, oauthAccessToken, oauthClientAssertion, oauthRefreshToken } from "~/lib/db/schema";
 import { RETENTION, daysBefore, monthsBefore } from "~/lib/retention";
 import { drainRetentionRows, withRetentionRun, type RetentionResults, type RetentionRunOptions } from "~/lib/retention-batch.server";
+import { pruneReviewCopies } from "./revision-protection.server";
 import { cleanupExpiredLimits } from "~/lib/rate-limit.server";
 import { dayOf } from "~/lib/nushi-requests.server";
 import { pushStoppedValues } from "~/lib/push/subscriptions.server";
@@ -11,6 +12,7 @@ import { expiredDraftBudgetHold } from "~/lib/llm/usage.server";
 export function runRetentionCleanup(db: Db, now = new Date(), options: RetentionRunOptions = {}): Promise<RetentionResults> {
   return withRetentionRun(options, async () => {
     const results = await cleanupExpiredLimits(db, now);
+    await pruneReviewCopies(db, results);
     const reservationCutoff = dayOf(daysBefore(now, 1));
     await drainRetentionRows(db, "nushi_reservations", nushiReservations, lt(nushiReservations.day, reservationCutoff), results);
     await drainRetentionRows(db, "chat_nushi_reservations", chatNushiReservations, lt(chatNushiReservations.day, reservationCutoff), results);

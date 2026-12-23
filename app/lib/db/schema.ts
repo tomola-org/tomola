@@ -861,6 +861,8 @@ export const entryRevisions = pgTable(
     mentionRevision: integer("mention_revision").notNull().default(0),
     editedAt: timestamp("edited_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    // Private evidence for a withdrawn version. Public columns remain a tombstone.
+    reviewCopy: jsonb("review_copy").$type<{ title: string | null; body: string; bindings: SavedMentionBinding[] }>(),
     editorId: text("editor_id")
       .notNull()
       .references(() => user.id),

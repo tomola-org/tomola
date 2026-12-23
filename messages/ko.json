@@ -2545,7 +2545,7 @@
   "history_removed": "삭제됨",
   "history_delete": "이 버전 삭제",
   "history_delete_confirm": "이전 버전을 삭제하시겠습니까? 텍스트가 영구적으로 삭제되며 실행 취소할 수 없습니다.",
-  "history_protected": "이 버전은 모더레이터 조치 또는 해결되지 않은 이의 제기에 필요하므로 아직 삭제할 수 없습니다.",
+  "history_protected": "이 버전을 삭제할까요? 즉시 공개를 중단하고 심사에 필요한 동안만 비공개 사본을 보관합니다.",
   "history_back": "게시물로 돌아가기",
   "stats_title": "숫자로 보는 tomola",
   "stats_guide": "수치 읽는 법",

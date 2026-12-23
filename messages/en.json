@@ -2658,7 +2658,7 @@
   "history_removed": "Removed",
   "history_delete": "Delete this version",
   "history_delete_confirm": "Delete this previous version? Its text will be permanently removed. This cannot be undone.",
-  "history_protected": "This version is needed for a moderation action or an unresolved appeal and cannot be deleted yet.",
+  "history_protected": "Delete this version? It will be removed from public view immediately. A private copy will be kept only as long as needed for review.",
   "history_back": "Back to the post",
   "stats_title": "tomola in numbers",
   "stats_guide": "How to read these numbers",

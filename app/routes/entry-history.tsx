@@ -37,10 +37,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   const id = parseId(params.id), revisionId = parseId(params.version);
   const prefix = new URL(request.url).pathname.startsWith("/c/") ? "c" : "t";
   const result = await deleteEntryRevision(db, user.id, id, revisionId, new Date(), prefix === "c" ? "reply" : "topic");
-  if (!result.ok) {
-    if (result.error !== "protected") throw data("Not found", { status: result.error === "forbidden" ? 403 : 404 });
-    return data({ error: "protected" }, { status: 409 });
-  }
+  if (!result.ok) throw data("Not found", { status: result.error === "forbidden" ? 403 : 404 });
   throw redirect(`/${prefix}/${id}/history/${revisionId}`);
 }
 // Native HTML form posts need the site's HTML policy to retain their Origin.
@@ -57,7 +54,7 @@ function movePlace(slug: string | null) {
   return slug ? <Link to={`/v/${slug}`} className="underline">/v/{slug}</Link> : m.topic_move_personal();
 }
 
-export default function EntryHistory({ loaderData, actionData }: Route.ComponentProps) {
+export default function EntryHistory({ loaderData }: Route.ComponentProps) {
   const { history, back, confirm, diff } = loaderData;
   const selectedId = loaderData.selectedVersion;
   const version = history.versions.find(v => v.id === selectedId);
@@ -85,8 +82,8 @@ export default function EntryHistory({ loaderData, actionData }: Route.Component
         <Diff changes={diff.title} /><Diff changes={diff.body} />
       </section>}
     </article>}
-    {canDelete && (version.protected || actionData?.error === "protected" ? <p role="status">{m.history_protected()}</p> : confirm
-      ? <Form method="post" className="space-y-3"><p>{m.history_delete_confirm()}</p><input type="hidden" name="confirm" value="delete" />
+    {canDelete && (confirm
+      ? <Form method="post" className="space-y-3"><p>{version.protected ? m.history_protected() : m.history_delete_confirm()}</p><input type="hidden" name="confirm" value="delete" />
         <button className="underline" type="submit">{m.history_delete()}</button>{" · "}<Link to={`${history.path}/${version.id}`} className="underline">{m.cancel()}</Link>
       </Form> : <Link to={`?delete=1`} className="underline">{m.history_delete()}</Link>)}
     <p><a href={`${history.path}${selectedId ? `/${selectedId}` : ""}.md`} className="ui-meta underline">{m.open_in_ai_noscript()}</a></p>

@@ -228,6 +228,11 @@ export async function completeAccountDeletion(db: Db, id: string, opts: { now?: 
       select coalesce(jsonb_agg(case when binding->>'userId' = ${userId} then binding || '{"userId":null}'::jsonb else binding end), '[]'::jsonb)
       from jsonb_array_elements(${entryMentionSnapshots.bindings}) as binding
     ) where ${entryMentionSnapshots.bindings} @> jsonb_build_array(jsonb_build_object('userId', ${userId}::text))`);
+    // A restored correction must not reintroduce a departed mention target.
+    await tx.execute(sql`update ${schema.entryRevisions} set review_copy = jsonb_set(review_copy, '{bindings}', (
+      select jsonb_agg(case when binding->>'userId' = ${userId} then binding || '{"userId":null}'::jsonb else binding end)
+      from jsonb_array_elements(review_copy->'bindings') as binding
+    )) where review_copy->'bindings' @> jsonb_build_array(jsonb_build_object('userId', ${userId}::text))`);
     for (const entry of mentioned) {
       await tx.update(entries).set({ html: null, cardHtml: null, htmlVersion: 0 }).where(eq(entries.id, entry.id));
       await tx.update(translations).set({ html: null, htmlVersion: 0 }).where(eq(translations.entryId, entry.id));

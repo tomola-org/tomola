@@ -5,25 +5,12 @@ import { isSharedVillageKind } from "./villages";
 import { villagesEnabled } from "./villages-enabled.server";
 import type { Db } from "./db/client.server";
 import { entries, entryMentionSnapshots, entryRevisions, memberSignatures, translationRevisions, translations, user, topicMoves, villages } from "./db/schema";
+import { protectedRevision } from "./revision-protection.server";
 import { sourceHash } from "./source-hash.server";
 import { canSeeHidden, getViewer } from "./roles.server";
 import { publicTopicPlace, rootTopic, rootTopicOn } from "./visibility.server";
 
 export function historyPath(kind: string, id: number): string { return `/${kind === "topic" ? "t" : "c"}/${id}/history`; }
-
-// A completed appeal releases its evidence; unresolved actions and pending
-// appeals keep their referenced source available for adjudication.
-const protectedRevision = sql<boolean>`exists (select 1 from moderation_actions action
-  where action.revision_id = entry_revisions.id and (
-    not exists (select 1 from appeals appeal where appeal.action_id = action.id and appeal.status <> 'open')
-    or exists (select 1 from appeals appeal where appeal.action_id = action.id and appeal.status = 'open')
-  )) or exists (select 1 from entries evidence
-    left join entries topic on topic.id = evidence.thread_id
-    where evidence.id = entry_revisions.entry_id and (
-      evidence.hidden_at is not null or topic.hidden_at is not null
-      or exists (select 1 from moderation_actions action join appeals appeal on appeal.action_id = action.id
-        where action.target_entry_id = evidence.id and appeal.status = 'open')
-    ))`;
 
 // Resolve current public slugs so corrections to a village are respected.
 // A personal endpoint carries neither a handle nor an internal identifier.
@@ -81,7 +68,7 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
     editedAt: entryRevisions.editedAt, deletedAt: entryRevisions.deletedAt, protected: protectedRevision })
     .from(entryRevisions).where(eq(entryRevisions.entryId, id)).orderBy(asc(entryRevisions.id));
   const versions: HistoryVersion[] = revisions.map((r, i) => ({ id: String(r.id), at: (i ? revisions[i - 1].editedAt : entry.createdAt).toISOString(),
-    current: false, deleted: !!r.deletedAt, protected: entry.authorId === viewerId && r.protected }));
+    current: false, deleted: !!r.deletedAt, protected: !r.deletedAt && entry.authorId === viewerId && r.protected }));
   versions.push({ id: "current", at: (revisions.at(-1)?.editedAt ?? entry.createdAt).toISOString(), current: true, deleted: false, protected: false });
   let selected: EntryHistory["selected"] = null;
   if (version !== undefined) {
@@ -109,7 +96,7 @@ async function readVersionText(db: Db, entryId: number, revisionId: number | und
   return text;
 }
 
-export type DeleteRevisionError = "not_found" | "forbidden" | "protected";
+export type DeleteRevisionError = "not_found" | "forbidden";
 export async function deleteEntryRevision(db: Db, userId: string, entryId: number, revisionId: number, now = new Date(), expectedKind?: "topic" | "reply"): Promise<{ ok: true } | { ok: false; error: DeleteRevisionError }> {
   return db.transaction(async tx => {
     // Same lock order as edits, fixes and appeal decisions: topic, then reply.
@@ -122,8 +109,7 @@ export async function deleteEntryRevision(db: Db, userId: string, entryId: numbe
     const [revision] = await tx.select({ mentionRevision: entryRevisions.mentionRevision, title: entryRevisions.title, body: entryRevisions.body, protected: protectedRevision }).from(entryRevisions)
       .where(and(eq(entryRevisions.id, revisionId), eq(entryRevisions.entryId, entryId), isNull(entryRevisions.deletedAt))).for("update");
     if (!revision) return { ok: false, error: "not_found" } as const;
-    if (revision.protected) return { ok: false, error: "protected" } as const;
-    const [snapshot] = await tx.select({ hash: entryMentionSnapshots.sourceHash }).from(entryMentionSnapshots)
+    const [snapshot] = await tx.select({ hash: entryMentionSnapshots.sourceHash, bindings: entryMentionSnapshots.bindings }).from(entryMentionSnapshots)
       .where(and(eq(entryMentionSnapshots.entryId, entryId), eq(entryMentionSnapshots.revision, revision.mentionRevision)));
     const hash = snapshot?.hash ?? sourceHash(revision.title, revision.body);
     if (hash !== entry.sourceHash) {
@@ -139,7 +125,12 @@ export async function deleteEntryRevision(db: Db, userId: string, entryId: numbe
         await tx.delete(translationRevisions).where(and(eq(translationRevisions.entryId, entryId), eq(translationRevisions.sourceHash, hash)));
       }
     }
-    await tx.update(entryRevisions).set({ title: null, body: "", deletedAt: now }).where(eq(entryRevisions.id, revisionId));
+    // Older readers see an ordinary deletion. Keep the frozen mention targets
+    // with the private text so a reversal cannot redirect reused handles.
+    const reviewCopy = revision.protected
+      ? { title: revision.title, body: revision.body, bindings: snapshot?.bindings ?? [] }
+      : null;
+    await tx.update(entryRevisions).set({ title: null, body: "", deletedAt: now, reviewCopy }).where(eq(entryRevisions.id, revisionId));
     await tx.delete(entryMentionSnapshots).where(and(eq(entryMentionSnapshots.entryId, entryId), eq(entryMentionSnapshots.revision, revision.mentionRevision)));
     return { ok: true } as const;
   });

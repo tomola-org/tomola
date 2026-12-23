@@ -13,11 +13,16 @@ import { buildThreadMarkdown } from "~/lib/md/thread.server";
 import { buildChangesMarkdown } from "~/lib/md/changes.server";
 import { exportSite } from "~/lib/site-export.server";
 import { setVote } from "~/lib/votes.server";
-import { createAppeal, decideAppeal } from "~/lib/appeals.server";
+import { serveHistoryMarkdown } from "~/lib/md/history-http.server";
+import { createApiToken } from "~/lib/tokens.server";
+import { pruneReviewCopies } from "~/lib/revision-protection.server";
+import { runRetentionCleanup } from "~/lib/retention.server";
+import { readMentionBindings } from "~/lib/mentions.server";
+import { createAppeal, decideAppeal, getAppealableAction, listOpenAppeals } from "~/lib/appeals.server";
 import { fixEntry } from "~/lib/moderation.server";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { PG_MODE } from "./helpers/pg-test";
-import { parseBlocks } from "./helpers/md";
+import { getMd, parseBlocks } from "./helpers/md";
 import { createTestDb, addMember } from "./helpers/db";
 
 let h: RouteHarness, author: string, reader: string, operator: string;
@@ -161,9 +166,13 @@ describe("published edit history", () => {
     expect((await h.db.select().from(memberSignatures).where(eq(memberSignatures.entryId, id))).map(s => s.sourceHash)).toEqual([current.sourceHash]);
   });
 
-  it("removes retired translations from readers, Markdown, exports and feeds with their source", async () => {
+  it.each([false, true])("removes retired translations from readers, Markdown, exports and feeds (protected: %s)", async protectedSource => {
     const id = await topic();
     const [original] = await h.db.select().from(entries).where(eq(entries.id, id));
+    if (protectedSource) {
+      const [action] = await h.db.insert(moderationActions).values({ action: "hide", targetEntryId: id, actorId: operator, reason: "spam" }).returning();
+      await h.db.insert(appeals).values({ actionId: action.id, appellantId: author, text: "Review this hide." });
+    }
     const retired = ["Retired human title", "Retired human body"].map(text => `${text} ${id}`);
     await h.db.insert(translations).values(["title", "body"].map((field, i) => ({ entryId: id, field, lang: "ja", kind: "human", text: retired[i], sourceHash: original.sourceHash, mentionRevision: original.mentionRevision, createdBy: author })));
     await h.db.insert(translationRevisions).values({ entryId: id, field: "body", lang: "ja", kind: "human", text: retired[1], sourceHash: original.sourceHash, createdAt: start, reason: "human_edit" });
@@ -177,8 +186,19 @@ describe("published edit history", () => {
     expect(await deleteEntryRevision(h.db, author, id, revision.id)).toEqual({ ok: true });
     expect((await h.db.select().from(translations).where(eq(translations.entryId, id))).map(t => t.sourceHash)).toEqual([current.sourceHash]);
     expect((await h.db.select().from(translationRevisions).where(eq(translationRevisions.entryId, id))).map(t => t.sourceHash)).toEqual([current.sourceHash]);
+    expect(!!(await revisions(id))[0].reviewCopy).toBe(protectedSource);
+    const token = await createApiToken(h.db, author, { name: "history", kind: "read" });
+    if (!token.ok) throw new Error(token.error);
+    const headers = { authorization: `Bearer ${token.token}` };
+    const api = await serveHistoryMarkdown(h.request(`/t/${id}/history/${revision.id}.md`, { headers }), String(id), String(revision.id));
+    expect(api.status).toBe(200);
+    const tombstone = await api.text();
+    expect(parseBlocks(tombstone)[0].fm.deleted).toBe(true);
+    const search = await getMd(h, "/search.md?q=Retired", { headers });
+    expect(search.status).toBe(200);
     const route = await import("~/routes/topic");
     const outputs = [
+      tombstone, await search.text(),
       ...await Promise.all(["?lang=ja", "?lang=ja&old=ja"].map(query => route.loader(h.args(h.request(`/t/${id}${query}`, { as: "history_reader" }), { id: String(id) })))),
       await readEntryHistory(h.db, id, reader, null, String(revision.id), true),
       await readEntryHistory(h.db, id, reader, null, "current", true),
@@ -231,7 +251,7 @@ describe("published edit history", () => {
     }
   });
 
-  it.each(["topic", "reply", "root"])("preserves edits and prevents deletion while the %s is hidden", async hidden => {
+  it.each(["topic", "reply", "root"])("withdraws the revision and retains evidence while the %s is hidden", async hidden => {
     const id = await topic();
     const reply = hidden === "topic" ? null : await createReply(h.db, author, id, { body: "Hidden reply source.", lang: "en" }, { now: start });
     if (reply && !reply.ok) throw new Error(reply.error);
@@ -241,9 +261,12 @@ describe("published edit history", () => {
     const [revision] = await revisions(target);
     expect(revision.body).toBe(hidden === "topic" ? body : "Hidden reply source.");
     expect((await readEntryHistory(h.db, target, author, null, String(revision.id), true))?.selected?.protected).toBe(true);
-    expect(await deleteEntryRevision(h.db, author, target, revision.id)).toEqual({ ok: false, error: "protected" });
-    await h.db.update(entries).set({ hiddenAt: null }).where(eq(entries.id, hidden === "reply" ? target : id));
     expect(await deleteEntryRevision(h.db, author, target, revision.id)).toEqual({ ok: true });
+    await pruneReviewCopies(h.db);
+    expect((await revisions(target))[0].reviewCopy?.body).toBe(revision.body);
+    await h.db.update(entries).set({ hiddenAt: null }).where(eq(entries.id, hidden === "reply" ? target : id));
+    await pruneReviewCopies(h.db);
+    expect((await revisions(target))[0].reviewCopy).toBeNull();
   });
 
   it.each(["topic", "reply"] as const)("preserves a reported %s without exposing the report through deletion controls", async kind => {
@@ -267,10 +290,13 @@ describe("published edit history", () => {
     await edit(id, "After another edit.", minute(32));
     for (const revision of await revisions(id)) {
       expect((await readEntryHistory(h.db, id, author, null, String(revision.id), true))?.selected?.protected).toBe(true);
-      expect(await deleteEntryRevision(h.db, author, id, revision.id)).toEqual({ ok: false, error: "protected" });
+      expect(await deleteEntryRevision(h.db, author, id, revision.id)).toEqual({ ok: true });
     }
+    await pruneReviewCopies(h.db);
+    expect((await revisions(id)).every(r => r.reviewCopy)).toBe(true);
     await h.db.update(appeals).set({ status: "upheld", decidedBy: reader, decidedAt: minute(33), decisionNote: "Reviewed." }).where(eq(appeals.id, appeal.id));
-    for (const revision of await revisions(id)) expect(await deleteEntryRevision(h.db, author, id, revision.id)).toEqual({ ok: true });
+    await pruneReviewCopies(h.db);
+    expect((await revisions(id)).map(r => r.reviewCopy)).toEqual([null, null]);
   });
 
   it("withholds histories of hidden/deleted posts, deleted roots and closed villages", async () => {
@@ -293,20 +319,52 @@ describe("published edit history", () => {
     expect(await buildHistoryMarkdown(h.db, id, "current", author, null)).toBeNull();
   });
 
-  it("protects moderation evidence until its appeal is decided and preserves question locking", async () => {
-    const q = await createTopic(h.db, author, { title: "Pinned question", body, lang: "en", asksStance: true }, { now: start });
+  it.each(["upheld", "overturned"])("keeps withdrawn correction evidence for review and reversal until %s", async decision => {
+    const original = { title: "Withdrawn question", body: "Withdrawn source @history_reader." };
+    const q = await createTopic(h.db, author, { ...original, lang: "en", asksStance: true }, { now: start });
     if (!q.ok) throw new Error(q.error);
-    await h.db.update(entries).set({ stanceLockedAt: minute(1) }).where(eq(entries.id, q.id));
+    const [row] = await h.db.update(entries).set({ stanceLockedAt: minute(1) }).where(eq(entries.id, q.id)).returning();
     expect(await editEntry(h.db, author, q.id, { title: "Changed question", body: "Changed." }, { now: minute(2) })).toMatchObject({ ok: false, error: "locked" });
-    const [row] = await h.db.select().from(entries).where(eq(entries.id, q.id));
-    const fixed = await fixEntry(h.db, { id: operator, scope: { operator: true, langs: [] } }, { entryId: q.id, title: row.title, body: "Corrected spelling.", sourceHash: row.sourceHash, note: "Spelling." }, { now: minute(2) });
+    const corrected = { title: "Corrected question", body: "Corrected spelling." };
+    const actor = { id: operator, scope: { operator: true, langs: [] } };
+    const fixed = await fixEntry(h.db, actor, { entryId: q.id, ...corrected, sourceHash: row.sourceHash, note: "Spelling." }, { now: minute(2) });
     if (!fixed.ok) throw new Error(fixed.error);
-    expect(await deleteEntryRevision(h.db, author, q.id, fixed.revisionId)).toEqual({ ok: false, error: "protected" });
+    const route = await import("~/routes/entry-history");
+    const params = { id: String(q.id), version: String(fixed.revisionId) };
+    const url = `/t/${q.id}/history/${fixed.revisionId}`;
+    const load = (as: string, version = params.version) => route.loader(h.args(h.request(`/t/${q.id}/history/${version}`, { as }), { ...params, version }));
+    expect((await load("history_author")).history.selected?.protected).toBe(true);
+    expect(await h.outcome(() => route.action(h.args(h.request(url, { as: "history_author", form: { confirm: "delete" } }), params)))).toMatchObject({ status: 302 });
+    await pruneReviewCopies(h.db);
+    const [stored] = await revisions(q.id);
+    expect(stored).toMatchObject({ title: null, body: "", reviewCopy: original });
+    expect(stored.deletedAt).not.toBeNull();
+    expect(await h.db.select().from(entryMentionSnapshots).where(and(eq(entryMentionSnapshots.entryId, q.id), eq(entryMentionSnapshots.revision, stored.mentionRevision)))).toEqual([]);
+    for (const as of ["history_author", "history_reader", "history_operator"]) {
+      const past = await load(as), current = await load(as, "current");
+      expect(past.history.selected).toBeNull();
+      expect(current.diff).toBeNull();
+      expect(JSON.stringify([past, current])).not.toContain(original.body);
+    }
     const appeal = await createAppeal(h.db, author, fixed.actionId, "Review the correction.");
     if (!appeal.ok) throw new Error(appeal.error);
-    expect(await deleteEntryRevision(h.db, author, q.id, fixed.revisionId)).toEqual({ ok: false, error: "protected" });
-    expect(await decideAppeal(h.db, { id: reader, scope: { operator: true, langs: [] } }, appeal.id, { decision: "upheld", note: "Correction stands." })).toMatchObject({ ok: true });
-    expect(await deleteEntryRevision(h.db, author, q.id, fixed.revisionId)).toEqual({ ok: true });
+    await pruneReviewCopies(h.db);
+    expect(await getAppealableAction(h.db, author, fixed.actionId)).toMatchObject({ before: null, beforeDeleted: true });
+    const reviewer = { id: reader, scope: { operator: true, langs: [] } };
+    const card = async (who: Parameters<typeof listOpenAppeals>[1]) => (await listOpenAppeals(h.db, who)).cards.find(c => c.id === appeal.id);
+    expect(await card(actor)).toBeUndefined();
+    expect(await card({ ...reviewer, id: author })).toBeUndefined();
+    expect(await card({ id: reader, scope: { operator: false, langs: [] } })).toBeUndefined();
+    expect((await card(reviewer))?.before).toEqual(original);
+    expect((await card({ id: reader, scope: { operator: false, langs: ["en"] } }))?.before).toEqual(original);
+    const reversed = decision === "overturned";
+    expect(await decideAppeal(h.db, reviewer, appeal.id, { decision, note: "Reviewed." })).toMatchObject({ ok: true, reversed });
+    const [after] = await h.db.select().from(entries).where(eq(entries.id, q.id));
+    expect(after).toMatchObject(reversed ? original : corrected);
+    expect(after.stanceLockedAt).toEqual(minute(1));
+    if (reversed) expect(await readMentionBindings(h.db, q.id, after.mentionRevision)).toMatchObject([{ userId: reader }]);
+    await runRetentionCleanup(h.db);
+    expect((await revisions(q.id))[0]).toMatchObject({ title: null, body: "", reviewCopy: null });
   });
 
   it("gates anonymous HTML and Markdown, and requires author confirmation and same origin for deletion", async () => {

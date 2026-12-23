@@ -2605,7 +2605,7 @@
   "history_removed": "Đã bớt",
   "history_delete": "Xóa phiên bản này",
   "history_delete_confirm": "Xóa phiên bản trước này? Văn bản của phiên bản này sẽ bị xóa vĩnh viễn. Không thể hoàn tác thao tác này.",
-  "history_protected": "Phiên bản này cần thiết cho một biện pháp kiểm duyệt hoặc một khiếu nại chưa giải quyết nên chưa thể xóa.",
+  "history_protected": "Xóa phiên bản này? Phiên bản này sẽ ngừng hiển thị công khai ngay lập tức. Bản sao riêng tư chỉ được lưu trong thời gian cần thiết để xem xét.",
   "history_back": "Quay lại bài đăng",
   "stats_title": "tomola qua các con số",
   "stats_guide": "Cách đọc các số liệu này",

@@ -10,7 +10,10 @@ export type EntryRetentionCounts = { entries: number; revisionsDeleted: number; 
 // These derivatives are tied to the entry and contain no other members' text.
 const derivatives = [entryMentionSnapshots, memberSignatures, translations, translationRevisions, entryEmbeddings, segments, divergences, entryMedia, entryReadingCounts] as const;
 const referencedRevision = sql`exists (select 1 from ${moderationActions} where ${moderationActions.revisionId} = ${entryRevisions.id})`;
-const pendingRevision = sql`(${entryRevisions.body} <> '' or ${entryRevisions.title} is not null or not ${referencedRevision})`;
+// Revision protection can outlast deletion of the post (e.g. a hidden
+// parent topic). Only the review-copy cleanup may release that evidence.
+const removableRevision = and(isNull(entryRevisions.reviewCopy), sql`not ${referencedRevision}`)!;
+const pendingRevision = sql`(${entryRevisions.body} <> '' or ${entryRevisions.title} is not null or (${removableRevision}))`;
 
 const sourcePending = sql`(${entries.body} <> '' or (${entries.title} is not null and ${entries.title} <> ${PURGED_QUESTION_TITLE}) or ${entries.sourceHash} is not null)`;
 const excerptPending = sql`${translationReports.excerpt} <> ''`;
@@ -64,7 +67,7 @@ export async function pruneDeletedEntries(db: Db, now: Date, results?: Retention
         batchCounts.entries++;
       }
       const revisionsDeleted = await deleteRetentionRows(tx, entryRevisions,
-        and(eq(entryRevisions.entryId, entry.id), sql`not ${referencedRevision}`)!, RETENTION_BATCH_SIZE - changed);
+        and(eq(entryRevisions.entryId, entry.id), removableRevision)!, RETENTION_BATCH_SIZE - changed);
       changed += revisionsDeleted;
       batchCounts.revisionsDeleted += revisionsDeleted;
       const revisionsPruned = await updateRetentionRows(tx, entryRevisions,

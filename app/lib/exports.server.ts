@@ -450,7 +450,10 @@ export async function buildMemberExport(db: Db, userId: string, opts: { now?: Da
   const [revisionRows, draftRows, voteRows, stanceRows, changeRows, followRows, villageFollowRows, memberFollowRows, signatureRows, savedRows] = await Promise.all([
     ownIds.length === 0
       ? Promise.resolve([])
-      : db.select({ revision: entryRevisions, sourceHash: entryMentionSnapshots.sourceHash }).from(entryRevisions)
+      : db.select({ revision: {
+          entryId: entryRevisions.entryId, title: entryRevisions.title, body: entryRevisions.body,
+          editedAt: entryRevisions.editedAt, deletedAt: entryRevisions.deletedAt,
+        }, sourceHash: entryMentionSnapshots.sourceHash }).from(entryRevisions)
           .leftJoin(entryMentionSnapshots, and(eq(entryMentionSnapshots.entryId, entryRevisions.entryId), eq(entryMentionSnapshots.revision, entryRevisions.mentionRevision)))
           .where(inArray(entryRevisions.entryId, ownIds)).orderBy(asc(entryRevisions.entryId), asc(entryRevisions.id)),
     db.select().from(drafts).where(eq(drafts.authorId, userId)).orderBy(asc(drafts.id)),

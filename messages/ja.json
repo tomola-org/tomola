@@ -1894,7 +1894,7 @@
   "history_removed": "削除",
   "history_delete": "この版を削除",
   "history_delete_confirm": "この版を削除しますか。題と本文は完全に消え、元に戻せません。",
-  "history_protected": "モデレーションの処置または受付中の異議で必要な版のため、まだ削除できません。",
+  "history_protected": "この版を削除しますか。すぐに公開を取りやめ、審査に必要な間だけ非公開の写しを残します。",
   "history_back": "投稿に戻る",
   "stats_title": "数で見る tomola",
   "stats_guide": "数の見方",

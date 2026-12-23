@@ -62,11 +62,16 @@ they were handled, and records `pruned_at`; the rows and statuses remain. When t
 the member's own message list), every report about it is emptied at once, handled or not: open or queued ones are also closed, and the rows and the record of who
 closed them remain. Account deletion also erases the note a leaving member wrote on any report.
 
+Withdrawing a version immediately clears its public text. If a moderation
+action still needs that version, the post or its topic is hidden, or an appeal
+about the post is open, the private review copy survives post cleanup.
+Daily maintenance clears it under `revision_review_copies` once none of those
+conditions apply. A preservation hold also pauses this cleanup.
+
 Author-deleted posts keep their tree position. Once due, their source text,
 mention snapshots and signed payloads are purged. Translation report excerpts
-are cleared while their rows, reporter notes and statuses remain. Unreferenced
-revisions are
-deleted; revisions referenced by moderation history keep only an empty marker
+are cleared while their rows, reporter notes and statuses remain. Outside the review protection above, unreferenced revisions are deleted.
+Revisions referenced by moderation history keep only an empty marker
 (`body = ''`, `title IS NULL`). An appeal filed after that purge can still be
 reviewed, but cannot restore the erased text; both appeal screens explain this.
 Hidden posts, operator-deleted posts and posts with pending appeals are protected.

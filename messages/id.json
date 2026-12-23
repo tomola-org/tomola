@@ -2605,7 +2605,7 @@
   "history_removed": "Dihapus",
   "history_delete": "Hapus versi ini",
   "history_delete_confirm": "Hapus versi sebelumnya ini? Teksnya akan dihapus secara permanen. Tindakan ini tidak dapat diurungkan.",
-  "history_protected": "Versi ini diperlukan untuk tindakan moderasi atau banding yang belum selesai dan belum dapat dihapus.",
+  "history_protected": "Hapus versi ini? Versi ini akan segera disembunyikan dari publik. Salinan pribadi hanya akan disimpan selama diperlukan untuk peninjauan.",
   "history_back": "Kembali ke unggahan",
   "stats_title": "tomola dalam angka",
   "stats_guide": "Cara membaca angka ini",
