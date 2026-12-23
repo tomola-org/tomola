@@ -313,7 +313,7 @@ async function settingsAction({ request }: { request: Request }) {
 export default function Settings({ loaderData, actionData }: Route.ComponentProps) {
   const { homeArea, displayLang, readLangs, nextAreaChange, saved, passkeys, emailPref, handle, nextHandleChange, returnTo } = loaderData;
   const values = actionData?.intent === "preferences" ? actionData.values : undefined;
-  const displayNames = actionData?.intent === "display-name" ? actionData : loaderData;
+  const submittedNames = actionData?.intent === "display-name" ? actionData : undefined;
   const defaultVillageAvailable = loaderData.posting?.choices.some(village => village.slug === loaderData.posting?.selected);
   const [areaChoice, setAreaChoice] = useState(values?.homeArea ?? homeArea);
   const displayedArea = nextAreaChange ? homeArea : areaChoice;
@@ -524,7 +524,8 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
           {actionData?.intent === "display-name" && <p role="alert">{actionData.error === "invalid_display_name" ? m.display_name_invalid() : actionData.error === "rate_limited" ? m.error_rate_limited() : m.error_generic()}</p>}
           <Form method="post" className="space-y-3">
             <input type="hidden" name="intent" value="display-name" />
-            <DisplayNameFields key={JSON.stringify([homeArea, displayNames.displayName, displayNames.displayNameLatin])} homeArea={homeArea} initial={displayNames} />
+            <DisplayNameFields key={JSON.stringify([homeArea, loaderData.displayName, loaderData.displayNameLatin, submittedNames])}
+              homeArea={homeArea} initial={loaderData} submitted={submittedNames} />
             <Button type="submit" variant="outline">{m.save_changes()}</Button>
           </Form>
         </section>

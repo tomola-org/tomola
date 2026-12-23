@@ -224,7 +224,7 @@ export async function createProfile(db: Db, userId: string, input: unknown, opts
       if (taken) return { ok: false as const, error: "handle_taken" as const };
       const [hold] = await tx.select().from(handleHolds).where(eq(handleHolds.handleKey, key));
       if (hold && hold.userId !== userId) return { ok: false as const, error: "handle_taken" as const };
-      const names = parseDisplayNames(displayName, displayNameLatin);
+      const names = parseDisplayNames(displayName, displayNameLatin, data.homeArea);
       if (!names) return { ok: false as const, error: "invalid_display_name" as const };
       if (hold) await tx.delete(handleHolds).where(eq(handleHolds.handleKey, key));
       const signupInvitation = await lockSignupInvitationOwner(tx, userId);

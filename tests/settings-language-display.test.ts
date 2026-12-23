@@ -4,6 +4,14 @@ import Settings from "~/routes/settings";
 import { renderInRouter } from "./helpers/render-in-router";
 import { routeElement } from "./helpers/route-fixtures";
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
+it("keeps a rejected spelling visible in the second field when the first was empty", async () => {
+  const loaderData = settingsData({ homeArea: "en", displayName: "Taylor" });
+  const actionData = { intent: "display-name", error: "invalid_display_name", displayName: "", displayNameLatin: "@光" } as const;
+  const html = await renderInRouter(() => routeElement(Settings, { loaderData, actionData }), "/settings");
+  expect(html).toMatch(/name="displayName"[^>]*value=""/);
+  expect(html).toMatch(/<details\b[^>]*\bopen[^>]*>[^]*?name="displayNameLatin"[^>]*value="@光"/);
+});
+
 it("shows the saved main language when a cooldown rejects an attempted change", async () => {
   const loaderData = settingsData({ handle: "language_display", nextAreaChange: "2027-01-01" });
   const actionData: Parameters<typeof Settings>[0]["actionData"] = { intent: "preferences", error: "too_soon", date: "2027-01-01", values: { homeArea: "en", displayLang: "", readLangs: ["ja"], village: "" } };

@@ -2467,6 +2467,7 @@
   "display_name_label": "표시 이름",
   "display_name_language_label": "표시 이름({language})",
   "display_name_romanized_label": "표시 이름(로마자, A–Z)",
+  "display_name_other_script_label": "다른 문자로 된 표기",
   "display_name_add_spelling": "다른 문자로 된 표기 추가",
   "display_name_preview_screens": "{languages} 화면:",
   "display_name_preview_other": "기타 언어",

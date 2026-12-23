@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { beforeHydration } from "./support/prehydration";
 import { captureScreenshot, chooseEditorMode, enMessages as en, jaMessages as ja, formatMessage, openPlaces, openUserMenu, state, useMember, waitForHydration } from "./helpers";
 
 test("display name screen evidence", async ({ page }) => {
@@ -29,6 +30,19 @@ test("display name screen evidence", async ({ page }) => {
   }
 });
 
+test("a spelling field opened before hydration stays open when cleared", async ({ page }) => {
+  await useMember(page, "dn_single@example.com");
+  const form = page.locator("#settings-display-name form");
+  const spelling = form.getByRole("textbox", { name: en.display_name_other_script_label, exact: true });
+  await beforeHydration(page, "/settings?lang=en#settings-display-name", async () => {
+    await form.getByText(en.display_name_add_spelling, { exact: true }).click();
+    await expect(spelling).toBeVisible();
+  });
+  await spelling.fill("光");
+  await spelling.clear();
+  await expect(spelling).toBeVisible();
+});
+
 test("single display name fields preserve a stored Latin-only name and allow adding and removing a spelling", async ({ page, browser }) => {
   await useMember(page, "dn_single_save@example.com", "/settings?lang=en#settings-display-name");
   await waitForHydration(page);
@@ -52,27 +66,36 @@ test("single display name fields preserve a stored Latin-only name and allow add
     const settings = await plain.newPage();
     await settings.goto("/settings?lang=en#settings-display-name");
     const fields = settings.locator("#settings-display-name form");
-    const latin = fields.getByRole("textbox", { name: en.display_name_romanized_label, exact: true });
-    await expect(latin).not.toBeVisible();
+    const first = fields.getByRole("textbox", { name: en.display_name_label, exact: true });
+    const second = fields.getByRole("textbox", { name: en.display_name_other_script_label, exact: true });
+    await expect(second).not.toBeVisible();
     await fields.getByText(en.display_name_add_spelling, { exact: true }).click();
-    await fields.getByRole("textbox", { name: en.display_name_label, exact: true }).fill("光");
-    await latin.fill("Taylor Updated");
+    await expect(first).toHaveValue("Taylor Updated");
+    await second.fill("光");
     await fields.getByRole("button", { name: en.save_changes, exact: true }).click();
     await expect(settings.locator("#settings-display-name [role=status]")).toBeVisible();
-    await expect(latin).toHaveValue("Taylor Updated");
+    await expect(first).toHaveValue("Taylor Updated");
+    await expect(second).toHaveValue("光");
     await expect(fields.getByRole("textbox")).toHaveCount(2);
-    for (const [locale, display] of [["en", "光"], ["ja", "Taylor Updated"]]) {
+    for (const [locale, display] of [["en", "Taylor Updated"], ["ja", "光 Taylor Updated"]]) {
       await plain.addCookies([{ name: "PARAGLIDE_LOCALE", value: locale, url: state().baseURL }]);
       await settings.goto(`/u/dn_single_save?lang=${locale}`);
       await expect(settings.getByRole("heading", { level: 1 })).toContainText(`${display} @dn_single_save`);
     }
     await plain.addCookies([{ name: "PARAGLIDE_LOCALE", value: "en", url: state().baseURL }]);
     await settings.goto("/settings?lang=en#settings-display-name");
-    await latin.fill("");
+    await second.fill("");
     await fields.getByRole("button", { name: en.save_changes, exact: true }).click();
     await expect(settings.locator("#settings-display-name [role=status]")).toBeVisible();
     await expect(fields.getByRole("textbox")).toHaveCount(1);
-    await expect(fields.getByRole("textbox", { name: en.display_name_label, exact: true })).toHaveValue("光");
+    await expect(first).toHaveValue("Taylor Updated");
+    await fields.getByText(en.display_name_add_spelling, { exact: true }).click();
+    await first.clear();
+    await second.fill("@光");
+    await fields.getByRole("button", { name: en.save_changes, exact: true }).click();
+    await expect(settings.locator("#settings-display-name [role=alert]")).toBeVisible();
+    await expect(first).toHaveValue("");
+    await expect(second).toHaveValue("@光");
   } finally { await plain.close(); }
 });
 
@@ -126,10 +149,11 @@ test("settings save optional names and mention choices insert only handles in bo
   await waitForHydration(page);
   const form = page.locator("#settings-display-name form");
   await expect(form.getByRole("textbox")).toHaveCount(2);
-  await form.locator('[name="displayName"]').fill("Settings Writer");
+  await form.locator('[name="displayName"]').fill("書き手");
   await form.locator('[name="displayNameLatin"]').fill("設定");
   await form.getByRole("button", { name: en.save_changes, exact: true }).click();
   await expect(page.locator("#settings-display-name [role=alert]")).toBeVisible();
+  await form.locator('[name="displayName"]').fill("Settings Writer");
   await form.locator('[name="displayNameLatin"]').fill("S. Writer");
   await form.getByRole("button", { name: en.save_changes, exact: true }).click();
   await expect(page.locator("#settings-display-name [role=status]")).toBeVisible();
@@ -182,8 +206,8 @@ test("a profile name report keeps its evidence after a name change and removes b
   await useMember(page, "dn_reported@example.com", "/settings?lang=en");
   await waitForHydration(page);
   const settings = page.locator("#settings-display-name form");
-  await settings.locator('[name="displayName"]').fill("変えた名前");
-  await settings.locator('[name="displayNameLatin"]').fill("Changed Name");
+  await settings.locator('[name="displayName"]').fill("Changed Name");
+  await settings.locator('[name="displayNameLatin"]').fill("変えた名前");
   await settings.getByRole("button", { name: en.save_changes, exact: true }).click();
   await expect(page.locator("#settings-display-name [role=status]")).toBeVisible();
   await useMember(page, "dn_operator@example.com", "/mod?lang=en");

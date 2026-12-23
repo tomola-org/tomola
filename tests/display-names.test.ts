@@ -12,6 +12,26 @@ import { deleteAccount } from "~/lib/account-delete.server";
 import { llmsTxt, helpAiMd } from "~/lib/api/guides.server";
 
 describe("display name input and language selection", () => {
+  it.each([
+    ["高橋恒一", ["ja", "zh-Hans", "zh-Hant"]],
+    ["高橋こういち", ["ja"]],
+    ["タカハシ", ["ja"]],
+    ["김光", ["ko"]],
+    ["สมชาย", ["th"]],
+    ["اسم", []],
+  ] as const)("shows %s with its Latin spelling on matching screens for an English main language", (displayName, matches) => {
+    const names = { homeArea: "en", displayName, displayNameLatin: "Light" };
+    for (const locale of ["ja", "en", "zh-Hans", "zh-Hant", "ko", "th", "fr"]) {
+      const matching = matches.some(lang => lang === locale);
+      expect(displayNamePresentation(names, locale), locale).toEqual(matching ? { name: displayName, latin: "Light" } : { name: "Light", latin: null });
+    }
+  });
+  it("keeps the original language choice for two Latin spellings", () => {
+    const names = { homeArea: "en", displayName: "Émile Writer", displayNameLatin: "E. Writer" };
+    for (const locale of ["ja", "en", "zh-Hans", "ko", "th"]) {
+      expect(displayNamePresentation(names, locale)).toEqual({ name: locale === "en" ? "Émile Writer" : "E. Writer", latin: null });
+    }
+  });
   it("keeps Han spelling only between Japanese and Chinese screens and supplements distinct Latin names", () => {
     for (const homeArea of ["ja", "zh-Hans", "zh-Hant"]) for (const locale of ["ja", "zh-Hans", "zh-Hant", "en", "ko"]) {
       const names = { homeArea, displayName: "陳々・山田·太郎", displayNameLatin: "Taro Yamada" };
@@ -43,6 +63,16 @@ describe("display name input and language selection", () => {
     expect(parseDisplayNames(" 光の書き手 ", " E\u0301toile O’Neil-Smith. ")).toEqual({ displayName: "光の書き手", displayNameLatin: "Étoile O’Neil-Smith." });
     expect(parseDisplayNames("", " ")).toEqual({ displayName: null, displayNameLatin: null });
     expect(parseDisplayNames("A" + "🌞".repeat(DISPLAY_NAME_MAX - 1), "a".repeat(DISPLAY_NAME_MAX))).not.toBeNull();
+  });
+  it("accepts either input order for a Latin main language and validates the stored Latin spelling", () => {
+    const pair = { displayName: "光", displayNameLatin: "Étoile" };
+    expect(parseDisplayNames(" E\u0301toile ", " 光 ", "fr")).toEqual(pair);
+    expect(parseDisplayNames("光", "Étoile", "fr")).toEqual(pair);
+    expect(parseDisplayNames(" ", "光", "en")).toEqual({ displayName: "光", displayNameLatin: null });
+    expect(parseDisplayNames("Étoile", "光", "ja")).toBeNull();
+    for (const [first, second] of [["星", "光"], ["星", "김"], ["Light1", "光"], ["@Light", "光"], ["Light", "Light1"], ["Light", "\n光"]]) {
+      expect(parseDisplayNames(first, second, "en")).toBeNull();
+    }
   });
   it("requires letters and rejects handle sigils and invisible characters in either form", () => {
     for (const value of ["@admin", "＠admin", "﹫admin", "name@other", "...", "- -", "123", "🌞", "\u3164", "A\u3164", "A\u2800", "A\u034f", "A\ufe0f", "A\u115f", "A\uffa0", "A\u200b", "\u200d", "\u200cA", "A\u200d", "A\u200d B", "A\u200d\u200cB"]) {
@@ -77,7 +107,7 @@ describe("display name input and language selection", () => {
   });
   it("selects by interface language, then falls back to the only form or no display name", () => {
     for (const homeArea of ["ja", "en", "fr", "other"]) for (const locale of ["ja", "en", "fr"]) {
-      expect(selectDisplayName({ homeArea, displayName: "自分の名", displayNameLatin: "Latin Name" }, locale)).toBe(locale === homeArea ? "自分の名" : "Latin Name");
+      expect(selectDisplayName({ homeArea, displayName: "自分の名", displayNameLatin: "Latin Name" }, locale)).toBe(locale === "ja" && homeArea !== "other" ? "自分の名" : "Latin Name");
       expect(selectDisplayName({ homeArea, displayName: "自分の名", displayNameLatin: null }, locale)).toBe("自分の名");
       expect(selectDisplayName({ homeArea, displayName: null, displayNameLatin: "Latin Name" }, locale)).toBe("Latin Name");
       expect(selectDisplayName({ homeArea, displayName: null, displayNameLatin: null }, locale)).toBeNull();
@@ -106,18 +136,22 @@ describe("display name settings and moderation", () => {
   it("adds and removes a second spelling in settings for a member with a Latin-script main language", async () => {
     const id = h.ids.dn_single_dual;
     const settings = await import("~/routes/settings");
-    const save = (displayNameLatin: string) => h.outcome(() => settings.action(h.args(h.request("/settings", {
-      as: "dn_single_dual", form: { intent: "display-name", displayName: "光", displayNameLatin },
+    const save = (displayName: string, displayNameLatin: string) => h.outcome(() => settings.action(h.args(h.request("/settings", {
+      as: "dn_single_dual", form: { intent: "display-name", displayName, displayNameLatin },
     }))));
-    expect(await save("Light")).toMatchObject({ status: 302 });
+    expect(await save("Light", "光")).toMatchObject({ status: 302 });
+    expect(await save("星", "光")).toMatchObject({ status: 400, value: { data: { error: "invalid_display_name" } } });
     const [both] = await h.db.select().from(profiles).where(eq(profiles.userId, id));
+    expect(both).toMatchObject({ displayName: "光", displayNameLatin: "Light" });
     expect(singleDisplayNameField(both)).toBe(false);
-    expect(displayNamePresentation(both, "en")).toEqual({ name: "光", latin: null });
-    for (const locale of ["ja", "zh-Hans", "ko", "fr"]) expect(displayNamePresentation(both, locale)).toEqual({ name: "Light", latin: null });
-    expect(await save("")).toMatchObject({ status: 302 });
+    expect(displayNamePresentation(both, "en")).toEqual({ name: "Light", latin: null });
+    expect(displayNamePresentation(both, "ja")).toEqual({ name: "光", latin: "Light" });
+    expect(await save("Light", "")).toMatchObject({ status: 302 });
     const [one] = await h.db.select().from(profiles).where(eq(profiles.userId, id));
     expect(singleDisplayNameField(one)).toBe(true);
-    for (const locale of ["en", "ja", "zh-Hans", "ko", "fr"]) expect(displayNamePresentation(one, locale)).toEqual({ name: "光", latin: null });
+    for (const locale of ["en", "ja", "zh-Hans", "ko", "fr"]) expect(displayNamePresentation(one, locale)).toEqual({ name: "Light", latin: null });
+    expect(await save("", "光")).toMatchObject({ status: 302 });
+    expect(await h.db.select().from(profiles).where(eq(profiles.userId, id))).toMatchObject([{ displayName: "光", displayNameLatin: null }]);
   });
   it("rejects spoofing input through settings before storing either form", async () => {
     const route = await import("~/routes/settings");

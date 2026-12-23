@@ -104,12 +104,12 @@ describe("public static site export", () => {
   it("isolates display names and handles in list, post and reply HTML without exposing markup", async () => {
     const fixture = await createTestDb();
     await addMember(fixture, "rtl-export", "rtl_export");
-    await fixture.update(profiles).set({ homeArea: "en", displayName: "اسم <writer>", displayNameLatin: "Latin <writer>" }).where(eq(profiles.userId, "rtl-export"));
+    await fixture.update(profiles).set({ homeArea: "ja", displayName: "اسم <writer>", displayNameLatin: "Latin <writer>" }).where(eq(profiles.userId, "rtl-export"));
     const [topic] = await fixture.insert(entries).values({ kind: "topic", authorId: "rtl-export", lang: "en", title: "Export names", body: "Post" }).returning();
     await fixture.insert(entries).values({ kind: "reply", authorId: "rtl-export", threadId: topic.id, parentId: topic.id, lang: "en", body: "Reply" });
     const target = path.join(temporary, "bidi-export");
     await exportSite(fixture, { outDir: target, langs: ["en", "ja"] });
-    for (const [lang, name] of [["en", "اسم &lt;writer&gt;"], ["ja", "Latin &lt;writer&gt;"]]) {
+    for (const [lang, name] of [["ja", "اسم &lt;writer&gt;"], ["en", "Latin &lt;writer&gt;"]]) {
       const index = await fs.readFile(path.join(target, lang, "index.html"), "utf8");
       const html = await fs.readFile(path.join(target, lang, `t/${topic.id}.html`), "utf8");
       expect(index).toContain(`<bdi>${name}</bdi>`);

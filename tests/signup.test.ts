@@ -508,15 +508,20 @@ it("saves both signup display names without spending the settings change allowan
   } finally { h.restore(); }
 });
 
-it.each(["", "Night Writer"])("registers a Latin-script main language with an optional Latin spelling (%s)", async displayNameLatin => {
+it.each([
+  ["Night Writer", "", "Night Writer", null],
+  ["Night Writer", "夜空の書き手", "夜空の書き手", "Night Writer"],
+  ["", "夜空の書き手", "夜空の書き手", null],
+  ["夜空の書き手", "Night Writer", "夜空の書き手", "Night Writer"],
+] as const)("registers English main-language name fields (%s, %s)", async (displayName, displayNameLatin, native, latin) => {
   const h = await setupRouteHarness();
   try {
     const handle = "signup_latin";
     const id = await h.signIn(handle, { profile: false });
     const onboarding = await import("~/routes/onboarding");
-    const form = { ...trialForm, handle, homeArea: "en", displayName: "夜空の書き手", displayNameLatin };
+    const form = { ...trialForm, handle, homeArea: "en", displayName, displayNameLatin };
     expect(await h.outcome(() => onboarding.action(h.args(h.request("/onboarding", { as: handle, form }))))).toMatchObject({ status: 302 });
-    expect(await getProfile(h.db, id)).toMatchObject({ displayName: "夜空の書き手", displayNameLatin: displayNameLatin || null });
+    expect(await getProfile(h.db, id)).toMatchObject({ displayName: native, displayNameLatin: latin });
   } finally { h.restore(); }
 });
 
@@ -536,6 +541,11 @@ it("rejects invalid signup display names without creating a membership and accep
     expect(await submit({ handle: "!" })).toMatchObject({ error: "invalid_handle" });
     expect(await submit({ homeArea: "invalid" })).toMatchObject({ error: "invalid_area" });
     expect(await submit({})).toMatchObject({ error: "invalid_display_name" });
+    expect(await submit({ homeArea: "en", displayName: "星", displayNameLatin: "光" })).toMatchObject({ error: "invalid_display_name" });
+    const actionData = await submit({ homeArea: "en", displayNameLatin: "@光" });
+    const html = await renderInRouter(() => routeElement(onboarding.default, { loaderData: onboardingData(), actionData }), "/onboarding");
+    expect(html).toMatch(/name="displayName"[^>]*value=""/);
+    expect(html).toMatch(/<details\b[^>]*\bopen[^>]*>[^]*?name="displayNameLatin"[^>]*value="@光"/);
     expect(await getProfile(h.db, id)).toBeNull();
     expect(await personalVillage(h.db, id)).toBeNull();
     expect(await invitation()).toEqual(before);

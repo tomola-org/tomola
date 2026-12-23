@@ -2527,6 +2527,7 @@
   "display_name_label": "Nama tampilan",
   "display_name_language_label": "Nama tampilan ({language})",
   "display_name_romanized_label": "Nama tampilan (huruf Latin, A–Z)",
+  "display_name_other_script_label": "Penulisan nama dalam aksara lain",
   "display_name_add_spelling": "Tambahkan penulisan nama dalam aksara lain",
   "display_name_preview_screens": "Layar dalam {languages}:",
   "display_name_preview_other": "bahasa lain",

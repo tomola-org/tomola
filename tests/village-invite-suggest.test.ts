@@ -72,7 +72,7 @@ it("shares handle and name matching, normalization and ranking with member searc
   for (const q of ["rank", "RANK", "ＲＡＮＫ"]) expect(await handles(q)).toEqual(["rank", "rank_a", "rank_z", "aaa_named", "zzz_named"]);
   for (const q of ["川さ", "KURA O", "ｓａｋｕｒａ"]) expect(await handles(q)).toEqual(["native_name"]);
   for (const q of ["alpha", "ＡＬＰＨＡ", "カタカナ", "ｶﾀｶﾅ", "ETA W"]) expect(await handles(q)).toEqual(["width_name"]);
-  expect((await ask("川さ")).body.members).toEqual([{ handle: "native_name", name: "小川さくら" }]);
+  expect((await ask("川さ")).body.members).toEqual([{ handle: "native_name", name: "Sakura Ogawa" }]);
   expect(await handles("ank_z")).toEqual([]);
 });
 

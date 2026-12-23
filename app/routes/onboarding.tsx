@@ -25,8 +25,8 @@ import { getDb } from "~/lib/db/client.server";
 import { enabledLangs } from "~/lib/enabled-langs.server";
 import { safeLocalPath } from "~/lib/display-lang.server";
 import { defaultMainLang, uiLocaleCookie } from "~/lib/http/locale.server";
-import { isArea, isLang, LANG_LABELS, type Lang } from "~/lib/languages";
-import type { DisplayNames } from "~/lib/display-names";
+import { isArea, isLang, LANG_LABELS, LATIN_SCRIPT_LANGS, type Lang } from "~/lib/languages";
+import { displayNameInputs, displayNamesFromFields, type DisplayNames } from "~/lib/display-names";
 import { useEnabledLangs } from "~/lib/use-enabled-langs";
 import { createProfile, getProfile } from "~/lib/profiles.server";
 import { m } from "~/paraglide/messages.js";
@@ -119,7 +119,10 @@ export async function action({ request }: Route.ActionArgs) {
   if (res.ok) throw await completed(true, signupLocale);
   // Duplicate-submission race: if the earlier request created the same handle, the later one gets handle_taken. Do not show an error when the profile already exists.
   if (res.error === "handle_taken" && (await getProfile(db, user.id))) throw await completed();
-  return { error: res.error };
+  return {
+    error: res.error, homeArea: signupLocale ?? (mainLang === "other" ? "other" as const : undefined),
+    names: { displayName: String(form.get("displayName") ?? ""), displayNameLatin: String(form.get("displayNameLatin") ?? "") },
+  };
 }
 
 export function meta({}: Route.MetaArgs) {
@@ -165,20 +168,29 @@ export default function Onboarding({ loaderData, actionData }: Route.ComponentPr
   const langs = useEnabledLangs();
   const location = useLocation();
   const formRef = useRef<HTMLFormElement>(null);
-  const [area, setArea] = useState(loaderData.defaultMainLang);
-  const [displayNames, setDisplayNames] = useState<DisplayNames>({ displayName: null, displayNameLatin: null });
+  const submitted = actionData && "names" in actionData ? actionData : undefined;
+  const [area, setArea] = useState(submitted?.homeArea ?? loaderData.defaultMainLang);
+  const [displayNames, setDisplayNames] = useState<DisplayNames>(submitted?.names ?? { displayName: null, displayNameLatin: null });
   // Keep this tab's history entry, including unchecked boxes. Bind it to the
   // signed-in person and current terms; nothing is sent to the server or other tabs.
-  function remember(homeArea = area) {
+  function remember(homeArea = area, names?: DisplayNames) {
     if (!formRef.current) return;
     const fields = new FormData(formRef.current);
     window.history.replaceState({ ...window.history.state, onboarding: {
       owner: loaderData.draftOwner, version: policy.trialConsentVersion, homeArea,
       handle: String(fields.get("handle") ?? ""), country: String(fields.get("residenceCountry") ?? ""),
       adult: fields.has("adult"), agree: fields.has("trialAgree"),
-      displayName: String(fields.get("displayName") ?? ""),
-      displayNameLatin: String(fields.get("displayNameLatin") ?? ""),
+      displayName: names ? names.displayName : String(fields.get("displayName") ?? ""),
+      displayNameLatin: names ? names.displayNameLatin : String(fields.get("displayNameLatin") ?? ""),
     } }, "");
+  }
+  function chooseArea(value: string | null) {
+    if (!isArea(value)) return;
+    const names = LATIN_SCRIPT_LANGS.includes(area) === LATIN_SCRIPT_LANGS.includes(value)
+      ? displayNames : displayNameInputs(value, displayNamesFromFields(area, displayNames));
+    setArea(value);
+    setDisplayNames(names);
+    remember(value, names);
   }
   const rememberNewDraft = useEffectEvent(() => remember());
   function clearDraft() {
@@ -240,7 +252,7 @@ export default function Onboarding({ loaderData, actionData }: Route.ComponentPr
         <HandleHint />
         <Field className="min-w-0 w-auto"><FieldLabel className="block">
           {m.onboarding_home_area()}
-          <Select name="homeArea" required value={area} onValueChange={value => { if (isArea(value)) { setArea(value); remember(value); } }} items={[...langs.map((l) => (
+          <Select name="homeArea" required value={area} onValueChange={chooseArea} items={[...langs.map((l) => (
               { value: l, label: LANG_LABELS[l] }
             )), { value: "other", label: m.area_other() }]}>
               <SelectTrigger className="w-full min-w-0" aria-label={m.onboarding_home_area()} aria-invalid={actionData?.error === "invalid_area" || undefined} aria-describedby={`onboarding-language-help${actionData?.error === "invalid_area" ? " onboarding-error" : ""}`}><SelectValue /></SelectTrigger>

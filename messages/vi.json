@@ -2527,6 +2527,7 @@
   "display_name_label": "Tên hiển thị",
   "display_name_language_label": "Tên hiển thị ({language})",
   "display_name_romanized_label": "Tên hiển thị (chữ cái Latinh, A–Z)",
+  "display_name_other_script_label": "Cách viết tên bằng hệ chữ khác",
   "display_name_add_spelling": "Thêm cách viết tên bằng hệ chữ khác",
   "display_name_preview_screens": "Màn hình bằng {languages}:",
   "display_name_preview_other": "các ngôn ngữ khác",
