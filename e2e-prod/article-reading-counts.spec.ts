@@ -199,8 +199,8 @@ test("opens daily operator counts without JavaScript at a narrow viewport", asyn
     const page = await context.newPage();
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await page.goto("/admin/metrics/articles?range=7");
-    await page.locator('input[name="q"]').fill(`#${id}`);
-    await page.locator('select[name="order"]').selectOption("least");
+    await page.locator('main input[name="q"]').fill(`#${id}`);
+    await page.locator('main select[name="order"]').selectOption("least");
     await page.locator('main button[type="submit"]').click();
     await page.waitForURL(url => url.searchParams.get("q") === `#${id}`);
     await fits();
