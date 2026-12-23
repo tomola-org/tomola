@@ -19,7 +19,7 @@ import { combinedHits, parseLiteralCursor, screenSearch, type CombinedHit } from
 import { hitIpLimit, hitMemberLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
 import { checkQuery, MAX_QUERY_LENGTH } from "~/lib/search";
 import { searchMembers } from "~/lib/member-search.server";
-import { searchVillages } from "~/lib/village-search.server";
+import { parseVillageCursor, searchVillages } from "~/lib/village-search.server";
 import { localizeVillages } from "~/lib/village-translations.server";
 import { villageNameTitle, type WithVillageTranslation } from "~/lib/village-translation-view";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
@@ -41,7 +41,7 @@ export function headers({ loaderHeaders }: Route.HeadersArgs) {
 export function shouldRevalidate({ currentUrl, nextUrl, formAction, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) {
   if (formAction === "/search") return defaultShouldRevalidate;
   const same = currentUrl.pathname === nextUrl.pathname &&
-    ["q", "lang", "rl", "village", "after"].every(key => currentUrl.searchParams.get(key) === nextUrl.searchParams.get(key));
+    ["q", "lang", "rl", "village", "after", "villageAfter"].every(key => currentUrl.searchParams.get(key) === nextUrl.searchParams.get(key));
   return same ? false : defaultShouldRevalidate;
 }
 
@@ -54,7 +54,9 @@ type SearchState = {
   q: string;
   hits: CombinedHit[];
   members: Awaited<ReturnType<typeof searchMembers>>;
-  villages: Array<Awaited<ReturnType<typeof searchVillages>>[number] & WithVillageTranslation>;
+  villages: Array<Awaited<ReturnType<typeof searchVillages>>["rows"][number] & WithVillageTranslation>;
+  villageNext?: string;
+  villageOnly?: boolean;
   literalOnly: boolean;
   lang: string;
   carryLang: string | null;
@@ -87,6 +89,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   const cursor = params.get("after");
   const after = cursor === null ? null : parseLiteralCursor(cursor);
   if (cursor !== null && !after) throw data("Invalid cursor", { status: 400, headers: PAGE_HEADERS });
+  const villageToken = params.get("villageAfter");
+  const villageAfter = villageToken === null ? null : parseVillageCursor(villageToken);
+  if (villageToken !== null && (!villageAfter || after || villageScope !== null)) {
+    throw data("Invalid cursor", { status: 400, headers: PAGE_HEADERS });
+  }
   const rate = user ? await hitMemberLimit(db, "search", user.id) : await hitIpLimit(db, request, "public-search");
   if (rate && !rate.allowed) {
     return data(view("rate_limited", checked.query, { ...context, retryMinutes: Math.max(1, Math.ceil(rate.retryAfterSeconds / 60)) }), {
@@ -96,20 +103,24 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
   const villageId = villageScope ? await searchVillageId(db, villageScope) : null;
   if (villageScope && !villageId) return view("results", checked.query, { ...context, paginated: !!after });
+  const directory = villageScope === null && !after;
+  const page = directory && villagesEnabled() ? await searchVillages(db, checked.query, context.lang, villageAfter) : null;
+  const villages = page ? await localizeVillages(db, page.rows, villageReaderFor(request, profile)) : [];
+  const query = new URLSearchParams({ q: checked.query });
+  setCarriedLang(query, context.carryLang);
+  const villageNext = page?.next ? `/search?${query}&villageAfter=${encodeURIComponent(page.next)}` : undefined;
+  if (villageAfter) return view("results", checked.query, { ...context, villages, villageNext, villageOnly: true });
   const opts = { ...(villageId ? { villageId } : {}), readLangs: screenReadLangsFor(request, profile), displayLang: context.lang, carryLang: context.carryLang };
   const result = await screenSearch(db, checked.query, opts, !!user, after);
   const hits = await combinedHits(db, checked.query, result, opts);
-  const directory = villageScope === null && !after;
   const members = directory && user ? await searchMembers(db, checked.query) : [];
-  const villages = directory && villagesEnabled() ? await localizeVillages(db, await searchVillages(db, checked.query, context.lang), villageReaderFor(request, profile)) : [];
   let next = null;
   if (result.next) {
-    const query = new URLSearchParams({ q: checked.query, after: result.next });
+    query.set("after", result.next);
     if (villageScope !== null) query.set("village", villageScope);
-    setCarriedLang(query, context.carryLang);
     next = `/search?${query}`;
   }
-  return view("results", checked.query, { ...context, hits, members, villages, literalOnly: result.literalOnly, next, paginated: !!(after || next) });
+  return view("results", checked.query, { ...context, hits, members, villages, villageNext, literalOnly: result.literalOnly, next, paginated: !!(after || next) });
 }
 
 export default function Search({ loaderData }: Route.ComponentProps) {
@@ -140,12 +151,14 @@ export default function Search({ loaderData }: Route.ComponentProps) {
       {state === "too_long" && <p role="alert">{m.search_error_too_long({ max: MAX_QUERY_LENGTH })}</p>}
       {state === "invalid" && <p role="alert">{m.search_error_invalid()}</p>}
       {state === "rate_limited" && <p role="alert">{m.search_rate_limited({ minutes: retryMinutes })}</p>}
-      {state === "results" && villages.length > 0 && (
+      {state === "results" && (villages.length > 0 || loaderData.villageOnly) && (
         <section aria-labelledby="search-villages-heading" className="space-y-2">
           <h2 id="search-villages-heading" className="heading-2">{m.search_villages()}</h2>
           <ul className="divide-y">
             {villages.map(village => <li key={village.slug} className="topic-row"><Link to={`${villagePath(village.slug)}${carryLang ? `?${language}` : ""}`} title={villageNameTitle(village)} dir="auto" className="link-ui">{villageName(village)}</Link></li>)}
           </ul>
+          {loaderData.villageNext && <Link className="link-ui" to={loaderData.villageNext}>{m.list_load_more()}</Link>}
+          {loaderData.villageOnly && <p><Link className="link-ui" to={`/search?${new URLSearchParams({ q, ...Object.fromEntries(language) })}`}>{m.search_results_for_query({ q })}</Link></p>}
         </section>
       )}
       {state === "results" && members.length > 0 && (
@@ -156,7 +169,7 @@ export default function Search({ loaderData }: Route.ComponentProps) {
           </ul>
         </section>
       )}
-      {state === "results" && (
+      {state === "results" && !loaderData.villageOnly && (
         <section className="space-y-2">
           <h2 className="heading-2">{paginated ? m.search_results_for_query({ q }) : m.search_results_for({ q, count: hits.length })}</h2>
           {literalOnly && <p role="status">{m.search_literal_only()}</p>}

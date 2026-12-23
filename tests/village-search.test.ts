@@ -72,7 +72,7 @@ beforeAll(async () => {
 });
 afterAll(() => { h.restore(); setTestMessages(); vi.unstubAllEnvs(); });
 
-const slugs = async (query: string, lang: "en" | "fr" = "en") => (await searchVillages(h.db, query, lang)).map(row => row.slug);
+const slugs = async (query: string, lang: "en" | "fr" = "en") => (await searchVillages(h.db, query, lang)).rows.map(row => row.slug);
 const load = async (query: string, suffix = "") => route.loader(h.args(h.request(`/search?q=${encodeURIComponent(query)}&lang=en${suffix}`, { as: "village_seeker" })));
 const dataOf = (value: Awaited<ReturnType<typeof load>>) => "data" in value ? value.data : value;
 
@@ -86,12 +86,12 @@ describe("village matching", () => {
   it("matches only current ready translations in the display language and returns original rows", async () => {
     expect(await slugs("Geometry")).toEqual(["translated"]);
     expect(await slugs("Euclidean")).toEqual(["translated"]);
-    expect((await searchVillages(h.db, "Geometry", "en"))[0]).toMatchObject({ name: "数学の集い", description: "証明の読み方", language: null });
+    expect((await searchVillages(h.db, "Geometry", "en")).rows[0]).toMatchObject({ name: "数学の集い", description: "証明の読み方", language: null });
     expect(await slugs("géométrique")).toEqual([]);
     expect(await slugs("géométrique", "fr")).toEqual(["translated"]);
     expect(await slugs("Geometry", "fr")).toEqual([]);
     expect(await slugs("Invalid translation")).toEqual([]);
-    expect((await searchVillages(h.db, "古い", "en")).every(row => row.name === "古い集い")).toBe(true);
+    expect((await searchVillages(h.db, "古い", "en")).rows.every(row => row.name === "古い集い")).toBe(true);
   });
 
   it("normalizes width and case and escapes LIKE metacharacters in both fields", async () => {
@@ -104,7 +104,7 @@ describe("village matching", () => {
     const visible = new Set(directory.map(row => row.slug));
     expect(visible.has("closed")).toBe(false);
     expect(visible.has("ended")).toBe(false);
-    const found = await searchVillages(h.db, "village", "en");
+    const { rows: found } = await searchVillages(h.db, "village", "en");
     expect(found.length).toBeGreaterThan(0);
     expect(found.every(row => visible.has(row.slug) && row.kind !== "personal")).toBe(true);
     expect(found.some(row => row.language && villageName(row, "en").includes("village"))).toBe(true);
@@ -130,7 +130,22 @@ describe("village matching", () => {
       ...Array.from({ length: 55 }, (_, i) => ({ slug: `batch-a-${String(i).padStart(2, "0")}`, name: "Other name", description: "Batch priority", kind: "open" })),
       ...Array.from({ length: 12 }, (_, i) => ({ slug: `batch-z-${String(i).padStart(2, "0")}`, name: "Batch priority", kind: "open" })),
     ]);
-    expect(await slugs("Batch priority")).toEqual(Array.from({ length: 10 }, (_, i) => `batch-z-${String(i).padStart(2, "0")}`));
+    let screen = dataOf(await load("Batch priority"));
+    const all = screen.villages.map(row => row.slug);
+    expect(all).toHaveLength(10);
+    while (screen.villageNext) {
+      const url = new URL(screen.villageNext, "https://example.org");
+      expect(url.searchParams.has("after")).toBe(false);
+      expect(url.searchParams.get("lang")).toBe("en");
+      screen = dataOf(await route.loader(h.args(h.request(screen.villageNext, { as: "village_seeker" }))));
+      expect(screen.hits).toEqual([]);
+      all.push(...screen.villages.map(row => row.slug));
+      expect(all.length).toBeLessThanOrEqual(67);
+    }
+    expect(all).toEqual([
+      ...Array.from({ length: 12 }, (_, i) => `batch-z-${String(i).padStart(2, "0")}`),
+      ...Array.from({ length: 55 }, (_, i) => `batch-a-${String(i).padStart(2, "0")}`),
+    ]);
   });
 });
 
