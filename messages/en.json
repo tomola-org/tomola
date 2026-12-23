@@ -58,7 +58,7 @@
   "invites_bulk_mail_language": "Email language",
   "invites_bulk_link_rules": "Each link works once, with its recipient's email address, for {days} days.",
   "invites_bulk_submit": "Create invitations",
-  "invites_bulk_remaining": "No invitations were created. You can create {remaining} more today.",
+  "invites_bulk_remaining": "This batch would use {count} of your daily invitations. You have {remaining} left today. No invitations were created.",
   "invites_bulk_too_many": "The address list exceeds {max} KiB. No invitations were created.",
   "invites_bulk_results": "Invitation results",
   "invites_delivery_pending": "Awaiting send",

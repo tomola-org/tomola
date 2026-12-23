@@ -58,7 +58,7 @@
   "invites_bulk_mail_language": "Bahasa email",
   "invites_bulk_link_rules": "Setiap tautan hanya dapat digunakan sekali, dengan alamat email penerimanya, selama {days} hari.",
   "invites_bulk_submit": "Buat undangan",
-  "invites_bulk_remaining": "Tidak ada undangan yang dibuat. Anda dapat membuat {remaining} lagi hari ini.",
+  "invites_bulk_remaining": "Diperlukan {count} undangan baru, tetapi hari ini Anda hanya dapat membuat {remaining} lagi. Tidak ada undangan yang dibuat.",
   "invites_bulk_too_many": "Daftar alamat melebihi {max} KiB. Tidak ada undangan yang dibuat.",
   "invites_bulk_results": "Hasil undangan",
   "invites_delivery_pending": "Menunggu pengiriman",

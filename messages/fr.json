@@ -58,7 +58,7 @@
   "invites_bulk_mail_language": "Langue de l’e-mail",
   "invites_bulk_link_rules": "Chaque lien fonctionne une seule fois, avec l’adresse e-mail de son destinataire, pendant {days} jours.",
   "invites_bulk_submit": "Créer les invitations",
-  "invites_bulk_remaining": "Aucune invitation n’a été créée. Vous pouvez encore en créer {remaining} aujourd’hui.",
+  "invites_bulk_remaining": "Ce lot utiliserait {count} de vos invitations quotidiennes. Il vous en reste {remaining} pour aujourd’hui. Aucune invitation n’a été créée.",
   "invites_bulk_too_many": "La liste d’adresses dépasse {max} Kio. Aucune invitation n’a été créée.",
   "invites_bulk_results": "Résultats des invitations",
   "invites_delivery_pending": "En attente d’envoi",

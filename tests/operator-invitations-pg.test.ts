@@ -51,7 +51,7 @@ describe.skipIf(!REAL_PG_URL)("operator invitation allowance on PostgreSQL", { t
       await waitForLockWait(admin, "bulk-second");
       await expectPending(waiting);
     } finally { await held.commit(); }
-    expect(await waiting).toMatchObject({ error: "rate_limited", rate: { remaining: 1 } });
+    expect(await waiting).toMatchObject({ error: "rate_limited", eligibleCount: 2, rate: { remaining: 1 } });
     expect(await first.select().from(invitations).where(eq(invitations.createdBy, actor.id))).toHaveLength(2);
     expect((await first.select().from(rateLimits).where(eq(rateLimits.key, `member:invitation:${actor.id}`)))[0].count).toBe(19);
   });

@@ -58,7 +58,7 @@
   "invites_bulk_mail_language": "ภาษาของอีเมล",
   "invites_bulk_link_rules": "แต่ละลิงก์ใช้งานได้ครั้งเดียวด้วยที่อยู่อีเมลของผู้รับ ภายในเวลา {days} วัน",
   "invites_bulk_submit": "สร้างคำเชิญ",
-  "invites_bulk_remaining": "ไม่มีการสร้างคำเชิญ วันนี้คุณสามารถสร้างได้อีก {remaining} รายการ",
+  "invites_bulk_remaining": "ต้องสร้างคำเชิญใหม่ {count} รายการ แต่วันนี้สร้างได้อีก {remaining} รายการ จึงไม่ได้สร้างคำเชิญใดเลย",
   "invites_bulk_too_many": "รายการที่อยู่มีขนาดเกิน {max} KiB จึงไม่ได้สร้างคำเชิญใด ๆ",
   "invites_bulk_results": "ผลการเชิญ",
   "invites_delivery_pending": "รอส่ง",

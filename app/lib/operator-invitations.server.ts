@@ -23,10 +23,10 @@ export function parseInvitationEmails(values: readonly string[]): string[] | nul
 
 export type OperatorInvitationStatus = "sent" | "created" | "member" | "existing" | "ineligible" | "invalid" | "self" | "send_failed" | "unknown" | "changed";
 export type OperatorInvitationResult = { email: string; status: OperatorInvitationStatus; url?: string };
-type BatchError = "changed" | "invalid_village" | "rate_limited";
-type BatchOutcome = { error: null; results: OperatorInvitationResult[] } | { error: BatchError; rate?: RateLimitResult };
+type BatchError = { error: "changed" | "invalid_village" } | { error: "rate_limited"; rate: RateLimitResult; eligibleCount: number };
+type BatchOutcome = { error: null; results: OperatorInvitationResult[] } | BatchError;
 class BatchRejected extends Error {
-  constructor(readonly reason: BatchError, readonly rate?: RateLimitResult) { super(reason); }
+  constructor(readonly outcome: BatchError) { super(outcome.error); }
 }
 
 function mailFailureKind(error: unknown): string {
@@ -55,7 +55,7 @@ async function pendingBatch(db: Db, actorId: string, id: string): Promise<Batch>
     note: invitations.note, locale: invitations.deliveryLocale }).from(invitations)
     .where(and(eq(invitations.id, id), eq(invitations.createdBy, actorId), eq(invitations.deliveryStatus, "pending")));
   const locale = mailLocale(row?.locale);
-  if (!row?.email || !locale) throw new BatchRejected("changed");
+  if (!row?.email || !locale) throw new BatchRejected({ error: "changed" });
   return { emails: [row.email], villageId: row.villageId, note: row.note ?? "", sendEmail: true, locale };
 }
 
@@ -107,25 +107,28 @@ export async function createOperatorInvitations(db: Db, actor: { id: string; ema
       if (eligible.length) {
         const rate = await hitRateLimit(tx, { key: `member:invitation:${actor.id}`, ...MEMBER_RATE_LIMITS.invitation, cost: eligible.length, now });
         // Roll back a refused reservation; rejected addresses never consume slots.
-        if (!rate.allowed) throw new BatchRejected("rate_limited", { ...rate, count: rate.count - eligible.length,
-          remaining: Math.max(0, rate.limit - (rate.count - eligible.length)) });
+        if (!rate.allowed) {
+          const count = rate.count - eligible.length;
+          throw new BatchRejected({ error: "rate_limited", eligibleCount: eligible.length,
+            rate: { ...rate, count, remaining: Math.max(0, rate.limit - count) } });
+        }
       }
       const created = [];
       for (const email of eligible) {
         if ("reissueId" in request) {
           const replaced = await tx.update(invitations).set({ revokedAt: now, deliveryLocale: null })
             .where(pending(request.reissueId, actor.id, email)).returning({ id: invitations.id });
-          if (!replaced.length) throw new BatchRejected("changed");
+          if (!replaced.length) throw new BatchRejected({ error: "changed" });
         }
         const invitation = await createSignupInvitation(tx, actor.id, email, input.villageId, input.note, input.sendEmail ? input.locale : null);
-        if (!invitation) throw new BatchRejected("invalid_village");
+        if (!invitation) throw new BatchRejected({ error: "invalid_village" });
         created.push(invitation);
       }
       const [village] = input.villageId ? await tx.select({ name: villages.name }).from(villages).where(eq(villages.id, input.villageId)) : [];
       return { input, emails, results, created, sender, villageName: village?.name ?? null };
     });
   } catch (error) {
-    if (error instanceof BatchRejected) return { error: error.reason, rate: error.rate };
+    if (error instanceof BatchRejected) return error.outcome;
     throw error;
   }
   const { input } = batch;

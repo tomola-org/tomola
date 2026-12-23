@@ -58,7 +58,7 @@
   "invites_bulk_mail_language": "電子郵件語言",
   "invites_bulk_link_rules": "每個連結僅能供該收件人的電子郵件地址使用一次，有效期間為 {days} 天。",
   "invites_bulk_submit": "建立邀請",
-  "invites_bulk_remaining": "未建立任何邀請。您今天還可以建立 {remaining} 個邀請。",
+  "invites_bulk_remaining": "需要新邀請的地址有 {count} 個，今天還可以邀請 {remaining} 個。未建立任何邀請。",
   "invites_bulk_too_many": "地址清單超過 {max} KiB。未建立任何邀請。",
   "invites_bulk_results": "邀請結果",
   "invites_delivery_pending": "等待傳送",

@@ -58,7 +58,7 @@
   "invites_bulk_mail_language": "Idioma del correo electrónico",
   "invites_bulk_link_rules": "Cada enlace funciona una sola vez, con la dirección de correo electrónico del destinatario, durante {days} días.",
   "invites_bulk_submit": "Crear invitaciones",
-  "invites_bulk_remaining": "No se creó ninguna invitación. Hoy puede crear {remaining} más.",
+  "invites_bulk_remaining": "Este lote usaría {count} de sus invitaciones diarias y hoy le quedan {remaining}. No se creó ninguna invitación.",
   "invites_bulk_too_many": "La lista de direcciones supera los {max} KiB. No se ha creado ninguna invitación.",
   "invites_bulk_results": "Resultados de las invitaciones",
   "invites_delivery_pending": "Pendiente de envío",

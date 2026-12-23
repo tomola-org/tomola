@@ -117,7 +117,7 @@ it("bounds the pasted bytes across fields before removing duplicates", async () 
 
 it("reports all available slots without partly issuing an oversized batch", async () => {
   expect(await post({ email: Array.from({ length: 21 }, (_, i) => `batch_${i}@example.com`).join("\n"), sendEmail: "1", mailLocale: "en" }))
-    .toMatchObject({ data: { error: "bulk_rate_limited", remaining: 20 }, init: { status: 429 } });
+    .toMatchObject({ data: { error: "bulk_rate_limited", eligibleCount: 21, remaining: 20 }, init: { status: 429 } });
   expect(await pending()).toEqual([]);
   expect(await allowance()).toBe(0);
   expect(box.sent).toEqual([]);
@@ -149,8 +149,13 @@ it("charges only created unique invitations and returns links without sending ma
 
 it("rejects an over-budget batch atomically and reports the unchanged remaining allowance", async () => {
   for (let i = 0; i < 19; i++) await hitMemberLimit(h.db, "invitation", h.ids.bulk_operator);
-  const out = await post({ email: "budget_a@example.com\nbulk_registered@example.com\nbudget_b@example.com", sendEmail: "1", mailLocale: "en" });
-  expect(out).toMatchObject({ data: { error: "bulk_rate_limited", remaining: 1 }, init: { status: 429 } });
+  const email = "budget_a@example.com\nbulk_registered@example.com\nBUDGET_A@example.com\nbudget_b@example.com";
+  const out = await post({ email, sendEmail: "1", mailLocale: "en" });
+  expect(out).toMatchObject({ data: { error: "bulk_rate_limited", eligibleCount: 2, remaining: 1 }, init: { status: 429 } });
+  if (!("data" in out)) throw new Error("Expected an invitation error");
+  const loaderData = await loader(h.args(h.request("/invites/new", { as: "bulk_operator" })));
+  const html = await renderInRouter(() => routeElement(InvitesNew, { loaderData, actionData: out.data }), "/invites/new");
+  expect(html).toContain(m.invites_bulk_remaining({ count: 2, remaining: 1 }));
   expect(await pending()).toEqual([]);
   expect(await allowance()).toBe(19);
   expect(box.sent).toEqual([]);
@@ -372,7 +377,7 @@ it("requires confirmation, fresh operator authority, ownership and available all
   });
   expect(await allowance()).toBe(0);
   for (let i = 0; i < 20; i++) await hitMemberLimit(h.db, "invitation", h.ids.bulk_operator);
-  expect(await post(form)).toMatchObject({ data: { error: "bulk_rate_limited" }, init: { status: 429 } });
+  expect(await post(form)).toMatchObject({ data: { error: "bulk_rate_limited", eligibleCount: 1, remaining: 0 }, init: { status: 429 } });
   expect(await findValidInvitationByToken(h.db, invitation.token)).toMatchObject({ deliveryStatus: "pending" });
   expect(box.sent).toHaveLength(0);
 });

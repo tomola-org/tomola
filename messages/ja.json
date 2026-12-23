@@ -58,7 +58,7 @@
   "invites_bulk_mail_language": "メールの言語",
   "invites_bulk_link_rules": "リンクは、宛先のメールアドレスで 1 回だけ、{days} 日の間使えます。",
   "invites_bulk_submit": "招待を作る",
-  "invites_bulk_remaining": "招待は作りませんでした。今日はあと {remaining} 件作れます。",
+  "invites_bulk_remaining": "新しく招待する宛先は {count} 件です。今日はあと {remaining} 件までなので、招待は作りませんでした。",
   "invites_bulk_too_many": "宛先の入力が {max} KiB を超えています。招待は作りませんでした。",
   "invites_bulk_results": "招待の結果",
   "invites_delivery_pending": "送信待ち",

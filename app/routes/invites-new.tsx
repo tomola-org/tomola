@@ -85,7 +85,9 @@ export async function action({ request }: Route.ActionArgs) {
       input = { emails, villageId: String(form.get("villageId") ?? "") || null, note, sendEmail: form.get("sendEmail") === "1", locale };
     }
     const outcome = await createOperatorInvitations(db, user, input);
-    if (outcome.error === "rate_limited" && outcome.rate) return data({ url: null, error: "bulk_rate_limited" as const, remaining: outcome.rate.remaining }, { status: 429, headers: rateLimitHeaders(outcome.rate) });
+    if (outcome.error === "rate_limited") return data({
+      url: null, error: "bulk_rate_limited" as const, eligibleCount: outcome.eligibleCount, remaining: outcome.rate.remaining,
+    }, { status: 429, headers: rateLimitHeaders(outcome.rate) });
     if (outcome.error) return { url: null, error: outcome.error };
     return { url: null, error: null, reissue, results: outcome.results };
   }
@@ -173,7 +175,7 @@ export default function InvitesNew({ actionData, loaderData }: Route.ComponentPr
       {actionData?.error === "self_invitation" && <p role="alert" className="text-destructive">{m.invites_self()}</p>}
       {actionData?.error === "invalid_village" && <p role="alert" className="text-destructive">{m.error_generic()}</p>}
       {actionData?.error === "rate_limited" && <p className="text-destructive">{m.invites_rate_limited()}</p>}
-      {actionData?.error === "bulk_rate_limited" && <p role="alert" className="text-destructive">{m.invites_bulk_remaining({ remaining: "remaining" in actionData ? actionData.remaining : 0 })}</p>}
+      {actionData?.error === "bulk_rate_limited" && <p role="alert" className="text-destructive">{m.invites_bulk_remaining({ count: actionData.eligibleCount, remaining: actionData.remaining })}</p>}
       {actionData?.error === "input_too_large" && <p role="alert" className="text-destructive">{m.invites_bulk_too_many({ max: loaderData.inputKiB })}</p>}
       {(actionData?.error === "invalid_mail_locale" || actionData?.error === "invalid_operator_request") && <p role="alert" className="text-destructive">{m.error_generic()}</p>}
       {results && <section aria-label={m.invites_bulk_results()} className="space-y-2">

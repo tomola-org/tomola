@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import { test } from "./editor-fixture";
-import { clientHeaders, enMessages as en, useMember, waitForClientRoute, waitForFormReady } from "./helpers";
+import { chooseEditorMode, clientHeaders, enMessages as en, useMember, waitForClientRoute, waitForFormReady } from "./helpers";
 import { expectNushiPending } from "./support/nushi-pending";
 
 async function expectPendingAnswer(page: Page, submit: Locator) {
@@ -82,4 +82,45 @@ test("an owner publishes a knowledge shelf, asks privately and explicitly discus
   await expect(page.locator("[data-ai-question-answer] ul.list-disc li").first()).toBeVisible();
   expect(requests).toBe(1);
   await expect(editor).toHaveValue(draft);
+});
+
+test("a private draft question sends only the passage selected in the rich text editor", async ({ page }) => {
+  await page.context().setExtraHTTPHeaders(clientHeaders("192.0.2.223"));
+  await useMember(page, "zask_shelf_owner@example.com", "/t/new");
+  await waitForClientRoute(page);
+  const body = page.locator('textarea[name="body"]');
+  await waitForFormReady(page.locator("form", { has: body }));
+  const excerpt = "the orchard schedule";
+  await body.fill(`My private notes about **${excerpt}** are unfinished.`);
+  await page.getByText(en.nushi_workshop, { exact: true }).click();
+  const send = page.getByRole("button", { name: en.nushi_workshop_send, exact: true });
+  const help = page.locator("details", { has: send }).getByRole("status");
+  const defaultHelp = await help.innerText();
+  await body.selectText();
+  await expect(help).not.toHaveText(defaultHelp);
+  await chooseEditorMode(page, en.editor_mode_rich);
+  const editor = page.getByRole("textbox", { name: en.field_body, exact: true });
+  await expect(body).toBeHidden();
+  await expect(help).toHaveText(defaultHelp);
+
+  // Releasing outside cancels the press, even if focus has already left the selection.
+  await editor.focus();
+  const passage = editor.getByText(excerpt, { exact: true });
+  await passage.selectText();
+  await expect(help).not.toHaveText(defaultHelp);
+  await send.hover();
+  await page.mouse.down();
+  await page.evaluate(() => document.getSelection()?.removeAllRanges());
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+  await expect(help).toHaveText(defaultHelp);
+
+  await editor.focus();
+  await passage.selectText();
+  await editor.evaluate(el => {
+    el.addEventListener("blur", () => document.getSelection()?.removeAllRanges(), { once: true });
+  });
+  const sent = page.waitForRequest(req => req.method() === "POST" && new URL(req.url()).pathname.endsWith("/ask/action"));
+  await send.click();
+  expect((await sent).postDataJSON()).toMatchObject({ workshop: true, question: excerpt, history: [] });
 });

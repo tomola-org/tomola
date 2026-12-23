@@ -58,7 +58,7 @@
   "invites_bulk_mail_language": "Ngôn ngữ email",
   "invites_bulk_link_rules": "Mỗi liên kết chỉ dùng được một lần với địa chỉ email của người nhận, trong vòng {days} ngày.",
   "invites_bulk_submit": "Tạo lời mời",
-  "invites_bulk_remaining": "Không có lời mời nào được tạo. Hôm nay bạn có thể tạo thêm {remaining} lời mời nữa.",
+  "invites_bulk_remaining": "Cần tạo {count} lời mời mới nhưng hôm nay bạn chỉ có thể tạo thêm {remaining} lời mời. Chưa có lời mời nào được tạo.",
   "invites_bulk_too_many": "Danh sách địa chỉ vượt quá {max} KiB. Chưa tạo lời mời nào.",
   "invites_bulk_results": "Kết quả lời mời",
   "invites_delivery_pending": "Đang chờ gửi",

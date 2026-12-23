@@ -58,7 +58,7 @@
   "invites_bulk_mail_language": "邮件语言",
   "invites_bulk_link_rules": "每个链接仅限收件人的邮箱地址使用一次，有效期为 {days} 天。",
   "invites_bulk_submit": "创建邀请",
-  "invites_bulk_remaining": "未创建任何邀请。您今天还可以创建 {remaining} 个。",
+  "invites_bulk_remaining": "需要新邀请的地址有 {count} 个，今天还可以邀请 {remaining} 个。未创建任何邀请。",
   "invites_bulk_too_many": "地址列表超过 {max} KiB。未创建任何邀请。",
   "invites_bulk_results": "邀请结果",
   "invites_delivery_pending": "等待发送",

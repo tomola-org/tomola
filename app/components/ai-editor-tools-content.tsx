@@ -20,7 +20,7 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
   const controller = useRef<AbortController | null>(null);
   const target = useRef("");
   const selection = useRef<{ body: string; question: string } | null>(null);
-  const pressed = useRef<string | null>(null);
+  const pressed = useRef<{ pointerId: number; button: HTMLElement; question: string } | null>(null);
   const [selected, setSelected] = useState(false);
   const readDraft = useCallback(() => {
     const body = root.current?.closest("form")?.querySelector<HTMLTextAreaElement>('textarea[name="body"]');
@@ -37,11 +37,37 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
   }, []);
   useEffect(() => {
     const form = root.current?.closest("form");
+    const body = form?.querySelector<HTMLTextAreaElement>('textarea[name="body"]');
+    const editor = body?.closest("[data-rich-editor-active]");
+    const forgetSelection = () => {
+      selection.current = null;
+      pressed.current = null;
+      setSelected(false);
+    };
+    const mode = new MutationObserver(() => {
+      forgetSelection();
+      // The hidden textarea stays mounted and would restore its old range on return.
+      if (body && body.selectionStart !== body.selectionEnd) body.setSelectionRange(body.selectionEnd, body.selectionEnd);
+    });
+    if (editor) mode.observe(editor, { attributes: true, attributeFilter: ["data-rich-editor-active"] });
+    const release = (event: PointerEvent) => {
+      const press = pressed.current;
+      if (!press || press.pointerId !== event.pointerId) return;
+      // Touch can implicitly capture the pointer even when released outside the button.
+      if (event.type === "pointerup" && press.button.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+      forgetSelection();
+      readDraft();
+    };
     readDraft();
+    document.addEventListener("pointerup", release, true);
+    document.addEventListener("pointercancel", release, true);
     document.addEventListener("selectionchange", readDraft);
     form?.addEventListener("select", readDraft);
     form?.addEventListener("input", readDraft);
     return () => {
+      mode.disconnect();
+      document.removeEventListener("pointerup", release, true);
+      document.removeEventListener("pointercancel", release, true);
       document.removeEventListener("selectionchange", readDraft);
       form?.removeEventListener("select", readDraft);
       form?.removeEventListener("input", readDraft);
@@ -78,8 +104,9 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
     const form = root.current?.closest("form");
     const action = path(form);
     // Moving focus to the button can collapse the editor's selection before click.
-    const question = (event.detail ? pressed.current : null) ?? readDraft();
+    const question = event.detail ? pressed.current?.question : readDraft();
     pressed.current = null;
+    if (question === undefined) return;
     if (!action || !question) { setError(true); return; }
     const prior = target.current === action ? history : [];
     target.current = action;
@@ -116,8 +143,9 @@ function Workshop({ threadId, defaultVillage, labels }: { threadId?: number; def
     <p className="ui-help" role="status">{selected
       ? m.nushi_workshop_selection({ count: AI_QUESTION_LIMITS.workshopChars })
       : m.nushi_workshop_help({ count: AI_QUESTION_LIMITS.workshopChars })}</p>
-    <Button type="button" disabled={busy !== null} onPointerDown={() => { pressed.current = readDraft(); }}
-      onPointerCancel={() => { pressed.current = null; }} onClick={ask}>{m.nushi_workshop_send()}</Button>
+    <Button type="button" disabled={busy !== null} onPointerDown={event => {
+      if (event.isPrimary && event.button === 0) pressed.current = { pointerId: event.pointerId, button: event.currentTarget, question: readDraft() };
+    }} onClick={ask}>{m.nushi_workshop_send()}</Button>
     <Button type="button" variant="ghost" onClick={clear}>{labels.clear}</Button>
     {busy === "ask" && <p role="status" data-nushi-status className="ui-help text-muted-foreground"><NushiPendingText label={labels.pending} /></p>}
     {busy === "report" && <p role="status">{labels.busy}</p>}
