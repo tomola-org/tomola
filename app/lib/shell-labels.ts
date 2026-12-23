@@ -27,6 +27,7 @@ export const SHELL_LABEL_KEYS = [
   "nav_new_topic",
   "nav_notifications",
   "nav_observation",
+  "nav_open_operator",
   "nav_places",
   "nav_profile",
   "nav_roles",

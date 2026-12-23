@@ -803,7 +803,7 @@ function expectOnlyShell(dump: CacheDump) {
     expect(e.text, e.url).not.toContain("共生と協力について");
   }
 }
-const MEMBER_PAGES = () => ["/", "/latest", "/following", `/t/${topicId}`, `/t/${topicId}?lang=ja`, "/notifications", "/settings", "/drafts", "/search?q=cooperation", "/admin/usage", "/glossary"];
+const MEMBER_PAGES = () => ["/", "/latest", "/following", `/t/${topicId}`, `/t/${topicId}?lang=ja`, "/notifications", "/settings", "/drafts", "/search?q=cooperation", "/glossary"];
 
 test("the manifest is linked and valid, its icons are served, and /sw.js and /offline come with the right headers under the CSP", async ({ request }) => {
   await boss.goto("/");
@@ -961,7 +961,14 @@ test("the service worker registers, and after the member pages the Cache Storage
   const offlineEntry = dump.entries.find((e) => e.url === "/offline")!;
   expect(offlineEntry.text).toContain("You are offline");
   expect(offlineEntry.text).not.toContain("boss");
-  expectClean(bossCsp);
+  // Operator pages stay out of the cache too.
+  await operator.goto("/");
+  await expect.poll(() => operator.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null)).toBe(`${state().baseURL}/sw.js`);
+  expect((await operator.goto("/admin/usage"))!.status()).toBe(200);
+  await waitForClientRoute(operator);
+  await expect.poll(async () => (await readCaches(operator)).entries.filter((e) => e.url.startsWith("/assets/")).length).toBeGreaterThan(0);
+  expectOnlyShell(await readCaches(operator));
+  expectClean(bossCsp, operatorCsp);
 });
 
 test("when the network is lost, a navigation shows the offline page in the languages of the site, and coming back online opens pages normally", async () => {
