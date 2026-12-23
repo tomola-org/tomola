@@ -1083,6 +1083,7 @@
   "nav_search_placeholder": "Tìm kiếm…",
   "search_title": "Tìm kiếm",
   "search_button": "Tìm kiếm",
+  "search_results_for_query": "Kết quả cho “{q}”",
   "search_results_for": [
     {
       "declarations": [
@@ -1101,6 +1102,7 @@
   "search_no_results": "Không tìm thấy bài đăng nào. Hãy thử các từ khác hoặc cụm từ tìm kiếm ngắn hơn.",
   "search_kind_reply": "Trả lời",
   "search_original_lang": "Ngôn ngữ gốc",
+  "search_error_invalid": "Truy vấn chứa ký tự không hợp lệ.",
   "search_error_too_long": "Truy vấn quá dài (tối đa {max} ký tự).",
   "search_rate_limited": [
     {

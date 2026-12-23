@@ -47,7 +47,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   const raw = form.get("q");
   const checked = checkQuery(typeof raw === "string" ? raw : "");
   const before = form.has("before") ? chatSequence(form.get("before")) : undefined;
-  if (!checked.ok || checked.query.includes("\0") || before === null || before === 0) return data({ error: "invalid" as const }, { status: 400, headers: CHAT_PRIVATE_HEADERS });
+  if (!checked.ok || before === null || before === 0) return data({ error: "invalid" as const }, { status: 400, headers: CHAT_PRIVATE_HEADERS });
   const rate = await hitMemberLimit(db, "chat-search", user.id);
   if (!rate.allowed) return data({ error: "limit" as const }, { status: 429, headers: { ...CHAT_PRIVATE_HEADERS, ...rateLimitHeaders(rate) } });
   try {

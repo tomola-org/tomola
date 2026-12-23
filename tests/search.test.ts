@@ -71,6 +71,13 @@ describe("checkQuery", () => {
     // Count code points.
     expect(checkQuery("😀".repeat(MAX_QUERY_LENGTH))).toMatchObject({ ok: true });
   });
+
+  it("rejects NUL and unpaired surrogates while accepting valid code points", () => {
+    for (const query of ["\0", "before\0after", "\uD800", "\uDFFF"]) {
+      expect(checkQuery(query)).toEqual({ ok: false, error: "invalid" });
+    }
+    expect(checkQuery("😀 café")).toEqual({ ok: true, query: "😀 café" });
+  });
 });
 
 describe("the semantic search", () => {
@@ -297,6 +304,8 @@ describe("GET /search.md (the Markdown twin)", () => {
     for (const [path, code] of [
       ["/search.md", "missing_query"],
       ["/search.md?q=", "missing_query"],
+      ["/search.md?q=before%00after", "invalid_query"],
+      ["/search.txt?q=%00", "invalid_query"],
       [`/search.md?q=${"a".repeat(MAX_QUERY_LENGTH + 1)}`, "query_too_long"],
       ["/search.md?q=x&lang=xx", "invalid_lang"],
     ] as const) {

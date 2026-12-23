@@ -132,10 +132,16 @@ function literalResults(rows: Awaited<ReturnType<typeof literalSearchQuery>>, op
 }
 
 // Recognize provider/network failures without swallowing database errors or programming exceptions.
-function semanticUnavailable(error: unknown): boolean {
-  return error instanceof BudgetPausedError || error instanceof LlmError || error instanceof ApiError
-    || (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError"))
-    || (error instanceof TypeError && error.message === "fetch failed");
+function semanticFailureReason(error: unknown): string | null {
+  if (error instanceof BudgetPausedError) return "BudgetPausedError";
+  if (error instanceof LlmError) return `LlmError (${error.code})`;
+  if (error instanceof ApiError) {
+    return Number.isInteger(error.status) && error.status >= 100 && error.status <= 599
+      ? `ApiError (${error.status})` : "ApiError";
+  }
+  if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")) return error.name;
+  if (error instanceof TypeError && error.message === "fetch failed") return "TypeError (fetch failed)";
+  return null;
 }
 
 // Markdown keeps one shared limit. Only the browser has separate pages and a semantic section.
@@ -151,9 +157,10 @@ async function semanticResults(db: Db, query: string, opts: Parameters<typeof se
   try {
     return await searchFound(db, query, opts);
   } catch (error) {
-    if (!semanticUnavailable(error)) throw error;
+    const reason = semanticFailureReason(error);
+    if (!reason) throw error;
     // A provider's error message may echo the submitted query.
-    console.warn("[search] semantic search unavailable");
+    console.warn(`[search] semantic search unavailable: ${reason}`);
     return null;
   }
 }

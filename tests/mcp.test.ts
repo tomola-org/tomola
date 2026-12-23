@@ -991,7 +991,7 @@ describe("MCP ownership and output security", () => {
   it("validates search before embedding, including Unicode length and whitespace normalization", async () => {
     const embed = vi.spyOn(llm, "embed");
     try {
-      for (const query of ["a".repeat(501), "😀".repeat(501), "   \n\t  "]) {
+      for (const query of ["a".repeat(501), "😀".repeat(501), "   \n\t  ", "before\0after", "\uD800"]) {
         const output = await (await modern("tools/call", readToken, { name: "tomola_search", arguments: { query } })).json();
         expect(output.result.isError).toBe(true);
         expect(JSON.stringify(output)).toContain("Invalid query");

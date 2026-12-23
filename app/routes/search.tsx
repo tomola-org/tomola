@@ -50,7 +50,7 @@ export function meta({}: Route.MetaArgs) {
 }
 
 type SearchState = {
-  state: "start" | "results" | "too_long" | "rate_limited";
+  state: "start" | "results" | "too_long" | "invalid" | "rate_limited";
   q: string;
   hits: CombinedHit[];
   members: Awaited<ReturnType<typeof searchMembers>>;
@@ -60,12 +60,13 @@ type SearchState = {
   carryLang: string | null;
   reader: boolean;
   next: string | null;
+  paginated: boolean;
   villageScope?: string | null;
   retryMinutes: number;
 };
 type SearchContext = Pick<SearchState, "lang" | "carryLang" | "reader" | "villageScope">;
 const view = (state: SearchState["state"], q: string, extra: SearchContext & Partial<SearchState>): SearchState => ({
-  state, q, hits: [], members: [], villages: [], literalOnly: false, next: null, retryMinutes: 0, ...extra,
+  state, q, hits: [], members: [], villages: [], literalOnly: false, next: null, paginated: false, retryMinutes: 0, ...extra,
 });
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -76,8 +77,13 @@ export async function loader({ request }: Route.LoaderArgs) {
   const raw = params.get("q") ?? "";
   if (raw.trim() === "") return view("start", "", context);
   const checked = checkQuery(raw);
-  // For overlong queries, return only the allowed prefix to the input field.
-  if (!checked.ok) return data(view("too_long", [...raw].slice(0, MAX_QUERY_LENGTH).join(""), context), { status: 400 });
+  if (!checked.ok) {
+    if (checked.error === "too_long") {
+      // Return only the allowed prefix to the input field.
+      return data(view("too_long", [...raw].slice(0, MAX_QUERY_LENGTH).join(""), context), { status: 400 });
+    }
+    return data(view("invalid", "", context), { status: 400 });
+  }
   const cursor = params.get("after");
   const after = cursor === null ? null : parseLiteralCursor(cursor);
   if (cursor !== null && !after) throw data("Invalid cursor", { status: 400, headers: PAGE_HEADERS });
@@ -89,7 +95,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     });
   }
   const villageId = villageScope ? await searchVillageId(db, villageScope) : null;
-  if (villageScope && !villageId) return view("results", checked.query, context);
+  if (villageScope && !villageId) return view("results", checked.query, { ...context, paginated: !!after });
   const opts = { ...(villageId ? { villageId } : {}), readLangs: screenReadLangsFor(request, profile), displayLang: context.lang, carryLang: context.carryLang };
   const result = await screenSearch(db, checked.query, opts, !!user, after);
   const hits = await combinedHits(db, checked.query, result, opts);
@@ -103,11 +109,13 @@ export async function loader({ request }: Route.LoaderArgs) {
     setCarriedLang(query, context.carryLang);
     next = `/search?${query}`;
   }
-  return view("results", checked.query, { ...context, hits, members, villages, literalOnly: result.literalOnly, next });
+  return view("results", checked.query, { ...context, hits, members, villages, literalOnly: result.literalOnly, next, paginated: !!(after || next) });
 }
 
 export default function Search({ loaderData }: Route.ComponentProps) {
-  const { state, q, hits, members, villages, retryMinutes, literalOnly, lang, carryLang, reader, next } = loaderData;
+  const { state, q, hits, members, villages, retryMinutes, literalOnly, lang, carryLang, reader, next, paginated } = loaderData;
+  const firstHits = next ? hits.filter(hit => hit.matchKind === "literal") : hits;
+  const remainingHits = next ? hits.filter(hit => hit.matchKind === "semantic") : [];
   const language = new URLSearchParams();
   setCarriedLang(language, carryLang);
   return (
@@ -130,6 +138,7 @@ export default function Search({ loaderData }: Route.ComponentProps) {
         </Button>
       </Form>
       {state === "too_long" && <p role="alert">{m.search_error_too_long({ max: MAX_QUERY_LENGTH })}</p>}
+      {state === "invalid" && <p role="alert">{m.search_error_invalid()}</p>}
       {state === "rate_limited" && <p role="alert">{m.search_rate_limited({ minutes: retryMinutes })}</p>}
       {state === "results" && villages.length > 0 && (
         <section aria-labelledby="search-villages-heading" className="space-y-2">
@@ -149,10 +158,11 @@ export default function Search({ loaderData }: Route.ComponentProps) {
       )}
       {state === "results" && (
         <section className="space-y-2">
-          <h2 className="heading-2">{m.search_results_for({ q, count: hits.length })}</h2>
+          <h2 className="heading-2">{paginated ? m.search_results_for_query({ q }) : m.search_results_for({ q, count: hits.length })}</h2>
           {literalOnly && <p role="status">{m.search_literal_only()}</p>}
-          {hits.length === 0 ? <p className="ui-help text-muted-foreground">{m.search_no_results()}</p> : <HitList hits={hits} reader={reader} />}
+          {hits.length === 0 ? <p className="ui-help text-muted-foreground">{m.search_no_results()}</p> : <HitList hits={firstHits} reader={reader} />}
           {next && <p><Link className="link-ui" rel="next" to={next}>{m.search_more_literal()}</Link></p>}
+          {remainingHits.length > 0 && <HitList hits={remainingHits} reader={reader} />}
           {!reader && <a className="link-ui text-sm" href={`/search.md?${new URLSearchParams({ q, ...(carryLang ? { lang } : {}) })}`}>{m.search_markdown()}</a>}
         </section>
       )}

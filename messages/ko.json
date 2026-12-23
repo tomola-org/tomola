@@ -1084,6 +1084,7 @@
   "nav_search_placeholder": "검색…",
   "search_title": "검색",
   "search_button": "검색",
+  "search_results_for_query": "“{q}” 검색 결과",
   "search_results_for": [
     {
       "declarations": [
@@ -1102,6 +1103,7 @@
   "search_no_results": "게시물을 찾지 못했습니다. 다른 단어나 더 짧은 검색어로 시도해 보세요.",
   "search_kind_reply": "답글",
   "search_original_lang": "원문 언어",
+  "search_error_invalid": "검색어에 사용할 수 없는 문자가 포함되어 있습니다.",
   "search_error_too_long": "검색어가 너무 깁니다 (최대 {max}자).",
   "search_rate_limited": [
     {

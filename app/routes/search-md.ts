@@ -10,7 +10,7 @@ import { resolveDisplayLang } from "~/lib/display";
 
 // /search.md and /search.txt: Markdown search results (?q=; ?lang= overrides the stored default for translated titles and excerpts). Read authentication matches other Markdown endpoints
 // (Cookie, read token, ?k=). Query embeddings cost money, so also apply the UI's per-member limit of 60 searches per hour,
-// separate from the token read limit of 600 per hour. Empty or overlong queries return 400; unavailable semantics leaves literal results.
+// separate from the token read limit of 600 per hour. Invalid queries return 400; unavailable semantics leaves literal results.
 export async function loader({ request }: Route.LoaderArgs) {
   if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed(request, "text", "GET, HEAD");
   return guarded(request, "text", "search-md", async () => {
@@ -22,6 +22,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     if (lang !== null && !isEnabledLang(lang)) return errorResponse(request, "text", 400, "invalid_lang", `?lang= must be one of the languages of this site: ${enabledLangs().join(", ")}.`);
     const checked = checkQuery(params.get("q"));
     if (!checked.ok) {
+      if (checked.error === "invalid") return errorResponse(request, "text", 400, "invalid_query", "The query contains invalid characters.");
       return checked.error === "empty"
         ? errorResponse(request, "text", 400, "missing_query", "Give the search text in ?q=.")
         : errorResponse(request, "text", 400, "query_too_long", `?q= can be at most ${MAX_QUERY_LENGTH} characters.`);

@@ -45,7 +45,7 @@ export const latestData = loaderFixture<LatestRoute.ComponentProps["loaderData"]
 
 export const searchData = loaderFixture<SearchRoute.ComponentProps["loaderData"]>(() => ({
   state: "results", q: "", members: [], villages: [], hits: [], retryMinutes: 0,
-  literalOnly: false, reader: false, next: null, lang: "", carryLang: null,
+  literalOnly: false, reader: false, next: null, paginated: false, lang: "", carryLang: null,
 }));
 
 type MemberNavigation = Extract<MemberLayoutRoute.ComponentProps["loaderData"], { reader: false }>;

@@ -15,18 +15,21 @@ test("private reading keeps the home and Markdown behind authentication", async 
 
 test("a public reader opens word search from the header on narrow and wide screens", async ({ page }) => {
   await page.setExtraHTTPHeaders(clientHeaders("192.0.2.93"));
-  await page.goto("/?lang=en");
   const header = page.getByRole("banner");
-  for (const width of [320, 390, 640, 704, 1024]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect(width < 640 ? header.locator('a[href="/search"]') : header.getByRole("searchbox")).toBeVisible();
-    expect(await header.evaluate(element => {
-      const controls = [...element.querySelectorAll('a[href="/search"], input[name="q"], [role="combobox"], a[href^="/login"]')]
-        .map(control => control.getBoundingClientRect()).filter(box => box.width > 0);
-      const centers = controls.map(box => box.y + box.height / 2);
-      return controls.length === 3 && Math.max(...centers) - Math.min(...centers) <= 1 &&
-        controls.every(box => box.left >= 0 && box.right <= innerWidth);
-    })).toBe(true);
+  for (const lang of ["fr", "es", "en"]) {
+    await page.goto(`/?lang=${lang}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", lang);
+    for (const width of lang === "en" ? [320, 390, 640, 704, 1024] : [704]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(width < 640 ? header.locator('a[href="/search"]') : header.getByRole("searchbox")).toBeVisible();
+      expect(await header.evaluate(element => {
+        const controls = [...element.querySelectorAll('a[href="/search"], input[name="q"], [role="combobox"], a[href^="/login"]')]
+          .map(control => control.getBoundingClientRect()).filter(box => box.width > 0);
+        const centers = controls.map(box => box.y + box.height / 2);
+        return controls.length === 3 && Math.max(...centers) - Math.min(...centers) <= 1 &&
+          controls.every(box => box.left >= 0 && box.right <= innerWidth);
+      }), `${lang} at ${width}px`).toBe(true);
+    }
   }
   await header.getByRole("searchbox").fill("guest-search");
   await header.getByRole("searchbox").press("Enter");

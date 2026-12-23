@@ -4,11 +4,14 @@ import { parse } from "yaml";
 import { EMBEDDING_DIM, entries, entryEmbeddings, profiles, rateLimits, translations, villages } from "~/lib/db/schema";
 import * as llm from "~/lib/llm/index.server";
 import { createFakeEmbeddingEngine } from "~/lib/llm/engines/fake-embedding.server";
+import { m } from "~/paraglide/messages.js";
 import Search, { headers, loader } from "~/routes/search";
 import { getMd, parseBlocks } from "./helpers/md";
 import { renderInRouter } from "./helpers/render-in-router";
 import { routeElement } from "./helpers/route-fixtures";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
+
+vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
 
 let h: RouteHarness;
 let authorId: string;
@@ -78,6 +81,20 @@ it("counts searches per IP for five minutes in memory and returns the usual retr
   expect(JSON.stringify(await h.db.select().from(rateLimits))).not.toContain(ip);
 });
 
+it("rejects invalid query characters for guests and members without searching", async () => {
+  const embed = vi.spyOn(llm, "embed");
+  for (const as of [undefined, "public_seeker"]) {
+    const path = "/search?q=before%00after";
+    const result = await load(path, as);
+    expect(result).toMatchObject({ init: { status: 400 }, data: { state: "invalid", hits: [] } });
+    if (!("data" in result)) throw new Error("Expected an invalid query response");
+    const html = await renderInRouter(() => routeElement(Search, { loaderData: result.data }), path);
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain("\0");
+  }
+  expect(embed).not.toHaveBeenCalled();
+});
+
 it("keeps signed-in readers subject to the normal registration and consent gate", async () => {
   const id = await h.signIn("needs_consent");
   await h.db.update(profiles).set({ trialConsentAt: null, trialConsentVersion: null }).where(eq(profiles.userId, id));
@@ -110,6 +127,8 @@ it("fills the semantic section beside exactly twenty literal matches and keeps t
   expect(result.next).toBeNull();
   expect(result.hits.map(hit => hit.matchKind)).toEqual([...Array(20).fill("literal"), "semantic"]);
   expect(result.hits.at(-1)?.id).toBe(rows[20].id);
+  const html = await renderInRouter(() => routeElement(Search, { loaderData: result }), `/search?q=${query}`);
+  expect(html).toContain(m.search_results_for({ q: query, count: 21 }));
   const md = await getMd(h, `/search.md?q=${query}`, { as: "public_seeker" });
   const items = parse(parseBlocks(await md.text())[0].body);
   expect(items).toHaveLength(20);
@@ -143,10 +162,19 @@ it("pages every literal exactly once and reserves a separate first-page allowanc
       expect(nearby.every(hit => hit.matchKind === "semantic" && other.some(row => row.id === hit.id))).toBe(true);
       expect(new Set(nearby.map(hit => hit.id)).size).toBe(neighbors);
       const html = await renderInRouter(() => routeElement(Search, { loaderData: result }), path);
+      expect(html).toContain(m.search_results_for_query({ q: query }));
+      expect(html).not.toContain(m.search_results_for({ q: query, count: result.hits.length }));
       const next = html.match(/<a(?=[^>]*rel="next")[^>]*href="([^"]+)"/)?.[1].replaceAll("&amp;", "&");
       if (seen.length === expected.length) expect(next).toBeUndefined();
       else {
         expect(next).toBeDefined();
+        const nextPosition = html.indexOf('rel="next"');
+        for (const hit of result.hits) {
+          const position = html.indexOf(`href="${hit.href.replaceAll("&", "&amp;")}"`);
+          expect(position).toBeGreaterThanOrEqual(0);
+          if (hit.matchKind === "literal") expect(position).toBeLessThan(nextPosition);
+          else expect(position).toBeGreaterThan(nextPosition);
+        }
         path = next!;
         const params = new URL(path, "https://example.org").searchParams;
         expect(Object.fromEntries(params)).toMatchObject({ q: query, village: "pagination", lang: "en", rl: "1" });

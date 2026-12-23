@@ -167,21 +167,33 @@ describe("combined results", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const row = await topic("fallbackneedle");
-      for (const failure of [new BudgetPausedError("stopped", new Date(), "embed"), new LlmError("unavailable", "offline"), new ApiError({ status: 503, message: "Provider unavailable for fallbackneedle" }), new DOMException("Timed out", "TimeoutError"), new TypeError("fetch failed")]) {
+      const responseBody = "provider response body with fallbackneedle";
+      const failures = [
+        [new BudgetPausedError("stopped", new Date(), "embed"), "BudgetPausedError"],
+        [new LlmError("config", responseBody), "LlmError (config)"],
+        [new ApiError({ status: 503, message: responseBody }), "ApiError (503)"],
+        [new DOMException(responseBody, "TimeoutError"), "TimeoutError"],
+        [new DOMException(responseBody, "AbortError"), "AbortError"],
+        [Object.assign(new TypeError("fetch failed"), { name: responseBody }), "TypeError (fetch failed)"],
+      ] as const;
+      for (const [failure, reason] of failures) {
         const embed = vi.fn(async () => { throw failure; });
         const result = await combinedSearch(db, "fallbackneedle", { ...opts, llm: { ...llm, embeddingEngine: { ...engine, embed } } });
         expect(result.literalOnly).toBe(true);
         expect(result.found.map(hit => hit.id)).toEqual([row.id]);
         expect(embed).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenLastCalledWith(expect.stringContaining(reason));
       }
       const embed = vi.fn(engine.embed);
       const stopped = await combinedSearch(db, "no-literal-results", { ...opts, llm: { env: { LLM_MONTHLY_BUDGET_USD: "0" }, embeddingEngine: { ...engine, embed } } });
       expect(stopped).toEqual({ found: [], literalOnly: true });
       expect(embed).not.toHaveBeenCalled();
-      expect(warn).toHaveBeenCalledTimes(6);
+      expect(warn).toHaveBeenCalledTimes(failures.length + 1);
+      expect(warn).toHaveBeenLastCalledWith(expect.stringContaining("BudgetPausedError"));
       const warnings = warn.mock.calls.flat().join("\n");
       expect(warnings).not.toContain("fallbackneedle");
       expect(warnings).not.toContain("no-literal-results");
+      expect(warnings).not.toContain(responseBody);
     } finally {
       warn.mockRestore();
     }

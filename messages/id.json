@@ -1083,6 +1083,7 @@
   "nav_search_placeholder": "Cari…",
   "search_title": "Cari",
   "search_button": "Cari",
+  "search_results_for_query": "Hasil untuk “{q}”",
   "search_results_for": [
     {
       "declarations": [
@@ -1101,6 +1102,7 @@
   "search_no_results": "Tidak ada unggahan yang ditemukan. Coba kata lain, atau kueri yang lebih pendek.",
   "search_kind_reply": "Balasan",
   "search_original_lang": "Bahasa teks asli",
+  "search_error_invalid": "Kueri mengandung karakter yang tidak valid.",
   "search_error_too_long": "Kueri terlalu panjang (maksimal {max} karakter).",
   "search_rate_limited": [
     {

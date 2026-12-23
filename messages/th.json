@@ -1087,6 +1087,7 @@
   "nav_search_placeholder": "ค้นหา…",
   "search_title": "ค้นหา",
   "search_button": "ค้นหา",
+  "search_results_for_query": "ผลการค้นหาสำหรับ “{q}”",
   "search_results_for": [
     {
       "declarations": [
@@ -1105,6 +1106,7 @@
   "search_no_results": "ไม่พบโพสต์ ลองใช้คำอื่นหรือคำค้นหาที่สั้นลง",
   "search_kind_reply": "ตอบกลับ",
   "search_original_lang": "ภาษาต้นฉบับ",
+  "search_error_invalid": "คำค้นหามีอักขระที่ใช้ไม่ได้",
   "search_error_too_long": "คำค้นหายาวเกินไป (สูงสุด {max} ตัวอักษร)",
   "search_rate_limited": [
     {

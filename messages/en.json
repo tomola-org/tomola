@@ -1108,6 +1108,7 @@
   "nav_search_placeholder": "Search…",
   "search_title": "Search",
   "search_button": "Search",
+  "search_results_for_query": "Results for “{q}”",
   "search_results_for": [
     {
       "declarations": [
@@ -1127,6 +1128,7 @@
   "search_no_results": "No posts were found. Try other words, or a shorter query.",
   "search_kind_reply": "Reply",
   "search_original_lang": "Original language",
+  "search_error_invalid": "The query contains invalid characters.",
   "search_error_too_long": "The query is too long (at most {max} characters).",
   "search_rate_limited": [
     {

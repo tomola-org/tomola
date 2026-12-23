@@ -1133,6 +1133,7 @@
   "nav_search_placeholder": "Rechercher…",
   "search_title": "Recherche",
   "search_button": "Rechercher",
+  "search_results_for_query": "Résultats pour « {q} »",
   "search_results_for": [
     {
       "declarations": [
@@ -1153,6 +1154,7 @@
   "search_no_results": "Aucune publication trouvée. Essayez d’autres mots ou une requête plus courte.",
   "search_kind_reply": "Réponse",
   "search_original_lang": "Langue originale",
+  "search_error_invalid": "La recherche contient des caractères non valides.",
   "search_error_too_long": "La requête est trop longue ({max} caractères au maximum).",
   "search_rate_limited": [
     {
