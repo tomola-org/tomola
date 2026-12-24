@@ -694,7 +694,7 @@ describe("public search pages", () => {
     expect(await (await loadSitemap()).text()).toContain(`<loc>${base}?orig=all</loc>`);
   });
 
-  it.each(["missing", "excluded", "other target", "hidden", "deleted", "untagged", "non-question", "released language"])(
+  it.each(["missing", "excluded", "other target", "hidden", "deleted", "excluded writer", "untagged", "non-question", "released language"])(
     "retains the ordinary first page when the later reply cannot contribute a preview excerpt (%s)", async scenario => {
       const lang = scenario === "released language" ? "en" : "fr";
       const { id, translation } = await panelThread(scenario === "untagged" ? null : "disagree", true, lang, scenario !== "non-question");
@@ -705,13 +705,19 @@ describe("public search pages", () => {
         await h.db.update(entries).set(scenario === "hidden" ? { hiddenAt: edited } : { deletedAt: edited })
           .where(eq(entries.id, translation.entryId));
       }
-      const base = `${origin}/t/${id}`;
-      const xml = await (await loadSitemap()).text();
-      for (const path of [base, base + "?lang=" + lang]) {
-        expect((await discussion(path, id)).page.indexing?.canonical).toBe(path);
-        expect(xml).toContain(`<loc>${path}</loc>`);
+      const writer = eq(profiles.userId, h.ids.sitemap_writer);
+      if (scenario === "excluded writer") await h.db.update(profiles).set({ reactionsExcludedAt: edited }).where(writer);
+      try {
+        const base = `${origin}/t/${id}`;
+        const xml = await (await loadSitemap()).text();
+        for (const path of [base, base + "?lang=" + lang]) {
+          expect((await discussion(path, id)).page.indexing?.canonical).toBe(path);
+          expect(xml).toContain(`<loc>${path}</loc>`);
+        }
+        expect(xml).not.toContain(`<loc>${base}?orig=all</loc>`);
+      } finally {
+        await h.db.update(profiles).set({ reactionsExcludedAt: null }).where(writer);
       }
-      expect(xml).not.toContain(`<loc>${base}?orig=all</loc>`);
     },
   );
 
