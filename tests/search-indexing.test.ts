@@ -640,6 +640,81 @@ describe("public search pages", () => {
     expect(xml).not.toContain(`<loc>${origin}${path}?lang=fr</loc>`);
   });
 
+  async function panelThread(stanceTag: string | null, onSecondPage: boolean, lang = "fr", asksStance = true) {
+    const authorId = h.ids.sitemap_writer;
+    const [question] = await h.db.insert(entries).values({
+      kind: "topic", authorId, lang, title: "Question", body: "Discussion", asksStance,
+    }).returning();
+    const reply = { kind: "reply", authorId, threadId: question.id, lang, body: "Discussion" };
+    const filler = Array.from({ length: REPLIES_PER_PAGE }, () => reply);
+    const tagged = { ...reply, lang: "ja", body: "返信", stanceTag, sourceHash: "d".repeat(64) };
+    const rows = await h.db.insert(entries).values(onSecondPage ? [...filler, tagged] : [tagged, ...filler])
+      .returning({ id: entries.id });
+    const entryId = rows[onSecondPage ? REPLIES_PER_PAGE : 0].id;
+    const translation = { entryId, field: "body", lang, kind: "primary", sourceHash: tagged.sourceHash, text: "Reply" };
+    return { id: question.id, translation };
+  }
+
+  it.each([
+    { tag: "agree", onSecondPage: false },
+    { tag: "objection", onSecondPage: true },
+  ])("excludes both source pages for a translated $tag excerpt from another page", async ({ tag, onSecondPage }) => {
+    const { id, translation } = await panelThread(tag, onSecondPage);
+    await h.db.insert(translations).values(translation);
+    const xml = await (await loadSitemap()).text();
+    for (const second of [false, true]) {
+      const base = `${origin}/t/${id}${second ? "?page=2" : ""}`;
+      const prefix = base + (second ? "&" : "?");
+      for (const path of [base, prefix + "lang=fr"]) {
+        const { page, tags, response } = await discussion(path, id);
+        if (second !== onSecondPage) {
+          if (tag === "agree") expect(page.question.reasons?.agree[0].excerpt.lang).toBe("fr");
+          else expect(page.question.objections?.objections[0].lang).toBe("fr");
+        }
+        noIndex(tags, response);
+        expect(xml).not.toContain(`<loc>${path.replace("&", "&amp;")}</loc>`);
+      }
+      const originals = prefix + "orig=all";
+      expect((await discussion(originals, id)).page.indexing?.canonical).toBe(originals);
+      expect(xml).toContain(`<loc>${originals.replace("&", "&amp;")}</loc>`);
+    }
+  });
+
+  it("keeps the originals URL when a newer objection by the same writer takes the panel slot", async () => {
+    const { id, translation } = await panelThread("objection", true);
+    await h.db.insert(translations).values(translation);
+    const [newer] = await h.db.insert(entries).values({
+      kind: "reply", authorId: h.ids.sitemap_writer, threadId: id, lang: "fr", body: "Objection", stanceTag: "objection",
+    }).returning();
+    const base = `${origin}/t/${id}`;
+    const { page, tags, response } = await discussion(base, id);
+    expect(page.question.objections?.objections.map(item => item.id)).toEqual([newer.id]);
+    noIndex(tags, response);
+    expect((await discussion(base + "?orig=all", id)).page.indexing?.canonical).toBe(base + "?orig=all");
+    expect(await (await loadSitemap()).text()).toContain(`<loc>${base}?orig=all</loc>`);
+  });
+
+  it.each(["missing", "excluded", "other target", "hidden", "deleted", "untagged", "non-question", "released language"])(
+    "retains the ordinary first page when the later reply cannot contribute a preview excerpt (%s)", async scenario => {
+      const lang = scenario === "released language" ? "en" : "fr";
+      const { id, translation } = await panelThread(scenario === "untagged" ? null : "disagree", true, lang, scenario !== "non-question");
+      if (scenario !== "missing") await h.db.insert(translations).values({
+        ...translation, lang: scenario === "other target" ? "zh-Hans" : lang, flags: scenario === "excluded" ? ["untranslated"] : [],
+      });
+      if (scenario === "hidden" || scenario === "deleted") {
+        await h.db.update(entries).set(scenario === "hidden" ? { hiddenAt: edited } : { deletedAt: edited })
+          .where(eq(entries.id, translation.entryId));
+      }
+      const base = `${origin}/t/${id}`;
+      const xml = await (await loadSitemap()).text();
+      for (const path of [base, base + "?lang=" + lang]) {
+        expect((await discussion(path, id)).page.indexing?.canonical).toBe(path);
+        expect(xml).toContain(`<loc>${path}</loc>`);
+      }
+      expect(xml).not.toContain(`<loc>${base}?orig=all</loc>`);
+    },
+  );
+
   it("adds the originals edition only for replies translated in every eligible edition", async () => {
     const authorId = h.ids.sitemap_writer;
     const sourceHash = "a".repeat(64);
@@ -673,7 +748,10 @@ describe("public search pages", () => {
 
   it("shows original excerpts and linked titles throughout the originals edition", async () => {
     vi.stubEnv("VILLAGES", "1");
-    const [village] = await h.db.insert(villages).values({ kind: "open", name: "Books", slug: "book-discussion" }).returning();
+    const [village] = await h.db.insert(villages).values({ kind: "open", name: "Books", slug: "book-discussion", sourceLang: "en" }).returning();
+    await h.db.insert(villageTranslations).values({
+      villageId: village.id, lang: "fr", name: "Livres", state: "ready", sourceHash: villageSourceHash(village),
+    });
     const post = { authorId: h.ids.sitemap_writer, lang: "ja", sourceHash: "c".repeat(64), body: "本文" };
     const question = { ...post, kind: "topic", asksStance: true, villageId: village.id };
     const [parent] = await h.db.insert(entries).values({ ...question, title: "元の問い" }).returning();
@@ -687,11 +765,13 @@ describe("public search pages", () => {
     ]).returning();
     await h.db.insert(entryReferences).values({ sourceEntryId: current.id, targetEntryId: related.id });
     const french = { lang: "fr", kind: "primary", sourceHash: post.sourceHash };
-    await h.db.insert(translations).values([
-      ...[parent, alternative, related].map(row => ({ ...french, entryId: row.id, field: "title", text: "Titre " + row.id })),
-      ...[reason, objection].map(row => ({ ...french, entryId: row.id, field: "body", text: "Réponse " + row.id })),
-    ]);
     const base = `${origin}/t/${current.id}`;
+    await h.db.insert(translations).values([parent, alternative, related].map(row =>
+      ({ ...french, entryId: row.id, field: "title", text: "Titre " + row.id })));
+    expect((await discussion(base, current.id)).page.indexing?.canonical).toBe(base);
+    expect(await (await loadSitemap()).text()).toContain(`<loc>${base}</loc>`);
+    await h.db.insert(translations).values([reason, objection].map(row =>
+      ({ ...french, entryId: row.id, field: "body", text: "Réponse " + row.id })));
     for (const original of [false, true]) {
       const { page } = await discussion(original ? base + "?orig=all" : base, current.id);
       const lang = original ? "ja" : "fr";
@@ -702,6 +782,8 @@ describe("public search pages", () => {
       expect(page.question.objections?.alternatives[0].title).toMatchObject(title(alternative));
       expect(page.question.origin?.title).toMatchObject(title(parent));
       expect(page.related.rows[0].title).toMatchObject(title(related));
+      expect(page.village?.name).toBe(original ? village.name : "Livres");
+      expect(page.continuation?.village.name).toBe(original ? village.name : "Livres");
       expect(page.continuation?.topics.find(item => item.id === related.id)?.title).toMatchObject(title(related));
       if (original) expect(page.indexing?.canonical).toBe(base + "?orig=all");
     }

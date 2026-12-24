@@ -23,5 +23,8 @@ export async function topicContinuation(db: Db, id: number, display: ListDisplay
   const page = await listTopics(db, { kind: "village", villageId: row.village.id }, { limit: 4, order: "created" });
   const topics = page.topics.filter(topic => topic.id !== id).slice(0, 3);
   const titles = await loadTitleDisplays(db, topics, display, true);
-  return { moved: row.moved, village: await localizeVillage(db, { ...publicVillage(row.village), slug, ...(row.village.kind === "personal" ? { name: slug ?? "" } : {}) }, display), topics: topics.map(topic => ({ id: topic.id, title: titles.get(topic.id)! })) };
+  const village = await localizeVillage(db, {
+    ...publicVillage(row.village), slug, ...(row.village.kind === "personal" ? { name: slug ?? "" } : {}),
+  }, display, { original: display.originalsOnly });
+  return { moved: row.moved, village, topics: topics.map(topic => ({ id: topic.id, title: titles.get(topic.id)! })) };
 }

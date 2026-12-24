@@ -79,7 +79,7 @@ async function* sitemapGroups(db: Db, origin: string, cursor: Cursor): AsyncGene
   for (;;) {
     const batch = await db.select({
       id: entries.id, lang: entries.lang, langCode: entries.langCode, langSource: entries.langSource, sourceHash: entries.sourceHash,
-      hasTitle: sql<boolean>`${entries.title} is not null`, updatedAt: entries.updatedAt,
+      hasTitle: sql<boolean>`${entries.title} is not null`, updatedAt: entries.updatedAt, asksStance: entries.asksStance,
     }).from(entries).where(and(gt(entries.id, after), publicIndexTopic())).orderBy(asc(entries.id)).limit(BATCH);
     if (!batch.length) return;
     const [versions, threads] = await Promise.all([
@@ -90,7 +90,7 @@ async function* sitemapGroups(db: Db, origin: string, cursor: Cursor): AsyncGene
       for (const page of pages) {
         if (typeof cursor === "object" && topic.id === cursor.topic && page <= cursor.page) continue;
         const id = page === pages.at(-1) ? topic.id : { topic: topic.id, page };
-        const urls = topicIndexEditions(origin, topic, page, versions.get(topic.id) ?? [], replies.get(page)!)
+        const urls = topicIndexEditions(origin, topic, page, versions.get(topic.id)!, replies.get(page)!)
           .map(({ indexing, lastmod }) => xmlUrl(indexing, lastmod));
         yield { id, urls };
       }

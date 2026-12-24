@@ -1,6 +1,6 @@
-import { and, eq, inArray, isNull, sql, type SQLWrapper } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
-import { entries, translations } from "~/lib/db/schema";
+import { entries, profiles, translations } from "~/lib/db/schema";
 import { isStale, pickTranslation, SHOWN_KINDS } from "~/lib/display";
 import { defaultUiLocale, enabledLangs, previewLangs } from "~/lib/enabled-langs.server";
 import type { Thread } from "~/lib/entries.server";
@@ -11,6 +11,7 @@ import { READING_ONLY_PARAM } from "~/lib/reading-lang";
 import type { SearchIndexing } from "~/lib/search-indexing";
 import type { IndexableVersion } from "~/lib/search-indexing.server";
 import { SHARE_LANG_PARAM } from "~/lib/share-language";
+import { STANCE_TAGS } from "~/lib/stances";
 import { translationRank } from "~/lib/translation-rank.server";
 import { publicTopicPlace, undeletedTopic } from "~/lib/visibility.server";
 
@@ -45,14 +46,38 @@ function differentSources(topic: Source, reply: Source) {
 
 export type ReplyEditions = Source & { translated: readonly string[] };
 
+type ReplyColumns = { id: SQLWrapper; sourceHash: SQLWrapper; mentionRevision: SQLWrapper };
+function usableReplyTranslation(reply: ReplyColumns) {
+  return and(eq(translations.entryId, reply.id), eq(translations.field, "body"),
+    sql`${translationRank(reply)} is not null`);
+}
+
 // A language difference alone does not hide an original. Missing or excluded
 // translations leave the source visible. Only the set of usable targets matters.
-export function replyTranslationLanguages(db: Db, reply: { id: SQLWrapper; sourceHash: SQLWrapper; mentionRevision: SQLWrapper }) {
-  const targets = db.selectDistinct({ lang: translations.lang }).from(translations).where(and(
-    eq(translations.entryId, reply.id), eq(translations.field, "body"),
-    sql`${translationRank(reply)} is not null`,
-  )).orderBy(translations.lang);
+export function replyTranslationLanguages(db: Db, reply: ReplyColumns) {
+  const targets = db.selectDistinct({ lang: translations.lang }).from(translations)
+    .where(usableReplyTranslation(reply)).orderBy(translations.lang);
   return sql<string[]>`array${targets}`;
+}
+
+type IndexCandidate = IndexTopic & { asksStance: boolean };
+type TopicIndexVersions = { versions: readonly IndexableVersion[]; hasPreviewExcerpt: boolean };
+
+// Both panels draw from the whole thread. Check eligible replies before the
+// daily selection and per-author limits so the sitemap and every page agree.
+async function previewExcerptTopics(db: Db, topics: readonly IndexCandidate[], preview: readonly Lang[]) {
+  const targets = preview.flatMap(lang => {
+    const ids = topics.filter(topic => topic.asksStance && originalLanguageOf(topic) === lang).map(topic => topic.id);
+    return ids.length ? [and(inArray(entries.threadId, ids), eq(translations.lang, lang))] : [];
+  });
+  if (!targets.length) return new Set<number>();
+  const rows = await db.selectDistinct({ id: entries.threadId }).from(entries)
+    .innerJoin(translations, usableReplyTranslation(entries))
+    .leftJoin(profiles, eq(profiles.userId, entries.authorId))
+    .where(and(or(...targets), ne(entries.lang, translations.lang), eq(entries.kind, "reply"),
+      inArray(entries.stanceTag, STANCE_TAGS), isNull(entries.hiddenAt), isNull(entries.deletedAt),
+      isNull(profiles.reactionsExcludedAt)));
+  return new Set(rows.map(row => row.id));
 }
 
 type TopicEdition = { query: string; tag: string; lastmod?: Date };
@@ -60,7 +85,7 @@ type TopicEdition = { query: string; tag: string; lastmod?: Date };
 // Generate the sitemap and HTML links from the same set of public editions.
 // Keep the URL selector separate from the language of the actual text.
 export function topicIndexEditions(origin: string, topic: Pick<IndexTopic, "id" | "lang" | "langCode" | "langSource" | "updatedAt">,
-  page: number, versions: readonly IndexableVersion[], replies: readonly ReplyEditions[]) {
+  page: number, { versions, hasPreviewExcerpt }: TopicIndexVersions, replies: readonly ReplyEditions[]) {
   const base = `${origin}/t/${topic.id}${pageSearch("", page)}`;
   const url = (query: string) => query ? `${base}${page === 1 ? "?" : "&"}${query}` : base;
   const source = originalLanguageOf(topic);
@@ -68,7 +93,7 @@ export function topicIndexEditions(origin: string, topic: Pick<IndexTopic, "id" 
   const translated = (reply: ReplyEditions, lang: string) =>
     originalLanguageOf(reply) !== lang && reply.translated.includes(lang);
   // An ordinary preview-language edition must never publish a translated reply.
-  const hideSource = previewLangs().some(lang => lang === source) && foreign.some(reply => translated(reply, source));
+  const hideSource = hasPreviewExcerpt || (previewLangs().some(lang => lang === source) && foreign.some(reply => translated(reply, source)));
   const ordinary = versions.filter(v => !hideSource || v.lang !== source);
   const hasSource = ordinary.some(v => v.lang === source);
   // With no preferences the server selects the enabled source, even if
@@ -98,8 +123,9 @@ export function topicIndexEditions(origin: string, topic: Pick<IndexTopic, "id" 
 }
 
 export async function shownTopicIndexing(db: Db, origin: string, thread: Thread, params: URLSearchParams,
-  versions: readonly IndexableVersion[], displayOf: (id: number) => EntryDisplay): Promise<SearchIndexing | null> {
+  index: TopicIndexVersions, displayOf: (id: number) => EntryDisplay): Promise<SearchIndexing | null> {
   const { topic, replies, page } = thread;
+  const { versions } = index;
   const visible = replies.filter(r => r.visibility === "visible");
   const article = displayOf(topic.id);
   const lang = params.get("lang");
@@ -126,7 +152,7 @@ export async function shownTopicIndexing(db: Db, origin: string, thread: Thread,
       lang: entries.lang, langCode: entries.langCode, translated: replyTranslationLanguages(db, entries),
     }).from(entries).where(inArray(entries.id, foreign.map(reply => reply.id)))
     : foreign.map(({ lang, langCode }) => ({ lang, langCode, translated: [] }));
-  return topicIndexEditions(origin, topic, page, versions, sources).find(e => e.query === query)?.indexing ?? null;
+  return topicIndexEditions(origin, topic, page, index, sources).find(e => e.query === query)?.indexing ?? null;
 }
 
 export type IndexTranslation = {
@@ -162,11 +188,11 @@ export function topicIndexVersions(topic: IndexTopic, rows: readonly IndexTransl
   });
 }
 
-export async function loadTopicIndexVersions(db: Db, topics: readonly IndexTopic[]): Promise<Map<number, IndexableVersion[]>> {
+export async function loadTopicIndexVersions(db: Db, topics: readonly IndexCandidate[]): Promise<Map<number, TopicIndexVersions>> {
   const enabled = enabledLangs();
   const preview = previewLangs();
   const targets = enabled.filter(lang => !preview.includes(lang));
-  const rows = topics.length && targets.length ? await db.select({
+  const translationsQuery = topics.length && targets.length ? db.select({
     entryId: translations.entryId,
     lang: translations.lang,
     field: translations.field,
@@ -182,11 +208,15 @@ export async function loadTopicIndexVersions(db: Db, topics: readonly IndexTopic
     inArray(translations.lang, targets),
     inArray(translations.kind, SHOWN_KINDS),
   )) : [];
+  const [rows, excerpts] = await Promise.all([translationsQuery, previewExcerptTopics(db, topics, preview)]);
   const grouped = new Map<number, IndexTranslation[]>();
   for (const row of rows) {
     const group = grouped.get(row.entryId) ?? [];
     group.push(row);
     grouped.set(row.entryId, group);
   }
-  return new Map(topics.map(topic => [topic.id, topicIndexVersions(topic, grouped.get(topic.id) ?? [], enabled, preview)]));
+  return new Map(topics.map(topic => [topic.id, {
+    versions: topicIndexVersions(topic, grouped.get(topic.id) ?? [], enabled, preview),
+    hasPreviewExcerpt: excerpts.has(topic.id),
+  }]));
 }

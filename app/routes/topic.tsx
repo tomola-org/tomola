@@ -207,7 +207,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   const publicPage = topicVisible && !replies.some(r => r.visibility === "hidden")
     && (thread.page === 1 || replies.some(r => r.visibility === "visible"));
   const indexVersions = indexingOrigin && publicPage && isTopicIndexQuery(url.searchParams)
-    ? loadTopicIndexVersions(db, [{ ...topic, hasTitle: topic.title !== null }]).then(versions => versions.get(id) ?? [])
+    ? loadTopicIndexVersions(db, [{ ...topic, hasTitle: topic.title !== null }]).then(versions => versions.get(id))
     : null;
   // Return only fields needed by the UI, without raw body.
   // ?orig=<id>, ?tr=<id>, and ?old=<id> are link targets for switching versions without JavaScript.
@@ -353,7 +353,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     canTarget ? loadReplyLocations(db, [topic.id], [targetId], { lang: carriedLang }).then(rows => rows.get(targetId)) : undefined,
     postedNoticePromise,
     !showVillage ? null : showContinuation ? continuation?.village ?? null
-      : topicVillage(db, topic.id).then(value => value ? localizeVillage(db, value, langs) : null),
+      : topicVillage(db, topic.id).then(value => value ? localizeVillage(db, value, langs, { original: originalsOnly }) : null),
     publicReading() && topicVisible && !user
       ? topicShare(db, topic, url.search, originalsOnly || (indexingOrigin && !hasShareMarker) ? { shown: articleDisplay.shown, lang: displayLang } : undefined) : null,
     nushiPromise,
