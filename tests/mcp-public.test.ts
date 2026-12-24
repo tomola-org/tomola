@@ -11,7 +11,7 @@ import { handleMcpRequest, handlePublicMcpRequest } from "~/lib/mcp/server.serve
 import { buildGlossaryMarkdown } from "~/lib/md/glossary.server";
 import { mcpMarkdown, PRIVATE_RECORDS_RESPONSE } from "~/lib/mcp/output.server";
 import { NO_SCOPE } from "~/lib/roles.server";
-import { hitIpLimit, hitRateLimit, clearMemoryReadLimitsForTests, READ_RATE_LIMIT } from "~/lib/rate-limit.server";
+import { hitIpLimit, hitRateLimit, clearMemoryReadLimitsForTests, PUBLIC_READ_MINUTE_LIMIT, READ_RATE_LIMIT } from "~/lib/rate-limit.server";
 import { addMember, createTestDb } from "./helpers/db";
 
 const baseURL = "https://forum.example.org";
@@ -229,17 +229,25 @@ describe("anonymous MCP", () => {
     expect(member.status).toBe(401); expect(member.headers.get("www-authenticate")).toContain("/oauth-protected-resource/mcp");
   });
 
-  it("shares the anonymous IP allowance, counts protocol requests and failures, and isolates addresses", async () => {
+  it("shares the anonymous IP allowance, counts protocol requests and failures, and isolates addresses", async ({ onTestFinished }) => {
+    vi.setSystemTime(Date.now());
+    onTestFinished(() => { vi.useRealTimers(); });
     const headers = new Headers({ "x-forwarded-for": "192.0.2.40" });
-    for (let i = 0; i < READ_RATE_LIMIT.limit - 2; i++) await hitIpLimit(db, headers, "public-read");
+    const hourlyRemaining = READ_RATE_LIMIT.limit - PUBLIC_READ_MINUTE_LIMIT.limit;
+    for (let i = 0; i < PUBLIC_READ_MINUTE_LIMIT.limit - 2; i++) await hitIpLimit(db, headers, "public-read");
     const list = await publicRpc("tools/list");
-    expect(list.status).toBe(200); expect(list.headers.get("x-ratelimit-remaining")).toBe("1");
+    expect(list.status).toBe(200);
+    expect(list.headers.get("x-ratelimit-limit")).toBe(String(READ_RATE_LIMIT.limit));
+    expect(list.headers.get("x-ratelimit-remaining")).toBe(String(hourlyRemaining + 1));
     const unknown = await publicCall("tomola_draft_create");
-    expect(unknown.headers.get("x-ratelimit-remaining")).toBe("0");
+    expect(unknown.headers.get("x-ratelimit-remaining")).toBe(String(hourlyRemaining));
     const denied = await publicRpc("tools/list");
-    expect(denied.status).toBe(429); expect(denied.headers.get("retry-after")).toMatch(/^\d+$/);
+    expect(denied.status).toBe(429);
+    expect(Number(denied.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(Number(denied.headers.get("retry-after"))).toBeLessThanOrEqual(60);
     expect(denied.headers.get("www-authenticate")).toBeNull();
-    expect(denied.headers.get("x-ratelimit-limit")).toBe(String(READ_RATE_LIMIT.limit));
+    expect(denied.headers.get("x-ratelimit-limit")).toBe(String(PUBLIC_READ_MINUTE_LIMIT.limit));
+    expect(await denied.json()).toEqual({ error: "rate_limited" });
     expect((await publicRpc("tools/list", {}, { headers: { "x-forwarded-for": "192.0.2.41" } })).status).toBe(200);
     expect((await hitIpLimit(db, headers, "public-read"))?.allowed).toBe(false);
   });

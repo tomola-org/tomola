@@ -2,7 +2,7 @@
 
 tomola is the server software. Connect to the URL of the site you use; example hosts below are placeholders, not a single service required by the software. Client products and their account settings are supplied by their respective providers.
 
-For public reading without a login, use `https://<tomola host>/mcp/public`. It offers only `tomola_latest`, `tomola_thread` and `tomola_privacy`, shares the anonymous reading limit of 600 requests per IP per hour, and is unavailable when `PUBLIC_READING` is disabled. The MCP tool `tomola_glossary` requires the member endpoint. For current terms, translation candidates and notes without signing in, use `/glossary`, `/glossary.md` or `/glossary.txt` when public reading is enabled.
+For public reading without a login, use `https://<tomola host>/mcp/public`. It offers only `tomola_latest`, `tomola_thread` and `tomola_privacy`, shares the anonymous reading limits of 120 requests per minute and 600 per hour per IP, and is unavailable when `PUBLIC_READING` is disabled. The MCP tool `tomola_glossary` requires the member endpoint. For current terms, translation candidates and notes without signing in, use `/glossary`, `/glossary.md` or `/glossary.txt` when public reading is enabled.
 
 Members use only `https://<tomola host>/mcp` for reading and drafts. With an OAuth connection, you log in in a browser and check the client ID, the declared name, the website and the permissions. The name is self-declared and may claim to be another service. The read permission is `read`, the draft permission is `draft`, and keeping the connection is `offline_access`. Clients registered with the `refresh_token` grant and allowed `offline_access` are offered a persistent connection at consent even if they request only resource scopes.
 

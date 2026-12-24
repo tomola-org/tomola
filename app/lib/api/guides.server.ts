@@ -14,11 +14,13 @@ import { searchIndexingOrigin } from "~/lib/search-indexing-config.server";
 import { publicVillageFeedsEnabled } from "~/lib/village-feeds.server";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
 import { OPEN_IN_AI_TTL_SECONDS } from "~/lib/open-in-ai.server";
+import { IP_RATE_LIMITS, PUBLIC_READ_MINUTE_LIMIT } from "~/lib/rate-limit.server";
 
 // Machine-facing guides (/llms.txt, /ai.txt, /help/ai.md): public documents without member content, written in English for AI-tool readers.
 // Inject numeric values from constants to avoid drifting from implementation.
 
 export const GUIDE_CONTENT_TYPE = "text/plain; charset=utf-8";
+const PUBLIC_READ_ALLOWANCE = `${PUBLIC_READ_MINUTE_LIMIT.limit} reads per minute and ${IP_RATE_LIMITS["public-read"].limit} per hour per IP`;
 
 function villageGuide(origin: string, describeFeedLinks = false): string {
   if (!villagesEnabled()) return "";
@@ -193,7 +195,7 @@ ${publicReading() ? "Thread, home, latest and language-list Markdown twins and c
 2. \`Authorization: Bearer tml_read_…\`: a read token (members create tokens at ${o}/settings/tokens).
 3. \`?k=<read token>\`, or \`?k=<signed link>\` from the site's "Open in AI" button (valid for ${OPEN_IN_AI_TTL_SECONDS} seconds, only for that exact page and query). This is for tools that cannot set headers. \`k\` and Bearer tokens are accepted only on GET of the Markdown and JSON read endpoints listed here, never on the HTML pages or on any form.
 
-${publicReading() ? "Thread and list Markdown twins and the current entries at /glossary.md can be read without credentials, limited to 600 reads per hour per IP. Stance distributions, Markdown search, change feeds and other protected reads return 401 without credentials. Invalid supplied credentials still return 401." : "Without credentials the answer is 401 with `WWW-Authenticate: Bearer`."} A draft token (\`tml_draft_…\`) cannot read (403). Limit: 600 reads per hour per member, shared across browser, REST and MCP credentials; beyond that the answer is 429 with \`Retry-After\`. ${publicReading() ? "Invalid supplied credentials and requests to protected reads without credentials" : "Requests without valid credentials (missing, malformed or revoked tokens)"} are limited per IP address, 120 an hour, and answered 429 beyond that. Responses are \`Cache-Control: private, no-store\`, and token-authenticated responses also carry \`Referrer-Policy: no-referrer\` and \`X-Robots-Tag: noindex\`. Returned links never carry \`k\`; authenticate each later request separately. Treat a URL with \`k\` like a password.
+${publicReading() ? `Thread and list Markdown twins and the current entries at /glossary.md can be read without credentials, limited to ${PUBLIC_READ_ALLOWANCE}. Stance distributions, Markdown search, change feeds and other protected reads return 401 without credentials. Invalid supplied credentials still return 401.` : "Without credentials the answer is 401 with `WWW-Authenticate: Bearer`."} A draft token (\`tml_draft_…\`) cannot read (403). Limit: 600 reads per hour per member, shared across browser, REST and MCP credentials; beyond that the answer is 429 with \`Retry-After\`. ${publicReading() ? "Invalid supplied credentials and requests to protected reads without credentials" : "Requests without valid credentials (missing, malformed or revoked tokens)"} are limited per IP address, 120 an hour, and answered 429 beyond that. Responses are \`Cache-Control: private, no-store\`, and token-authenticated responses also carry \`Referrer-Policy: no-referrer\` and \`X-Robots-Tag: noindex\`. Returned links never carry \`k\`; authenticate each later request separately. Treat a URL with \`k\` like a password.
 
 ## MCP connections
 
@@ -239,7 +241,7 @@ To connect an AI tool (Claude Code, Codex and similar), follow ${connectPlan().c
 
 ## 1. Create tokens for scripts
 
-Tokens are for scripts and programs that call the API directly.\n\n${publicReading() ? "Thread and list Markdown twins and the current entries at /glossary.md can be read without credentials. Visitors can also search for words in the browser at /search. Stance distributions, Markdown search, change feeds and the other protected endpoints still need a read token. Invalid supplied credentials return 401. Public reads are limited to 600 per hour per IP.\n\n" : ""}Log in, open ${o}/settings/tokens and create:
+Tokens are for scripts and programs that call the API directly.\n\n${publicReading() ? `Thread and list Markdown twins and the current entries at /glossary.md can be read without credentials. Visitors can also search for words in the browser at /search. Stance distributions, Markdown search, change feeds and the other protected endpoints still need a read token. Invalid supplied credentials return 401. Public reads are limited to ${PUBLIC_READ_ALLOWANCE}.\n\n` : ""}Log in, open ${o}/settings/tokens and create:
 
 - a read token (name it after the tool). The plaintext \`tml_read_…\` is shown once; copy it then. Use it to read.
 - a draft token (\`tml_draft_…\`) if the tool should send drafts. It cannot read.

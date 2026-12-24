@@ -267,6 +267,15 @@ describe("public guides", () => {
     expect(text).toContain("members-only");
   });
 
+  it("documents both anonymous read limits in the Markdown and MCP guides", async () => {
+    vi.stubEnv("PUBLIC_READING", "1");
+    for (const path of ["/llms.txt", "/help/ai.md"]) {
+      expect(await (await get(path)).text()).toContain("120 reads per minute and 600 per hour per IP");
+    }
+    const { mcpConnectionGuide } = await import("~/lib/mcp/guide.server");
+    expect(mcpConnectionGuide()).toContain("120 requests per minute and 600 per hour per IP");
+  });
+
   it("/help/ai.md has curl examples for reading and for creating drafts, the token steps and the approval flow", async () => {
     const text = await (await get("/help/ai.md")).text();
     for (const needle of ["/settings/tokens", "curl -H \"Authorization: Bearer $READ_TOKEN\"", "/latest.md", "/t/1042.md?lang=en", "curl -X POST \"$TOMOLA/api/drafts\"", "Authorization: Bearer $DRAFT_TOKEN", "Content-Type: text/markdown", "approve_url", "Publish", "413", "415", "429", "machine", "human_edited", "asks_stance: true", "/latest.md?asks=1", "invalid_stance_tag", "/glossary.md?to=ja", "/glossary.yaml", "a short remark: a topic without a title", "a question always has a title", "required when `asks_stance` is true", "$TOMOLA/following.md"]) {

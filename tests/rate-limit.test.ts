@@ -1,9 +1,37 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { rateLimits } from "~/lib/db/schema";
-import { cleanupExpiredLimits, DRAFT_RATE_LIMIT, hitRateLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
+import { cleanupExpiredLimits, DRAFT_RATE_LIMIT, hitIpLimit, hitRateLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
 import { createTestDb } from "./helpers/db";
 
 const t0 = new Date("2026-10-01T10:15:30Z");
+
+describe("anonymous read windows", () => {
+  it("charges only requests admitted by the minute window to the hourly window", async ({ onTestFinished }) => {
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    const db = await createTestDb();
+    const headers = new Headers({ "x-forwarded-for": "192.0.2.60" });
+    const hit = (at: Date) => hitIpLimit(db, headers, "public-read", at);
+
+    for (let i = 1; i <= 120; i++) {
+      expect(await hit(t0)).toMatchObject({ allowed: true, count: i, limit: 600, remaining: 600 - i });
+    }
+    expect(await hit(t0)).toMatchObject({ allowed: false, limit: 120, remaining: 0, retryAfterSeconds: 30, resetAt: new Date("2026-10-01T10:16:00Z") });
+    expect((await hit(t0))?.allowed).toBe(false);
+
+    const nextMinute = Date.parse("2026-10-01T10:16:00Z");
+    for (let minute = 0; minute < 4; minute++) {
+      const now = new Date(nextMinute + minute * 60_000);
+      for (let i = 1; i <= 120; i++) {
+        expect(await hit(now)).toMatchObject({ allowed: true, count: (minute + 1) * 120 + i, limit: 600 });
+      }
+    }
+    const after600 = new Date("2026-10-01T10:20:00Z");
+    expect(await hit(after600)).toMatchObject({ allowed: false, count: 601, limit: 600, remaining: 0, retryAfterSeconds: 2400, resetAt: new Date("2026-10-01T11:00:00Z") });
+    expect(await hit(after600)).toMatchObject({ allowed: false, count: 602, limit: 600 });
+    expect(await hit(new Date("2026-10-01T11:00:00Z"))).toMatchObject({ allowed: true, count: 1, limit: 600 });
+  });
+});
 
 describe("hitRateLimit (fixed window in the database)", () => {
   it("has the API's default limits", () => {

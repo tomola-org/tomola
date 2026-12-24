@@ -389,14 +389,16 @@ describe("browser-only route", () => {
     expect(await h.outcome(() => post(id, { intent: "status" }))).toMatchObject({ status: 200 });
     expect(await h.outcome(() => post(id, { intent: "seen" }))).toMatchObject({ status: 429 });
   });
-  it("keeps anonymous translation POSTs out of the ordinary public-read budget, including at its limit", async () => {
+  it("keeps anonymous translation POSTs out of the ordinary public-read budget, including at its limit", async ({ onTestFinished }) => {
     const id = await seed(); vi.stubEnv("PUBLIC_READING", "1");
     const { getReader } = await import("~/lib/auth/session.server");
-    const { hitPublicReadLimit } = await import("~/lib/rate-limit.server");
+    const { hitPublicReadLimit, PUBLIC_READ_MINUTE_LIMIT } = await import("~/lib/rate-limit.server");
     vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+    vi.setSystemTime(Date.now());
+    onTestFinished(() => { vi.useRealTimers(); });
     const headers = { "x-forwarded-for": "192.0.2.81" };
     const read = () => h.request(`/t/${id}`, { headers });
-    for (let n = 0; n < 599; n++) await hitPublicReadLimit(h.db, read());
+    for (let n = 0; n < PUBLIC_READ_MINUTE_LIMIT.limit - 1; n++) await hitPublicReadLimit(h.db, read());
     for (const intent of ["request", "status", "seen"] as const) expect(await h.outcome(() => post(id, { intent, headers }))).toMatchObject({ status: 200 });
     expect(await h.outcome(() => getReader(read()))).toMatchObject({ status: 200 });
     expect(await h.outcome(() => post(id, { intent: "status", headers }))).toMatchObject({ status: 200 });

@@ -5,7 +5,7 @@ import { entries, profiles, translations, villageMembers, villages } from "~/lib
 import { createTopic } from "~/lib/entries.server";
 import * as feeds from "~/lib/feeds.server";
 import * as plainText from "~/lib/plain-text.server";
-import { hitMemoryReadLimit, READ_RATE_LIMIT } from "~/lib/rate-limit.server";
+import { hitIpLimit, PUBLIC_READ_MINUTE_LIMIT } from "~/lib/rate-limit.server";
 import { serveVillageMd, villageMdMiddleware } from "~/lib/md/twin.server";
 import { loader as feedLoader } from "~/routes/feed";
 import { parseBlocks } from "./helpers/md";
@@ -189,14 +189,17 @@ describe("public village embeds", () => {
   it("has the exact framing policy, no cookies, and no cache for public content or errors", async () => {
     const rateLimited = await (async () => {
       vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+      vi.setSystemTime(Date.now());
       try {
         const ip = "192.0.2.15";
-        for (let i = 0; i < READ_RATE_LIMIT.limit; i++) hitMemoryReadLimit(h.db, `ip:public-read:${ip}`, READ_RATE_LIMIT);
+        const headers = new Headers({ "X-Forwarded-For": ip });
+        for (let i = 0; i < PUBLIC_READ_MINUTE_LIMIT.limit; i++) await hitIpLimit(h.db, headers, "public-read");
         const response = await requestEmbed(slug, "", { headers: { "X-Forwarded-For": ip, Cookie: "better-auth.session_token=ignored" } });
         expect(response.headers.get("retry-after")).toBeTruthy();
+        expect(response.headers.get("x-ratelimit-limit")).toBe(String(PUBLIC_READ_MINUTE_LIMIT.limit));
         expect((await requestEmbed(slug, "", { headers: { "X-Forwarded-For": "192.0.2.16" } })).status).toBe(200);
         return response;
-      } finally { vi.stubEnv("TRUSTED_PROXY_HOPS", "0"); }
+      } finally { vi.useRealTimers(); vi.stubEnv("TRUSTED_PROXY_HOPS", "0"); }
     })();
     const load = vi.spyOn(feeds, "loadFeedItems").mockRejectedValueOnce(new Error("Fixture failure"));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

@@ -204,6 +204,10 @@ export function translationReadLimitKey(userId: string, scope: "pairs" | "calls"
   return `member:translation-read:${scope}:${createHmac("sha256", key).update(userId, "utf8").digest("hex")}`;
 }
 
+// Keep one source from spending its whole hourly allowance in seconds and slowing pages for everyone. The cap is above what ordinary
+// readers sharing a connection use in a minute. It applies together with the hourly public-read limit below.
+export const PUBLIC_READ_MINUTE_LIMIT: RateLimitRule = { limit: 120, windowSeconds: 60 };
+
 // Per-IP limits using clientAddress (app/lib/http/client-ip.server.ts). Without an IP, e.g. first hookless dev request, return null and skip limiting.
 // Separate counters per name, keyed ip:<name>:<IP>.
 export const IP_RATE_LIMITS = {
@@ -218,9 +222,16 @@ export type IpLimitName = keyof typeof IP_RATE_LIMITS;
 export async function hitIpLimit(db: Db, source: Request | Headers, name: IpLimitName, now?: Date): Promise<RateLimitResult | null> {
   const ip = clientAddress(source);
   if (ip === null) return null;
-  return name === "public-read" || name === "public-search"
-    ? hitMemoryReadLimit(db, `ip:${name}:${ip}`, IP_RATE_LIMITS[name], now)
-    : hitRateLimit(db, { key: `ip:${name}:${ip}`, ...IP_RATE_LIMITS[name], now });
+  const key = `ip:${name}:${ip}`;
+  if (name === "public-read") {
+    const at = now ?? new Date();
+    // Requests refused by the minute window do not consume the hourly allowance.
+    const minute = hitMemoryReadLimit(db, `ip:public-read-minute:${ip}`, PUBLIC_READ_MINUTE_LIMIT, at);
+    if (!minute.allowed) return minute;
+    return hitMemoryReadLimit(db, key, IP_RATE_LIMITS[name], at);
+  }
+  if (name === "public-search") return hitMemoryReadLimit(db, key, IP_RATE_LIMITS[name], now);
+  return hitRateLimit(db, { key, ...IP_RATE_LIMITS[name], now });
 }
 
 // Layouts, page loaders and Markdown share one count for the same Request.

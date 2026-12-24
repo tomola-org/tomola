@@ -1,4 +1,4 @@
-import { hitIpLimit } from "~/lib/rate-limit.server";
+import { hitIpLimit, PUBLIC_READ_MINUTE_LIMIT, READ_RATE_LIMIT } from "~/lib/rate-limit.server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { createElement, type ComponentType } from "react";
@@ -374,8 +374,11 @@ describe("public Markdown authentication", () => {
 });
 
 describe("public read limits", () => {
-  it("counts one shared request once and shares the IP cap with Markdown twins", async () => {
+  it("counts a shared request once and shares the minute limit across anonymous reading routes", async ({ onTestFinished }) => {
     vi.stubEnv("PUBLIC_READING", "1"); vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+    const now = Date.now();
+    vi.setSystemTime(now);
+    onTestFinished(() => { vi.useRealTimers(); vi.stubEnv("TRUSTED_PROXY_HOPS", ""); });
     const layout = await import("~/routes/member-layout");
     const home = await import("~/routes/home");
     const request = h.request("/", { headers: { "x-forwarded-for": "192.0.2.80" } });
@@ -385,12 +388,21 @@ describe("public read limits", () => {
     expect(await h.db.select().from(rateLimits).where(eq(rateLimits.key, "ip:public-read:192.0.2.80"))).toEqual([]);
     // The next hit is number two: parent and child shared exactly one count.
     expect((await hitIpLimit(h.db, request, "public-read"))?.count).toBe(2);
-    for (let i = 2; i < 598; i++) await hitIpLimit(h.db, request, "public-read");
+    for (let i = 2; i < PUBLIC_READ_MINUTE_LIMIT.limit - 2; i++) await hitIpLimit(h.db, request, "public-read");
     const get = (path: string) => h.request(path, { headers: { "x-forwarded-for": "192.0.2.80" } });
     expect((await serveListMd(get("/home.md"), { kind: "home" })).status).toBe(200);
-    expect((await serveAreaMd(get("/a/ja.md"), "ja")).status).toBe(200);
+    const lastAllowed = await serveAreaMd(get("/a/ja.md"), "ja");
+    expect(lastAllowed.status).toBe(200);
+    expect(lastAllowed.headers.get("x-ratelimit-limit")).toBe(String(READ_RATE_LIMIT.limit));
+    expect(lastAllowed.headers.get("x-ratelimit-remaining")).toBe(String(READ_RATE_LIMIT.limit - PUBLIC_READ_MINUTE_LIMIT.limit));
+    expect(lastAllowed.headers.get("retry-after")).toBeNull();
     const refused = await serveThreadMd(get(`/t/${ids.topic}.md`), String(ids.topic));
-    expect(refused.status).toBe(429); expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    const minuteReset = (Math.floor(now / 60_000) + 1) * 60_000;
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe(String(Math.ceil((minuteReset - now) / 1000)));
+    expect(refused.headers.get("x-ratelimit-limit")).toBe(String(PUBLIC_READ_MINUTE_LIMIT.limit));
+    expect(refused.headers.get("x-ratelimit-remaining")).toBe("0");
+    expect(refused.headers.get("x-ratelimit-reset")).toBe(String(minuteReset / 1000));
     expect((await h.outcome(async () => (await home.loader(h.args(get("/")))))).status).toBe(429);
     const glossary = await import("~/routes/glossary");
     expect((await h.outcome(() => glossary.loader(h.args(get("/glossary"))))).status).toBe(429);
@@ -400,6 +412,9 @@ describe("public read limits", () => {
     const rss = await import("~/routes/feed");
     expect((await rss.loader(h.args(get("/u/writer/feed.xml"), { handle: "writer" }))).status).toBe(429);
     expect((await h.outcome(async () => (await home.loader(h.args(h.request("/", { headers: { "x-forwarded-for": "192.0.2.81" } })))))).status).toBe(200);
-    vi.stubEnv("TRUSTED_PROXY_HOPS", "");
+    expect((await h.outcome(() => home.loader(h.args(h.request("/", { as: "reader", headers: { "x-forwarded-for": "192.0.2.80" } }))))).status).toBe(200);
+
+    vi.setSystemTime(minuteReset);
+    expect((await serveThreadMd(get(`/t/${ids.topic}.md`), String(ids.topic))).status).toBe(200);
   });
 });

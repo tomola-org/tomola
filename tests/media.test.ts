@@ -4,7 +4,7 @@ import path from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import sharp from "sharp";
 import { count, eq, inArray } from "drizzle-orm";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Db } from "~/lib/db/client.server";
 import { entries, entryMedia, media, moderationActions, profiles, rateLimits, roles, translations } from "~/lib/db/schema";
 import { readMediaForm, rewriteMedia, withMediaSlot } from "~/lib/media-processing.server";
@@ -13,7 +13,7 @@ import { MEDIA_LIMITS, mediaPath } from "~/lib/media";
 import { action } from "~/routes/media-upload";
 import { loader } from "~/routes/media-file";
 import { exportSite } from "~/lib/site-export.server";
-import { clearMemoryReadLimitsForTests, hitIpLimit, hitRateLimit, READ_RATE_LIMIT } from "~/lib/rate-limit.server";
+import { clearMemoryReadLimitsForTests, hitIpLimit, hitRateLimit, PUBLIC_READ_MINUTE_LIMIT, READ_RATE_LIMIT } from "~/lib/rate-limit.server";
 import { renderMarkdown } from "~/lib/markdown.server";
 import { createReply, createTopic, editEntry } from "~/lib/entries.server";
 import { checkStructure } from "~/lib/llm/structure.server";
@@ -406,13 +406,16 @@ describe("storage, writer and reader boundaries", () => {
     expect(await db.select().from(rateLimits).where(eq(rateLimits.key, pageKey))).toHaveLength(0);
     const [imageCounter] = await db.select().from(rateLimits).where(eq(rateLimits.key, imageKey));
     expect(imageCounter.count).toBe(20);
+    vi.setSystemTime(Date.now());
+    onTestFinished(() => { vi.useRealTimers(); });
     await getReader(new Request(origin + "/t/1", { headers }));
     const pageHit = () => publicReader
       ? hitIpLimit(db, new Request(origin + "/t/1", { headers }), "public-read")
       : hitRateLimit(db, { key: pageKey, ...READ_RATE_LIMIT });
     expect((await pageHit())?.count).toBe(2);
     expect((await db.select().from(rateLimits).where(eq(rateLimits.key, imageKey)))[0].count).toBe(20);
-    for (let i = 2; i < READ_RATE_LIMIT.limit; i++) await pageHit();
+    const pageLimit = publicReader ? PUBLIC_READ_MINUTE_LIMIT.limit : READ_RATE_LIMIT.limit;
+    for (let i = 2; i < pageLimit; i++) expect((await pageHit())?.allowed).toBe(true);
     const response = await fetchImage(saved.url, headers);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
