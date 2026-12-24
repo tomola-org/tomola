@@ -1,4 +1,5 @@
 import { LANGS } from "~/lib/languages";
+import { IP_RATE_LIMITS, PUBLIC_READ_MINUTE_LIMIT } from "~/lib/rate-limit.server";
 import { operatorDocument } from "~/lib/operator-config.server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DRAFT_ISSUE_KINDS } from "~/lib/draft-issues";
@@ -285,6 +286,29 @@ describe("public guides", () => {
 });
 
 describe("/api/openapi.json", () => {
+  it.each(["", "1"])("reports anonymous read limits only on eligible paths (PUBLIC_READING=%s)", async setting => {
+    vi.stubEnv("PUBLIC_READING", setting);
+    vi.stubEnv("VILLAGES", "1");
+    try {
+      const { paths } = await (await get("/api/openapi.json")).json();
+      const publicPaths = [
+        "/t/{id}.md", "/latest.md", "/home.md", "/a/{lang}.md", "/glossary.md",
+        "/villages.md", "/villages.txt", "/v/{slug}.md", "/v/{slug}.txt",
+      ];
+      const minute = new RegExp(`\\b${PUBLIC_READ_MINUTE_LIMIT.limit}\\b[^.]*\\bminute\\b`, "i");
+      const hour = new RegExp(`\\b${IP_RATE_LIMITS["public-read"].limit}\\b[^.]*\\bhour\\b[^.]*\\bIP\\b`, "i");
+      const advertised = Object.keys(paths).filter(path => {
+        const description: string = paths[path].get?.responses["429"]?.description ?? "";
+        const start = description.search(minute);
+        if (start < 0) return false;
+        // The member allowance earlier in the description has its own hourly limit.
+        expect(description.slice(start), path).toMatch(hour);
+        return true;
+      });
+      expect(advertised.sort()).toEqual(setting === "1" ? publicPaths.sort() : []);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it.each(["", "1"])("matches public-reading authentication only on public Markdown paths (PUBLIC_READING=%s)", async setting => {
     vi.stubEnv("PUBLIC_READING", setting);
     try {

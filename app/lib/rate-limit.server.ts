@@ -225,10 +225,10 @@ export async function hitIpLimit(db: Db, source: Request | Headers, name: IpLimi
   const key = `ip:${name}:${ip}`;
   if (name === "public-read") {
     const at = now ?? new Date();
-    // Requests refused by the minute window do not consume the hourly allowance.
     const minute = hitMemoryReadLimit(db, `ip:public-read-minute:${ip}`, PUBLIC_READ_MINUTE_LIMIT, at);
-    if (!minute.allowed) return minute;
-    return hitMemoryReadLimit(db, key, IP_RATE_LIMITS[name], at);
+    // On a minute refusal, check the hourly reset without consuming another read.
+    const hour = checkMemoryReadLimit(db, key, IP_RATE_LIMITS[name], at, minute.allowed);
+    return !minute.allowed && hour.allowed ? minute : hour;
   }
   if (name === "public-search") return hitMemoryReadLimit(db, key, IP_RATE_LIMITS[name], now);
   return hitRateLimit(db, { key, ...IP_RATE_LIMITS[name], now });
@@ -259,6 +259,10 @@ export function rateLimitHeaders(result: RateLimitResult): Record<string, string
 // Read limits are process-local. Databases remain isolated in tests and embedded deployments.
 const memoryReads = new WeakMap<Db, Map<string, { count: number; reset: number }>>();
 export function hitMemoryReadLimit(db: Db, key: string, rule: RateLimitRule, now = new Date()): RateLimitResult {
+  return checkMemoryReadLimit(db, key, rule, now, true);
+}
+
+function checkMemoryReadLimit(db: Db, key: string, rule: RateLimitRule, now: Date, charge: boolean): RateLimitResult {
   let counters = memoryReads.get(db);
   if (!counters) { counters = new Map(); memoryReads.set(db, counters); }
   const time = now.getTime(), windowMs = rule.windowSeconds * 1000;
@@ -271,9 +275,8 @@ export function hitMemoryReadLimit(db: Db, key: string, rule: RateLimitRule, now
   }
   const previous = counters.get(key);
   const count = previous?.reset === reset ? Math.min(previous.count + 1, Number.MAX_SAFE_INTEGER) : 1;
-  counters.set(key, { count, reset });
-  const allowed = count <= rule.limit;
-  return { allowed, count, limit: rule.limit, remaining: Math.max(0, rule.limit - count), resetAt: new Date(reset), retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((reset - time) / 1000)) };
+  if (charge) counters.set(key, { count, reset });
+  return rateLimitResult(rule.limit, count, new Date(reset), now);
 }
 const memorySweeps = new WeakMap<Db, number>();
 

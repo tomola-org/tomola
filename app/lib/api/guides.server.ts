@@ -20,7 +20,7 @@ import { IP_RATE_LIMITS, PUBLIC_READ_MINUTE_LIMIT } from "~/lib/rate-limit.serve
 // Inject numeric values from constants to avoid drifting from implementation.
 
 export const GUIDE_CONTENT_TYPE = "text/plain; charset=utf-8";
-const PUBLIC_READ_ALLOWANCE = `${PUBLIC_READ_MINUTE_LIMIT.limit} reads per minute and ${IP_RATE_LIMITS["public-read"].limit} per hour per IP`;
+export const PUBLIC_READ_ALLOWANCE = `${PUBLIC_READ_MINUTE_LIMIT.limit} reads per minute and ${IP_RATE_LIMITS["public-read"].limit} per hour per IP`;
 
 function villageGuide(origin: string, describeFeedLinks = false): string {
   if (!villagesEnabled()) return "";

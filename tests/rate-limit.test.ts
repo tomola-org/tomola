@@ -26,6 +26,12 @@ describe("anonymous read windows", () => {
         expect(await hit(now)).toMatchObject({ allowed: true, count: (minute + 1) * 120 + i, limit: 600 });
       }
     }
+    const both = await hit(new Date("2026-10-01T10:19:30Z"));
+    expect(both).toMatchObject({ allowed: false, limit: 600, remaining: 0, retryAfterSeconds: 2430, resetAt: new Date("2026-10-01T11:00:00Z") });
+    expect(rateLimitHeaders(both!)).toMatchObject({
+      "X-RateLimit-Limit": "600", "X-RateLimit-Reset": String(Date.parse("2026-10-01T11:00:00Z") / 1000), "Retry-After": "2430",
+    });
+    // The minute refusal above did not advance the hourly count.
     const after600 = new Date("2026-10-01T10:20:00Z");
     expect(await hit(after600)).toMatchObject({ allowed: false, count: 601, limit: 600, remaining: 0, retryAfterSeconds: 2400, resetAt: new Date("2026-10-01T11:00:00Z") });
     expect(await hit(after600)).toMatchObject({ allowed: false, count: 602, limit: 600 });

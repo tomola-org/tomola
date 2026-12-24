@@ -2,6 +2,8 @@ import { MAX_DRAFT_BYTES } from "./drafts-api.server";
 import { MEDIA_LIMITS } from "~/lib/media";
 import { DRAFT_ISSUE_KINDS } from "~/lib/draft-issues";
 import { DRAFT_RESPONSE_GUIDE } from "./draft-response-guide";
+import { PUBLIC_READ_ALLOWANCE } from "./guides.server";
+import { ANON_IP_LIMIT, READ_RATE_LIMIT } from "~/lib/rate-limit.server";
 import { LANGS, SOURCE_LANGS } from "~/lib/languages";
 import { MEMBER_EXPORT_VERSION } from "~/lib/exports.server";
 import { siteUrl } from "~/lib/md/urls.server";
@@ -19,7 +21,7 @@ const errorResponse = (description: string) => ({
   content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } }, "text/plain": { schema: { type: "string" } } },
 });
 
-const readResponses = (description: string, contentType = "text/plain") => ({
+const readResponses = (description: string, contentType = "text/plain", allowPublic = false) => ({
   "200": {
     description,
     headers: {
@@ -32,7 +34,11 @@ const readResponses = (description: string, contentType = "text/plain") => ({
   "401": { ...errorResponse("No or invalid credentials."), headers: { "WWW-Authenticate": { schema: { type: "string", examples: ['Bearer realm="tomola"'] } } } },
   "403": errorResponse("A draft token cannot read (wrong_token_kind), or the account has not finished signing up."),
   "404": errorResponse("Not found."),
-  "429": { ...errorResponse("More than 600 reads in an hour with this token (or member), or more than 120 requests an hour from one IP address without valid credentials."), headers: { "Retry-After": { schema: { type: "integer" } } } },
+  "429": {
+    ...errorResponse(`More than ${READ_RATE_LIMIT.limit} reads in an hour with this token (or member), or more than ${ANON_IP_LIMIT.limit} requests an hour from one IP address ${allowPublic ? "with invalid" : "without valid"} credentials.`
+      + (allowPublic ? ` Public reads without credentials are limited to ${PUBLIC_READ_ALLOWANCE}.` : "")),
+    headers: { "Retry-After": { schema: { type: "integer" } } },
+  },
 });
 
 const query = (name: string, description: string, schema: object) => ({ name, in: "query", required: false, description, schema });
@@ -45,7 +51,9 @@ const orderParam = query("order", "created: new posts first (the default of the 
 const kParam = query("k", "Read token, or a signed link from the Open in AI button. Only for tools that cannot set headers.", { type: "string" });
 
 export function openApiDocument(): Record<string, unknown> {
-  const publicReadSecurity = publicReading() ? [...readSecurity, {}] : readSecurity;
+  const allowPublic = publicReading();
+  const publicReadSecurity = allowPublic ? [...readSecurity, {}] : readSecurity;
+  const publicReadResponses = (description: string) => readResponses(description, "text/plain", allowPublic);
   return {
     openapi: "3.1.0",
     info: {
@@ -90,7 +98,7 @@ export function openApiDocument(): Record<string, unknown> {
             "Originals are always included, with available translations in the member's default translation language or the lang override after each post (a translation block has status machine or human_edited and, when readers have reported it, report: open, or retranslated after it was redone once with a higher model). Replies are paged by 100. Each post has insightful (the total number of members who pressed Insightful) and insightful_langs (from how many languages they come); no counts per language are given. A question (a topic with asks_stance: true) also carries alt_of (when it is another way of asking an earlier question), alternatives (the other ways of asking it) and, at the end of page 1, a block listing the replies marked objection; replies to a question may carry stance_tag.",
           security: publicReadSecurity,
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer", minimum: 1 } }, pageParam, threadLangParam, query("sentences", "1 adds the sentence IDs of each original to its frontmatter.", { type: "string", enum: ["1"] }), kParam],
-          responses: readResponses("Markdown: an overview block (type index: replies_readable, reply_langs = number of original languages, page, pages, replies_on_page, next; counts only replies readable now, not proof of what any reader processed), a frontmatter block and text per post, then a paging block. A post matching a fixed rule carries unicode_review_reasons (bidi_control or tag_characters): a candidate for a person to check, not a finding. Reading this way never marks notifications as read or moves unread positions (the ordinary pages in a browser still do, for a person or an AI driving one; the o= receipt of an Open in AI link is separate). Originals list displayable translation languages in translations and enabled target languages without a displayable translation in translations_pending, excluding the original language. While translation is stopped, such an original also carries translations_pending_reason: unavailable (no date). Translation blocks identify status and mark older human translations with stale: true."),
+          responses: publicReadResponses("Markdown: an overview block (type index: replies_readable, reply_langs = number of original languages, page, pages, replies_on_page, next; counts only replies readable now, not proof of what any reader processed), a frontmatter block and text per post, then a paging block. A post matching a fixed rule carries unicode_review_reasons (bidi_control or tag_characters): a candidate for a person to check, not a finding. Reading this way never marks notifications as read or moves unread positions (the ordinary pages in a browser still do, for a person or an AI driving one; the o= receipt of an Open in AI link is separate). Originals list displayable translation languages in translations and enabled target languages without a displayable translation in translations_pending, excluding the original language. While translation is stopped, such an original also carries translations_pending_reason: unavailable (no date). Translation blocks identify status and mark older human translations with stale: true."),
         },
       },
       "/t/{id}/stances.md": {
@@ -104,10 +112,10 @@ export function openApiDocument(): Record<string, unknown> {
         },
       },
       "/latest.md": {
-        get: { summary: "Latest topics as Markdown (also /latest.txt)", security: publicReadSecurity, parameters: [pageParam, langParam, asksParam, longParam, orderParam, kParam], responses: readResponses("A list of topics.") },
+        get: { summary: "Latest topics as Markdown (also /latest.txt)", security: publicReadSecurity, parameters: [pageParam, langParam, asksParam, longParam, orderParam, kParam], responses: publicReadResponses("A list of topics.") },
       },
       "/home.md": {
-        get: { summary: "Home: the topics of every language, newest posts first (also /home.txt)", description: "The default home uses the full scope. Following requires a member session, read token or valid delegation link and is available when villages are enabled.", security: publicReadSecurity, parameters: [pageParam, langParam, asksParam, longParam, orderParam, query("scope", "Home scope. Following includes the member’s own public topics and public topics from followed members and villages.", { type: "string", enum: ["all", "following"] }), kParam], responses: readResponses("An index of topics (no bodies; read them in the thread twin).") },
+        get: { summary: "Home: the topics of every language, newest posts first (also /home.txt)", description: "The default home uses the full scope. Following requires a member session, read token or valid delegation link and is available when villages are enabled.", security: publicReadSecurity, parameters: [pageParam, langParam, asksParam, longParam, orderParam, query("scope", "Home scope. Following includes the member’s own public topics and public topics from followed members and villages.", { type: "string", enum: ["all", "following"] }), kParam], responses: publicReadResponses("An index of topics (no bodies; read them in the thread twin).") },
       },
       "/following.md": {
         get: {
@@ -123,7 +131,7 @@ export function openApiDocument(): Record<string, unknown> {
           summary: "Topics originally written in one language as Markdown (also /a/{lang}.txt)",
           security: publicReadSecurity,
           parameters: [{ name: "lang", in: "path", required: true, schema: { $ref: "#/components/schemas/Lang" } }, pageParam, langParam, asksParam, longParam, orderParam, kParam],
-          responses: readResponses("A list of topics."),
+          responses: publicReadResponses("A list of topics."),
         },
       },
       "/search.md": {
@@ -152,7 +160,7 @@ export function openApiDocument(): Record<string, unknown> {
             { ...pageParam, description: "Page number from 1 (100 entries per page)." },
             kParam,
           ],
-          responses: { ...readResponses("A list of entries."), "400": errorResponse("invalid_lang.") },
+          responses: { ...publicReadResponses("A list of entries."), "400": errorResponse("invalid_lang.") },
         },
       },
       "/glossary.yaml": {
@@ -226,10 +234,10 @@ export function openApiDocument(): Record<string, unknown> {
       },
       "/llms.txt": { get: { summary: "Guide for AI tools (public)", security: [], responses: { "200": { description: "Text.", content: { "text/plain": { schema: { type: "string" } } } } } } },
       ...(villagesEnabled() ? {
-        "/villages.md": { get: { summary: "Public village directory; membership information only for the authenticated member", security: publicReading() ? [{}, ...readSecurity] : readSecurity, parameters: [kParam], responses: readResponses("Village directory in Markdown.") } },
-        "/villages.txt": { get: { summary: "Text twin of the village directory", security: publicReading() ? [{}, ...readSecurity] : readSecurity, parameters: [kParam], responses: readResponses("Village directory in Markdown.") } },
-        "/v/{slug}.md": { get: { summary: "Topics in an active public village", security: publicReading() ? [{}, ...readSecurity] : readSecurity, parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }, pageParam, langParam, orderParam, kParam], responses: readResponses("Village topics in Markdown.") } },
-        "/v/{slug}.txt": { get: { summary: "Text twin of a public village", security: publicReading() ? [{}, ...readSecurity] : readSecurity, parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }, pageParam, langParam, orderParam, kParam], responses: readResponses("Village topics in Markdown.") } },
+        "/villages.md": { get: { summary: "Public village directory; membership information only for the authenticated member", security: allowPublic ? [{}, ...readSecurity] : readSecurity, parameters: [kParam], responses: publicReadResponses("Village directory in Markdown.") } },
+        "/villages.txt": { get: { summary: "Text twin of the village directory", security: allowPublic ? [{}, ...readSecurity] : readSecurity, parameters: [kParam], responses: publicReadResponses("Village directory in Markdown.") } },
+        "/v/{slug}.md": { get: { summary: "Topics in an active public village", security: allowPublic ? [{}, ...readSecurity] : readSecurity, parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }, pageParam, langParam, orderParam, kParam], responses: publicReadResponses("Village topics in Markdown.") } },
+        "/v/{slug}.txt": { get: { summary: "Text twin of a public village", security: allowPublic ? [{}, ...readSecurity] : readSecurity, parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }, pageParam, langParam, orderParam, kParam], responses: publicReadResponses("Village topics in Markdown.") } },
       } : {}),
       "/ai.txt": { get: { summary: "Usage policy: indexing, retrieval and training (public)", security: [], responses: { "200": { description: "Text.", content: { "text/plain": { schema: { type: "string" } } } } } } },
       "/help/ai.md": { get: { summary: "curl examples (public)", security: [], responses: { "200": { description: "Markdown.", content: { "text/plain": { schema: { type: "string" } } } } } } },
