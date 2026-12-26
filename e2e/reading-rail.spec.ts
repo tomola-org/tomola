@@ -243,7 +243,7 @@ test("body wrapping follows each block's language in full and compact prose", as
 
 async function expectContentsIndicator(page: Page) {
   const appearance = await page.locator(".reading-toc-sidebar > nav > ol").evaluate(list => {
-    const colors = ["--rule", "--reading-ink", "--reading-ink-strong", "--location-accent"].map(variable => {
+    const colors = ["--rule", "--reading-ink", "--reading-ink-strong", "--location-accent", "--text-supporting"].map(variable => {
       const probe = document.createElement("span");
       probe.style.color = `var(${variable})`;
       list.append(probe);
@@ -264,6 +264,7 @@ async function expectContentsIndicator(page: Page) {
         const bar = getComputedStyle(item, "::before");
         return {
           current: link.getAttribute("aria-current") === "location",
+          sub: item.classList.contains("reading-toc-sub"),
           color: text.color, weight: text.fontWeight,
           content: bar.content, width: parseFloat(bar.width), colorBar: bar.backgroundColor,
           left: parseFloat(bar.left), right: parseFloat(bar.right),
@@ -277,7 +278,7 @@ async function expectContentsIndicator(page: Page) {
   expect(appearance.ruleColor).toBe(appearance.colors[0]);
   expect(appearance.items.filter(item => item.current)).toHaveLength(1);
   for (const item of appearance.items) {
-    expect(item.color).toBe(appearance.colors[item.current ? 2 : 1]);
+    expect(item.color).toBe(appearance.colors[item.current ? 2 : item.sub ? 4 : 1]);
     if (!item.current) {
       expect(item.content).toBe("none");
       continue;

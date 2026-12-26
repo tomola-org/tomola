@@ -513,6 +513,7 @@ main:focus {
   overflow-wrap: anywhere;
   text-decoration: none;
 }
+.reading-toc-sub > .reading-toc-link { color: var(--text-supporting); }
 .reading-toc-link[aria-current="location"] {
   color: var(--reading-ink-strong);
   font-weight: 700;

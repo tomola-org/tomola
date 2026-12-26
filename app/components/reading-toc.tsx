@@ -64,7 +64,7 @@ export function ReadingToc({ headings, lang, bodyRef, actions, actionMenu }: { h
   const links = (fixed = false) => (
     <ol dir="auto" lang={lang} className="space-y-2">
       {headings.map(heading => (
-        <li key={heading.id} className={heading.depth === 3 ? "ps-3" : undefined}>
+        <li key={heading.id} className={heading.depth === 3 ? "reading-toc-sub ps-5" : undefined}>
           <a href={`#${heading.id}`} aria-current={fixed && heading.id === current ? "location" : undefined} className={fixed ? "reading-toc-link" : "underline [overflow-wrap:anywhere]"}>{heading.text}</a>
         </li>
       ))}
