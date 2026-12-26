@@ -424,6 +424,14 @@ main:focus {
 }
 .longread:not(.longread-compact):lang(ja) { --reading-print-leading: 1.75; }
 
+/* Sections often run longer than a screen, so the two heading levels are rarely seen together:
+   set them further apart than longread does. The space above skips a heading that opens the text
+   or directly follows another heading or a rule, and the heading of the notes keeps its own style. */
+.longread:not(.longread-compact) :where(h2:not([data-footnotes] > h2)) { font-size: 1.55em; }
+.longread:not(.longread-compact) :where(h3) { font-size: 1.12em; margin-block-end: .5em; }
+.longread:not(.longread-compact) :where(:not(h1, h2, h3, h4, h5, h6, hr) + h2) { margin-block-start: 2.6em; }
+.longread:not(.longread-compact) :where(:not(h1, h2, h3, h4, h5, h6, hr) + h3) { margin-block-start: 2.2em; }
+
 /* Let long links and inline code fill the current CJK line before wrapping. */
 .longread:is(:lang(ja), :lang(zh)) :where(a, :not(pre) > code) { word-break: break-all; }
 
