@@ -178,7 +178,10 @@ test("an arriving translation does not reopen an old fragment or move focus back
     const article = page.locator("[data-reading-body]").first();
     await expect(article).toHaveAttribute("lang", "en");
     await expect(page.locator("[data-article-translation-waiting]")).toBeVisible();
-    const { hidden, scroll } = await leaveFragmentBehind(page);
+    const { hidden } = await leaveFragmentBehind(page);
+    // The section above closes when the translation arrives. The text being read stays where it is on screen.
+    const readingTop = () => article.locator("p").last().evaluate(node => node.getBoundingClientRect().top);
+    const before = await readingTop();
     const control = page.locator("[data-member-menu-trigger]");
     await control.evaluate(node => (node as HTMLElement).focus({ preventScroll: true }));
     fs.unlinkSync(hold);
@@ -186,7 +189,7 @@ test("an arriving translation does not reopen an old fragment or move focus back
     await expect(article.locator("details")).not.toHaveAttribute("open");
     await expect(hidden).not.toBeFocused();
     await expect(control).toBeFocused();
-    expect(Math.abs(await page.evaluate(() => scrollY) - scroll)).toBeLessThan(25);
+    await expect.poll(async () => Math.abs(await readingTop() - before)).toBeLessThan(25);
   } finally { if (fs.existsSync(hold)) fs.unlinkSync(hold); }
 });
 
