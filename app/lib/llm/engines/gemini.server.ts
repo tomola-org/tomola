@@ -167,7 +167,8 @@ export async function geminiComplete(
   }
   if (opts.thinking && rung !== firstRung) {
     const name = opts.thinkingEnv ?? THINKING_ENV;
-    const detail = name === CHAT_THINKING_ENV ? "the API rejected the thinking configuration" : `the API said: ${rejection}`;
+    // Post requests include private draft previews. A provider message can echo the input.
+    const detail = name === CHAT_THINKING_ENV || opts.postTranslation ? "the API rejected the thinking configuration" : `the API said: ${rejection}`;
     acceptedRung.set(rungKey, { rung, at: Date.now() });
     console.warn(
       `[llm] ${opts.model} did not accept thinking level ${ladder[firstRung] ?? "default"} for ${name}=${opts.thinking} (${detail}); using ${ladder[rung] ?? "the model default"} for it, and asking for ${ladder[0] ?? "default"} again in an hour or after a restart. Set ${name} to choose the level yourself.`,

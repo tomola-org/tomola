@@ -1,7 +1,7 @@
 import katex, { type KatexOptions } from "katex";
 import { createMarkdownProcessor } from "~/lib/markdown-parser.core.server";
 import { FLAG_LINK_MISMATCH, FLAG_QUALITY_MISMATCH, FLAG_STRUCTURE_MISMATCH } from "./flags";
-import { LATIN_SCRIPT_LANGS } from "../languages";
+import { mixedScriptTarget } from "./mixed-script";
 import { chatParts } from "../village-chat";
 import { sameDetailsBoundaries } from "../markdown-details";
 import { unmatchedMath } from "./math-preservation.core.server";
@@ -470,9 +470,9 @@ function mixedScriptProse(text: string, skipFootnotes: boolean): string {
 // Match a whole connected word before testing its scripts. Searching for a
 // suffix from every possible starting letter would rescan long single-script runs.
 export function* mixedScriptMatches(source: string, translated: string, from: string, to: string) {
-  if (from !== "ja" && from !== "zh-Hans" && from !== "zh-Hant") return;
-  const scripts = to === "ko" ? KOREAN_WORDS : LATIN_SCRIPT_LANGS.includes(to) ? LATIN_WORDS : null;
-  if (!scripts || !CJK_LETTER.test(translated.normalize("NFKC"))) return;
+  const targetScript = mixedScriptTarget(from, to);
+  if (!targetScript || !CJK_LETTER.test(translated.normalize("NFKC"))) return;
+  const scripts = targetScript === "Hangul" ? KOREAN_WORDS : LATIN_WORDS;
   const prose = mixedScriptProse(translated, true);
   let sourceProse: string | undefined;
   const preserved = new Set<string>();

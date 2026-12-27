@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import type { Lang } from "~/lib/languages";
 import { FLAG_LINK_MISMATCH, FLAG_QUALITY_MISMATCH, FLAG_STRUCTURE_MISMATCH, FLAG_UNTRANSLATED, FLAG_UNTRANSLATED_SCRIPT, FLAG_UNTRANSLATED_SIMILAR } from "./flags";
 import { LINK_MISMATCH_RETRY, type inspectTranslation as inspectCore, type judgeCopy as judgeCopyCore, type looksUntranslated as looksUntranslatedCore } from "./translation-inspect.core.server";
-import { markdownTask, MarkdownBudgetError } from "../markdown-budget.server";
-import { FLAG_MARKDOWN_BUDGET } from "./flags";
+import { markdownTask, MarkdownBudgetError, MarkdownBusyError } from "../markdown-budget.server";
+import { FLAG_MARKDOWN_BUDGET, FLAG_MIXED_SCRIPT } from "./flags";
 
 import type { TranslationEngine, TranslationRequest, TranslationResult } from "./types";
 import { FLAG_OUTPUT_LEAK } from "./flags";
-import { LlmError } from "./errors.server";
+import { BudgetPausedError, LlmError } from "./errors.server";
 import { KEEP_LINK_MARKERS, usesPostTranslationPrompt } from "./prompt.server";
 
 export type ProtectedTranslationContext = Pick<TranslationRequest, "titleBodyContext" | "terminology">;
@@ -46,13 +46,19 @@ export async function prepareTranslationLinks(req: TranslationRequest, context?:
   return { request, links: { targets, literals } };
 }
 
-// Translate and check structure, links and untranslated output. On failure, retry once with a warning.
-// Persistent output leaks throw a terminal error before storage. Other failed
-// checks flag the second output. The structure_mismatch warning remains
-// visible; quality_mismatch hides strong preservation failures. Other display
-// rules live in ./flags. Rethrow engine failures unchanged.
+function totalTokens(first: TranslationResult, second?: LlmError["usage"]) {
+  return {
+    inputTokens: first.inputTokens + (second?.inputTokens ?? 0),
+    outputTokens: first.outputTokens + (second?.outputTokens ?? 0),
+    ...(first.thoughtTokens !== undefined || second?.thoughtTokens !== undefined ? { thoughtTokens: (first.thoughtTokens ?? 0) + (second?.thoughtTokens ?? 0) } : {}),
+  };
+}
+
+// Retry once. If mixed script was the only issue, keep the readable first
+// translation unless the second passes every check. Never accept a leak.
 export async function translateChecked(engine: TranslationEngine, req: TranslationRequest, options: {
   context?: ProtectedTranslationContext;
+  signal?: AbortSignal;
   beforeCall?: (input: TranslationRequest) => Promise<void>;
   replayLegacy?: (input: TranslationRequest) => TranslationResult | undefined;
 } = {}): Promise<CheckedTranslation> {
@@ -99,21 +105,30 @@ export async function translateChecked(engine: TranslationEngine, req: Translati
       if (firstProblems.flags.includes(FLAG_OUTPUT_LEAK)) throw new LlmError("output_leak", "Figure shortening output failed the leak check");
       return { ...first, flags: firstProblems.flags, attempts: 1, leakDetections };
     }
-    if (firstProblems.notes.length === 0) return { ...first, text: firstProblems.text, flags: firstProblems.flags, attempts: 1, leakDetections };
+    const initial = { ...first, text: firstProblems.text, flags: firstProblems.flags, attempts: 1, leakDetections };
+    if (firstProblems.notes.length === 0) return initial;
 
-    const { result: second, legacy: legacyRetry } = await attempt(firstProblems.notes.join(" Also, "), legacy);
-    const secondProblems = await check(second, legacyRetry);
+    const mixedOnly = initial.flags.length === 1 && initial.flags[0] === FLAG_MIXED_SCRIPT && firstProblems.notes.length === 1;
+    let retry;
+    try {
+      retry = await attempt(firstProblems.notes.join(" Also, "), legacy);
+    } catch (error) {
+      if (!mixedOnly || error instanceof MarkdownBusyError || (error instanceof Error && error.name === "AbortError")) throw error;
+      (options.signal ?? req.signal)?.throwIfAborted();
+      if (error instanceof BudgetPausedError) return initial;
+      if (error instanceof LlmError && error.code === "output_leak") leakDetections++;
+      return { ...initial, ...totalTokens(first, error instanceof LlmError ? error.usage : undefined), attempts: 2, leakDetections };
+    }
+    const second = retry.result;
+    const secondProblems = await check(second, retry.legacy);
     if (secondProblems.flags.includes(FLAG_OUTPUT_LEAK)) {
       leakDetections++;
-      throw new LlmError("output_leak", "Translation output failed the leak check after one retry");
+      if (!mixedOnly) throw new LlmError("output_leak", "Translation output failed the leak check after one retry");
     }
+    const keepFirst = mixedOnly && secondProblems.flags.length > 0;
     return {
-      ...second,
-      text: secondProblems.text,
-      inputTokens: first.inputTokens + second.inputTokens,
-      outputTokens: first.outputTokens + second.outputTokens,
-      ...(first.thoughtTokens !== undefined || second.thoughtTokens !== undefined ? { thoughtTokens: (first.thoughtTokens ?? 0) + (second.thoughtTokens ?? 0) } : {}),
-      flags: secondProblems.flags,
+      ...(keepFirst ? initial : { ...second, text: secondProblems.text, flags: secondProblems.flags }),
+      ...totalTokens(first, second),
       attempts: 2,
       leakDetections,
     };

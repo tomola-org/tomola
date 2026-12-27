@@ -17,7 +17,7 @@ export const FLAG_OUTPUT_LEAK = "output_leak";
 export const FLAG_MARKDOWN_BUDGET = "body_too_complex";
 export const FLAG_LINK_MISMATCH = "link_mismatch";
 export const FLAG_UNTRANSLATED = "untranslated";
-// Source-script letters touching target letters in body prose. Operator review only.
+// Source-script letters touching target letters in body prose. Retry once, then leave visible for review.
 export const FLAG_MIXED_SCRIPT = "mixed_script";
 export const FLAG_UNTRANSLATED_SCRIPT = "untranslated_script";
 export const FLAG_UNTRANSLATED_SIMILAR = "untranslated_similar";

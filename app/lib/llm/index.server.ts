@@ -102,6 +102,7 @@ export async function translate(db: Db, role: TranslationRole, { protectedContex
   });
   const result = await translateChecked(metered, { ...req, postTranslation: true }, {
     context: protectedContext,
+    signal: opts.signal ?? req.signal ?? currentJobSignal(),
     // Legacy results already contain their destinations. Replay and inspect them
     // without marker restoration, retaining the original retry key and cost.
     replayLegacy(input) {

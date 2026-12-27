@@ -11,6 +11,7 @@ import { postTranslationTermsFor } from "~/lib/translation-terms.server";
 import { createTranslationHandlers } from "~/lib/jobs/translation-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
 import { createFakeEngine } from "~/lib/llm/engines/fake.server";
+import { LlmError } from "~/lib/llm/errors.server";
 import { costMicro } from "~/lib/llm/pricing.server";
 import { FLAG_PROVISIONAL_TITLE, FLAG_RETRIED_AFTER_REPORT } from "~/lib/llm/flags";
 import type { LlmEnv, TranslationEngine, TranslationRequest } from "~/lib/llm/types";
@@ -186,6 +187,37 @@ describe("draft translations", () => {
     })).toEqual({ status: "budget" });
     expect(await work(db)).toHaveLength(0);
     expect(await db.select().from(rateLimits)).toHaveLength(0);
+  });
+
+  it("reserves a mixed-script retry and keeps the first preview private and readable after refusal", async () => {
+    const body = "森の入り口で待つ。";
+    const { db, id } = await setup({ kind: "topic", lang: "ja", body });
+    const first = "Attendre à l’entrée de la 森forêt.";
+    const model = "gemini-3.8-flash";
+    let held = 0, initial = 0;
+    const translate = vi.fn(async (input: TranslationRequest) => {
+      if (input.retryNote) throw new LlmError("refusal", input.retryNote, { inputTokens: 12, outputTokens: 2 });
+      const rows = await db.select().from(llmUsage).where(eq(llmUsage.reserved, true));
+      held = rows.find(row => row.engine === "draft-translation-hold")!.costUsdMicro;
+      initial = rows.find(row => row.engine === "gemini")!.costUsdMicro;
+      return { text: first, model, promptVersion: "fixture", inputTokens: 10, outputTokens: 6 };
+    });
+    const primary = { id: "gemini" as const, model, translate };
+    const llm = { env, engines: { primary, secondary: null, judge: null } };
+    expect(await requestDraftTranslation(db, "author", id, "fr", { ...llm, now })).toEqual({ status: "queued" });
+    const { translate_draft } = createTranslationHandlers({ llm });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await runDueJobs(db, { translate_draft }, { now, logger })).toMatchObject({ done: 1 });
+      expect(translate).toHaveBeenCalledTimes(2);
+      expect(translate.mock.calls[1][0].retryNote).toContain("森forêt");
+      expect(held).toBeGreaterThan(initial);
+      expect(await status(db, id)).toMatchObject({ state: "current", current: { body: { text: first, flags: ["mixed_script"] } } });
+      expect(JSON.stringify([await work(db), warn.mock.calls])).not.toMatch(/森の入り口|森forêt/);
+      expect(await db.select().from(llmUsage)).toMatchObject([{ reserved: false }, { reserved: false }]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("bills only the two provider calls when a draft body takes eleven minutes", async () => {

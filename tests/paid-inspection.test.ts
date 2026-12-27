@@ -3,9 +3,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { addMember, createTestDb } from "./helpers/db";
 import { chatMessages, chatMessageTranslations, entries, jobs, llmUsage, translations, villages } from "~/lib/db/schema";
 import { enqueue, runDueJobs } from "~/lib/jobs/queue.server";
-import { hasSavedTranslation, translate, type TranslationOutcome, type TranslationEngine } from "~/lib/llm/index.server";
+import { hasSavedTranslation, LlmError, translate, type TranslationOutcome, type TranslationEngine } from "~/lib/llm/index.server";
 import * as markdown from "~/lib/markdown-budget.server";
-import { translationCallKey, withPaidTranslationCalls } from "~/lib/jobs/paid-translation.server";
+import { translationCallKey, withPaidTranslationCalls, type PaidTranslationCall } from "~/lib/jobs/paid-translation.server";
 import { getBudgetState } from "~/lib/llm/usage.server";
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -35,6 +35,35 @@ it.each([
   expect(save).not.toHaveBeenCalled();
   expect(await db.select().from(llmUsage)).toHaveLength(1);
 });
+it("resumes a mixed-script retry after cancellation and counts a billed refusal without paying twice", async () => {
+  const db = await createTestDb();
+  const signal = new AbortController();
+  const stopped = new Error("Worker stopped");
+  const req = { text: "小川を渡る。", from: "ja", to: "en" } as const;
+  const first = { text: "Cross the 小川stream.", model: "claude-haiku-4-5", promptVersion: "fixture", inputTokens: 80, outputTokens: 20, thoughtTokens: 4 };
+  const call = vi.fn<TranslationEngine["translate"]>(async input => {
+    if (input.retryNote) throw new LlmError("refusal", "Declined", { inputTokens: 100, outputTokens: 10, thoughtTokens: 3 });
+    return first;
+  });
+  const primary: TranslationEngine = { id: "claude", model: first.model, translate: call };
+  const opts = { engines: { primary, secondary: null, judge: null } };
+  const paidTranslationCalls: Record<string, PaidTranslationCall> = {};
+  await expect(withPaidTranslationCalls({}, async (key, saved) => {
+    paidTranslationCalls[key] = saved;
+    signal.abort(stopped);
+  }, () => translate(db, "primary", req, { ...opts, signal: signal.signal }))).rejects.toBe(stopped);
+  expect(call).toHaveBeenCalledTimes(1);
+  const out = await withPaidTranslationCalls({ paidTranslationCalls }, vi.fn(), () => translate(db, "primary", req, opts));
+  expect(call).toHaveBeenCalledTimes(2);
+  const rows = await db.select().from(llmUsage);
+  expect(rows).toHaveLength(2);
+  expect(rows.every(row => !row.reserved && row.costUsdMicro > 0)).toBe(true);
+  expect(out).toMatchObject({
+    text: first.text, flags: ["mixed_script"], attempts: 2, inputTokens: 180, outputTokens: 30, thoughtTokens: 7,
+    costUsdMicro: rows[0].costUsdMicro + rows[1].costUsdMicro,
+  });
+});
+
 it.each([1, 2])("resumes inspection after paid call %i without repeating either provider call", async busyAt => {
   const db = await createTestDb();
   let calls = 0;

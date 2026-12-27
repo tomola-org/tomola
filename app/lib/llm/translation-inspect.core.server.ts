@@ -4,6 +4,7 @@ import { FLAG_LINK_MISMATCH, FLAG_MIXED_SCRIPT, FLAG_QUALITY_MISMATCH, FLAG_STRU
 import { detectCopy, type CopyVerdict } from "./copy-detection.core.server";
 import { checkChatContent, checkStructure, checkTitleContent, mixedScriptMatches, normalizeTranslationDollars } from "./structure.core.server";
 import { linkSpans } from "./link-targets.core.server";
+import { mixedScriptRetryNote } from "./mixed-script";
 import { decodePlainTextEntities, isPostTitleTranslation, usesPostTranslationPrompt } from "./prompt.server";
 import type { TranslationRequest } from "./types";
 import { FLAG_OUTPUT_LEAK } from "./flags";
@@ -67,9 +68,13 @@ export function inspectTranslation(req: TranslationRequest, text: string, engine
     ? checkTitleContent(req.text, checkedText, { mentions: req.mentions, to: req.to })
     : (plain ? checkChatContent : checkStructure)(req.text, checkedText, { mentions: req.mentions, from: req.from, to: req.to });
   const flags = [...check.flags];
-  // One suspect word warrants review, not another call for the entire post.
-  if (!title && usesPostTranslationPrompt(req) && !mixedScriptMatches(req.text, checkedText, req.from, req.to).next().done) {
-    flags.push(FLAG_MIXED_SCRIPT);
+  // A retry can fix a mixed word before readers see it. Share the single retry with all other checks.
+  if (!title && usesPostTranslationPrompt(req)) {
+    const note = mixedScriptRetryNote(mixedScriptMatches(req.text, checkedText, req.from, req.to));
+    if (note) {
+      flags.push(FLAG_MIXED_SCRIPT);
+      notes.push(note);
+    }
   }
   const counts = check.mismatches.filter((m) => !m.startsWith("links:") && !m.startsWith("mentions:"));
   if ((flags.includes(FLAG_STRUCTURE_MISMATCH) || flags.includes(FLAG_QUALITY_MISMATCH)) && counts.length > 0) {

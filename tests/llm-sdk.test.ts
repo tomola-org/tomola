@@ -383,6 +383,21 @@ describe("Gemini thinking setting (real client, fake fetch)", () => {
     expect(lines).toEqual(["[llm] translate gemini gemini-3.5-flash-lite GEMINI_TRANSLATION_THINKING=off error=truncated input=50 output=2005 thinking_tokens=2000"]);
   });
 
+  it("omits echoed post translation fragments from thinking fallback warnings", async () => {
+    resetThinkingFallbacks();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const echoed = { status: 400, json: { error: { code: 400, message: "Invalid thinking level: 草field" } } };
+      const { ai } = fetching(body => level(body) === "MINIMAL" ? echoed : { status: 200, json: ok() });
+      await createGeminiEngine({ client: ai, log: () => {} }).translate({ ...req, postTranslation: true, retryNote: "草field" });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("草field");
+    } finally {
+      warn.mockRestore();
+      resetThinkingFallbacks();
+    }
+  });
+
   it("walks down MINIMAL, LOW, no thinkingConfig when the API rejects a level, and remembers what worked for that model", async () => {
     resetThinkingFallbacks();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

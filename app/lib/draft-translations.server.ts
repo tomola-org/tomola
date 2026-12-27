@@ -9,6 +9,9 @@ import { enabledTargetLangs, isEnabledLang } from "./enabled-langs.server";
 import type { Lang, SourceLang } from "./languages";
 import { resolveEngines, type LlmOptions } from "./llm/index.server";
 import { translationEstimate } from "./llm/metering.server";
+import { MAX_MIXED_SCRIPT_NOTE, mixedScriptTarget } from "./llm/mixed-script";
+import { prepareTranslationLinks } from "./llm/translate.server";
+import type { TranslationRequest } from "./llm/types";
 import { getBudgetStatus, getMonthlyCostMicro, fitsNormalTranslationBudget } from "./llm/usage.server";
 import { contextualTitleRequest, postTranslationField, postTranslationMaterial } from "./post-translation-request.server";
 import { hitMemberLimit, hitRateLimit } from "./rate-limit.server";
@@ -128,8 +131,11 @@ export async function estimateDraftTranslation(db: Db, draft: TranslationDraft, 
   const material = await postTranslationMaterial(db, entry, lang);
   const { primary } = opts.engines ?? resolveEngines(opts.env);
   const body = await postTranslationField(db, entry, lang, "body", entry.body, material);
-  const estimate = (req: typeof body.request) => translationEstimate(primary.id, primary.model, { ...req, postTranslation: true }, opts.env);
-  const bodyEstimate = estimate({ ...body.request, text: body.response?.body ?? body.request.text });
+  const estimate = (req: TranslationRequest) => translationEstimate(primary.id, primary.model, { ...req, postTranslation: true }, opts.env);
+  const input = { ...body.request, text: body.response?.body ?? body.request.text };
+  const eligible = mixedScriptTarget(input.from, input.to);
+  const request = eligible ? (await prepareTranslationLinks(input, input.protectedContext)).request : input;
+  const bodyEstimate = estimate(request) + (eligible ? estimate({ ...request, retryNote: MAX_MIXED_SCRIPT_NOTE }) : 0);
   const title = entry.title;
   if (!title) return { material, engine: primary, estimateMicro: bodyEstimate };
   const titleField = await postTranslationField(db, entry, lang, "title", title, material, {
