@@ -346,7 +346,7 @@
   "usage_failed_hint": "失敗的工作不會自動重試。若要重新將缺失的翻譯排入佇列，請執行 pnpm translations:requeue（若要測量分歧，請加上 --divergence）。",
   "usage_flagged_title": "已標記的翻譯",
   "usage_flagged_none": "沒有翻譯被標記。",
-  "usage_flagged_hint": "輸出檢查標記了這些機器翻譯。quality_mismatch、link_mismatch、untranslated 和 body_too_complex 會隱藏譯文，讀者看到的是原文。structure_mismatch 會帶著警告繼續顯示。近似原文的標記（untranslated_script 和 untranslated_similar）也會繼續顯示，因為檢查可能出錯。請開啟貼文進行檢查。pnpm translations:requeue --include-flagged 會重新翻譯近似原文的譯文。mixed_script 表示譯文中的詞緊鄰假名或漢字。只有這項標記時，系統不會向讀者顯示警告，也不會重新翻譯。",
+  "usage_flagged_hint": "輸出檢查標記了這些機器翻譯。quality_mismatch、link_mismatch、untranslated 和 body_too_complex 會隱藏譯文，讀者看到的是原文。structure_mismatch 會帶著警告繼續顯示。近似原文的標記（untranslated_script 和 untranslated_similar）也會繼續顯示，因為檢查可能出錯。請開啟貼文進行檢查。pnpm translations:requeue --include-flagged 會重新翻譯近似原文的譯文。mixed_script 表示譯文中的詞緊鄰假名或漢字。重新翻譯一次後，如果仍未取得通過所有檢查的譯文，就會保留這項標記。只有這項標記時，系統不會向讀者顯示警告。",
   "usage_col_job": "工作",
   "usage_col_count": "失敗次數",
   "nav_side_label": "站內導覽",
