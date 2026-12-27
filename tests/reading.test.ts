@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { decorateFigureHtml } from "~/lib/figure-display.server";
+import type { FigureLabelResult } from "~/lib/figure";
 import { renderMarkdown } from "~/lib/markdown.server";
 import { readingInfo, readingVersions } from "~/lib/reading.server";
 import { renderEntryHtml, renderTranslationHtml, tryRenderTranslationHtml } from "~/lib/entries.server";
@@ -89,6 +91,31 @@ describe("reading metadata", () => {
   it.each([[749, 6], [750, 2]])("checks the quarter boundary before rounding and without notes (%i outside)", (outside, minutes) => {
     const html = `<p>${"文".repeat(outside)}</p><details>${"内".repeat(3000 - outside)}</details><section data-footnotes>${"注".repeat(1500)}</section>`;
     expect(readingInfo(html, "ja")).toStrictEqual({ headings: [], minutes, fullMinutes: 9 });
+  });
+
+  it("keeps the notes added to translated figures out of the body, but in the full estimate", async () => {
+    const id = "a".repeat(64);
+    const image = `[![Alt](/media/${id}-320x180.webp)](/media/${id}-320x180.webp)`;
+    const label: FigureLabelResult = { source: "label ".repeat(330), translation: "word ".repeat(330), status: "external", reason: "does_not_fit" };
+    const decorated = async (...parts: string[]) => {
+      const html = await renderMarkdown(parts.join("\n\n"));
+      const shown = decorateFigureHtml(html, html, new Map([[id, { hasImage: true, results: [label] }]]), "en");
+      expect(shown.split("data-figure-fallback")).toHaveLength(html.split("<img").length);
+      return { before: readingInfo(html, "en"), after: readingInfo(shown, "en") };
+    };
+    const body = "body ".repeat(800);
+    const plain = await decorated(body, image, body);
+    expect(plain.before).toStrictEqual({ headings: [], minutes: 8 });
+    expect(plain.after).toStrictEqual({ headings: [], minutes: 8, fullMinutes: 11 });
+    // A figure inside a fold or a footnote is skipped once, together with its container.
+    const nested = await decorated(body, `:::details[More]\n${body}\n\n${image}\n:::`, "Note.[^n]", `[^n]: ${image}`);
+    expect(nested.before.minutes).toBe(4);
+    expect(nested.after.minutes).toBe(4);
+    expect((await decorated(image)).after).toStrictEqual({ headings: [], minutes: 0 });
+    // Folds that hold most of the prose count as body text, but their figure notes still do not.
+    const folded = await decorated("Short.", `:::details[Most]\n${body}\n\n${image}\n:::`);
+    expect(folded.before.minutes).toBe(4);
+    expect(folded.after.minutes).toBe(4);
   });
 
   it("leaves unclosed folds and literal details tags in the body", async () => {

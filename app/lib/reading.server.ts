@@ -53,7 +53,11 @@ function headingId(tag: string): string | null {
   return null;
 }
 
-type OptionalBlock = { start: number; end: number; footnotes: boolean };
+// Figures gain links and notes when a page is displayed. The wrapper holds only the image and those additions.
+const FIGURE_WRAPPER = /^<span(?:\s+[\w-]+="[^"]*")*\s+data-(?:motion|translated)-figure(?=[\s>])/;
+
+// Folds can count as body text; footnotes and figure additions never do.
+type OptionalBlock = { start: number; end: number; fold: boolean };
 
 function scanReadingHtml(html: string) {
   const headings: ReadingInfo["headings"] = [];
@@ -63,6 +67,8 @@ function scanReadingHtml(html: string) {
   let detailsDepth = 0;
   let detailsStart = 0;
   let noteStart = -1;
+  let figureDepth = 0;
+  let figureStart = 0;
   while ((position = html.indexOf("<", position)) !== -1) {
     // A "<" that does not start a tag name is plain text; it must not open a quote scan.
     TAG_START.lastIndex = position;
@@ -75,14 +81,19 @@ function scanReadingHtml(html: string) {
     const tag = html.slice(position, end);
     if (tag.startsWith("<section data-footnotes")) noteStart = position;
     else if (tag === "</section>" && noteStart >= 0) {
-      blocks.push({ start: noteStart, end, footnotes: true });
+      blocks.push({ start: noteStart, end, fold: false });
       noteStart = -1;
     }
     if (tag === "<details>" || tag === "<details open>") {
       if (detailsDepth++ === 0) detailsStart = position;
     } else if (tag === "</details>" && detailsDepth > 0) {
       // Only completed outer folds count, and a footnote already covers any folds inside it.
-      if (--detailsDepth === 0 && noteStart < 0) blocks.push({ start: detailsStart, end, footnotes: false });
+      if (--detailsDepth === 0 && noteStart < 0) blocks.push({ start: detailsStart, end, fold: true });
+    }
+    if (figureDepth ? /^<span[\s>]/.test(tag) : FIGURE_WRAPPER.test(tag)) {
+      if (figureDepth++ === 0) figureStart = position;
+    } else if (tag === "</span>" && figureDepth > 0 && --figureDepth === 0) {
+      blocks.push({ start: figureStart, end, fold: false });
     }
     const heading = HEADING_TAG.exec(tag);
     if (heading && detailsDepth === 0) {
@@ -124,16 +135,17 @@ function readingUnits(html: string, lang: string, blocks: OptionalBlock[]) {
   const excluding = (skipped: OptionalBlock[]) => {
     let from = 0;
     const parts = [];
-    for (const { start, end } of skipped) {
+    for (const { start, end } of [...skipped].sort((a, b) => a.start - b.start)) {
+      if (start < from) continue; // Already inside a skipped block.
       parts.push(html.slice(from, start));
       from = end;
     }
     return count(parts.join("") + html.slice(from));
   };
   const outside = excluding(blocks);
-  const notes = blocks.filter(block => block.footnotes);
-  if (notes.length === blocks.length) return { full, body: outside };
-  return { full, body: bodyUnits(outside, notes.length ? excluding(notes) : full) };
+  const extras = blocks.filter(block => !block.fold);
+  if (extras.length === blocks.length) return { full, body: outside };
+  return { full, body: bodyUnits(outside, extras.length ? excluding(extras) : full) };
 }
 
 export function readingInfo(html: string, lang: string): ReadingInfo {
@@ -142,7 +154,8 @@ export function readingInfo(html: string, lang: string): ReadingInfo {
   const minutes = minutesForUnits(body, lang);
   const fullMinutes = minutesForUnits(full, lang);
   const difference = fullMinutes - minutes;
-  return difference >= MIN_READING_MINUTES && difference * 10 >= fullMinutes
+  // An article that is only a figure has no main text to compare with.
+  return minutes > 0 && difference >= MIN_READING_MINUTES && difference * 10 >= fullMinutes
     ? { headings, minutes, fullMinutes } : { headings, minutes };
 }
 
