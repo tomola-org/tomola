@@ -1,5 +1,5 @@
 import type { EntryDisplay } from "~/lib/entry-display.server";
-import { MIN_READING_MINUTES, type ReadingInfo, type ReadingVersions } from "~/lib/reading";
+import type { ReadingInfo, ReadingVersions } from "~/lib/reading";
 
 // These patterns are also used by the list's PostgreSQL projection.
 export const READING_MATHML = /<span class="katex-mathml">.*?<\/math><\/span>/gs;
@@ -128,10 +128,6 @@ export function bodyUnits(outside: number, withDetails: number): number {
 }
 
 function readingUnits(html: string, lang: string, blocks: OptionalBlock[]) {
-  // Keep the full estimate's inline word boundaries and block separators.
-  const count = (source: string) => textUnits(textOf(source.replace(READING_BLOCKS, " ")).trim(), lang);
-  const full = count(html);
-  if (!blocks.length) return { full, body: full };
   const excluding = (skipped: OptionalBlock[]) => {
     let from = 0;
     const parts = [];
@@ -140,23 +136,17 @@ function readingUnits(html: string, lang: string, blocks: OptionalBlock[]) {
       parts.push(html.slice(from, start));
       from = end;
     }
-    return count(parts.join("") + html.slice(from));
+    // Keep inline word boundaries and separate blocks.
+    return textUnits(textOf((parts.join("") + html.slice(from)).replace(READING_BLOCKS, " ")).trim(), lang);
   };
   const outside = excluding(blocks);
   const extras = blocks.filter(block => !block.fold);
-  if (extras.length === blocks.length) return { full, body: outside };
-  return { full, body: bodyUnits(outside, extras.length ? excluding(extras) : full) };
+  return extras.length === blocks.length ? outside : bodyUnits(outside, excluding(extras));
 }
 
 export function readingInfo(html: string, lang: string): ReadingInfo {
   const { headings, blocks } = scanReadingHtml(html);
-  const { body, full } = readingUnits(html, lang, blocks);
-  const minutes = minutesForUnits(body, lang);
-  const fullMinutes = minutesForUnits(full, lang);
-  const difference = fullMinutes - minutes;
-  // An article that is only a figure has no main text to compare with.
-  return minutes > 0 && difference >= MIN_READING_MINUTES && difference * 10 >= fullMinutes
-    ? { headings, minutes, fullMinutes } : { headings, minutes };
+  return { headings, minutes: minutesForUnits(readingUnits(html, lang, blocks), lang) };
 }
 
 export function readingVersions(html: string, lang: string, display: EntryDisplay): ReadingVersions {

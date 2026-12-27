@@ -973,10 +973,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
                     <ArticleVillageLink village={loaderData.village} />
                     <LocalTime iso={topic.createdAt.toISOString()} style="article" />
                     {topic.editedAt && <span data-print-updated="">{m.history_updated()} <LocalTime iso={topic.editedAt.toISOString()} style="date" /></span>}
-                    {info && (info.minutes >= MIN_READING_MINUTES || info.fullMinutes != null) && <span data-reading-time="">
-                      {info.fullMinutes == null ? m.reading_minutes({ minutes: info.minutes })
-                        : m.reading_minutes_split({ body: info.minutes, total: info.fullMinutes })}
-                    </span>}
+                    {info && info.minutes >= MIN_READING_MINUTES && <span data-reading-time="">{m.reading_minutes({ minutes: info.minutes })}</span>}
                     {languageMenu}
                     {topic.own && <>
                       {topic.canEdit && <Link to={`/t/${topic.id}/edit`} className="reading-control link-ui underline">{m.edit()}</Link>}

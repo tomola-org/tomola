@@ -32,24 +32,16 @@ const base: TopicItem = {
   title: { text: "Title", readingMinutes: 2, lang: "en", kind: null, engine: null, fallback: false, stale: false, pending: false, fromBody: false },
 };
 
-it.each([
-  { body: 2, total: 20, split: true },
-  { body: 3, total: 6, split: true },
-  { body: 3, total: 4, split: false },
-  { body: 2, total: 2, split: false },
-])("shows the split only on the article and applies the list threshold to the body ($body of $total)", async ({ body, total, split }) => {
-  const html = `<p>${"文".repeat(body * 500)}</p><section data-footnotes>${"注".repeat((total - body) * 500)}</section>`;
+it.each([2, 3])("shows the same main text estimate on the article and in the list (%i minutes)", async minutes => {
+  const html = `<p>${"文".repeat(minutes * 500)}</p><section data-footnotes>${"注".repeat(9000)}</section>`;
   const topic = topicEntry({ html });
   const page = await renderInRouter(() => routeElement(Topic, { loaderData: topicData({ topic }) }), "/t/1");
   const topics = [{ ...base, title: { ...base.title, readingMinutes: topic.reading.original.minutes } }];
   const list = await renderInRouter(() => createElement(TopicList, { topics, langParam: null, empty: "none" }));
-  const messages = jsonMessages();
-  const single = messages.reading_minutes({ minutes: body });
-  const both = messages.reading_minutes_split({ body, total });
-  expect(page.match(/data-reading-time="">([^<]*)</)?.[1]).toBe(split ? both : body >= 3 ? single : undefined);
-  expect(list).not.toContain(both);
-  expect(list.includes('data-meta-item="reading-time"')).toBe(body >= 3);
-  if (body >= 3) expect(list).toContain(single);
+  const shown = minutes >= 3 ? jsonMessages().reading_minutes({ minutes }) : undefined;
+  expect(page.match(/data-reading-time="">([^<]*)</)?.[1]).toBe(shown);
+  expect(list.includes('data-meta-item="reading-time"')).toBe(shown !== undefined);
+  if (shown) expect(list).toContain(shown);
 });
 
 it("shows an uploaded village image inside the village link, alongside its name", async () => {

@@ -1792,7 +1792,6 @@
   "site_export_title_status": "Titel: {status}",
   "reading_toc": "Inhalt",
   "reading_minutes": "Etwa {minutes} Min.",
-  "reading_minutes_split": "Haupttext etwa {body} Min. (gesamt etwa {total} Min.)",
   "quote_reply": "Zitieren und antworten",
   "reading_show_older": "Ältere menschliche Übersetzung",
   "writing_tips": "Tipps zum Schreiben",

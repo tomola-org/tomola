@@ -1276,7 +1276,6 @@
   "site_export_title_status": "标题：{status}",
   "reading_toc": "目录",
   "reading_minutes": "约 {minutes} 分钟",
-  "reading_minutes_split": "正文约 {body} 分钟（全文约 {total} 分钟）",
   "quote_reply": "引用并回复",
   "reading_show_older": "较旧的人工翻译",
   "writing_tips": "写作提示",

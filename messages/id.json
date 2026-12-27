@@ -1750,7 +1750,6 @@
   "site_export_title_status": "Judul: {status}",
   "reading_toc": "Daftar isi",
   "reading_minutes": "Sekitar {minutes} mnt",
-  "reading_minutes_split": "Teks utama sekitar {body} mnt (seluruhnya sekitar {total} mnt)",
   "quote_reply": "Kutip dan balas",
   "reading_show_older": "Terjemahan manusia yang lebih lama",
   "writing_tips": "Kiat menulis",
