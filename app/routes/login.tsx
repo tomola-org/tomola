@@ -5,6 +5,7 @@ import { Input } from "~/components/ui/input";
 import { Button } from "~/components/ui/button";
 import { LoginCodeForm } from "~/components/login-code-form";
 import { IosStandaloneLoginNote } from "~/components/ios-standalone-login-note";
+import { JoinConditions, JoinNote } from "~/components/join-note";
 import { LoginRequestNotice, LOGIN_REQUEST_NOTICE_ID, loginRequestNoticeShown } from "~/components/login-request-notice";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { useEffect, useRef } from "react";
@@ -272,7 +273,11 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
         </Form>}
       {!verifying && <>
         <PasskeyLogin next={loaderData.next} or="before" conditional />
-        <p className="ui-help text-muted-foreground"><span className="block">{m.login_invitation_short()}</span>{("publicReading" in loaderData) && <span className="block">{m.login_reading_note()}</span>}</p>
+        <div className="ui-help text-muted-foreground space-y-1">
+          <p>{m.login_invitation_short()}</p>
+          <p>{("publicReading" in loaderData) && <>{m.login_reading_note()} </>}<JoinNote /></p>
+          <JoinConditions />
+        </div>
       </>}
       </>}
       {verifying?.switchNext && <Form method="post" action="/logout" className="ui-help text-muted-foreground"><input type="hidden" name="next" value={verifying.switchNext} /><p>{m.mcp_switch_account({ who: verifying.handle ? `@${verifying.handle}` : verifying.email })} <Button type="submit" variant="link" className="h-auto p-0 align-baseline">{m.mcp_switch_account_button()}</Button></p></Form>}

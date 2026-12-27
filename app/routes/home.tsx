@@ -6,6 +6,7 @@ import { AsksFilter, type ListFilter } from "~/components/asks-filter";
 import { OpenInAi } from "~/components/open-in-ai";
 import { PageHeader } from "~/components/page-header";
 import { HomeInstallGuide } from "~/components/home-install-guide";
+import { JoinNote } from "~/components/join-note";
 import { PasskeyPrompt } from "~/components/passkey-prompt";
 import { OrderSwitch } from "~/components/order-switch";
 import { readingOnlyMark } from "~/lib/reading-lang";
@@ -144,7 +145,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
       <PageHeader
         title={m.home_unified_title()}
         hideTitle
-        purpose={loaderData.reader ? m.home_intro_guest() : undefined}
+        purpose={loaderData.reader ? <><p>{m.home_intro_guest()}</p><p>{m.login_reading_note()} <JoinNote /></p></> : undefined}
         switches={<div className="w-full space-y-2">
           {loaderData.followingAvailable && <Form method="post" action={loaderData.scopeAction} className="flex flex-wrap gap-x-4 gap-y-1" aria-label={m.home_scope_label()}>
             <input type="hidden" name="intent" value="home-scope" />

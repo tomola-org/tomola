@@ -20,11 +20,12 @@ export function GoogleLogin({ browser, next, link = false, reauth = false }: { b
   </div>;
 }
 
-export function GoogleLoginError({ error }: { error: string | null }) {
+// An invited person can go on with a code; on the login page, the likely reason is that there is no account yet.
+export function GoogleLoginError({ error, invited = false }: { error: string | null; invited?: boolean }) {
   if (!error) return null;
   const reason = error === "google_unverified" ? m.google_unverified() : error === "google_unmanaged" ? m.google_unmanaged() : m.google_failed();
   return <div role="alert" className="space-y-1">
     <p className="text-destructive">{reason}</p>
-    <p className="ui-help">{m.google_email_fallback()}</p>
+    <p className="ui-help">{invited ? m.google_email_fallback() : m.google_login_fallback()}</p>
   </div>;
 }

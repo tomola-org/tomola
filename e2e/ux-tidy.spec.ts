@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { richEditorTest as test } from "./editor-fixture";
+import { testOperator } from "./operator-fixture";
 import { clientHeaders, enMessages as en, messagePattern, useMember, waitForClientRoute, waitForFormReady } from "./helpers";
 
 // Small things the sweep of the screens found: who is told about a saved edit, who is told how to join, the handle suggestions of the visual editor, and the notice after a reply.
@@ -50,10 +51,11 @@ test("the end of a public document tells how to join only to someone who is not 
   const guest = await guestContext.newPage();
   try {
     await guest.goto("/principles");
-    await expect(guest.getByText(en.public_document_invitation, { exact: true })).toBeVisible();
+    const contact = `a[href^="mailto:${testOperator.contactEmail}"]`;
+    await expect(guest.locator("main > footer").locator(contact)).toBeVisible();
     await useMember(page, "tidy_reader@example.com", "/principles");
     await expect(page.locator("[data-member-menu-trigger]")).toBeVisible();
-    await expect(page.getByText(en.public_document_invitation, { exact: true })).toHaveCount(0);
+    await expect(page.locator("main > footer").locator(contact)).toHaveCount(0);
     await expect(page.getByRole("link", { name: en.public_document_read_posts, exact: true })).toBeVisible();
   } finally { await guestContext.close(); }
 });

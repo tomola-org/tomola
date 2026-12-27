@@ -243,7 +243,7 @@ export default function Invite({ loaderData, actionData }: Route.ComponentProps)
         <p><span className="block">{m.entry_intro()}</span><span className="block">{m.invite_about()}</span></p>
         {loaderData.email && <p className="break-words">{m.invite_for({ email: loaderData.email })}</p>}
         {loaderData.trialRequired && <p className="ui-help text-muted-foreground">{participationCopy(policy, getLocale()).invitationRestriction}</p>}
-        {loaderData.google && <GoogleLoginError error={loaderData.google.error} />}
+        {loaderData.google && <GoogleLoginError error={loaderData.google.error} invited />}
         <div className="space-y-4">
           <Form method="post" className="space-y-2">
             {loaderData.shared && <Field><FieldLabel className="block">{m.login_email()}

@@ -1,10 +1,14 @@
 import { notificationsData, topicData, topicEntry } from "./helpers/loader-fixtures";
 import { createElement } from "react";
+import { publicOperatorSettings } from "~/lib/operator-config.server";
+import { testOperator } from "./helpers/operator";
 import { renderInRouter } from "./helpers/render-in-router";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { setTestMessages } from "./stubs/paraglide-messages";
 import { jsonMessages } from "./helpers/messages-json";
 import { EntryFields } from "~/components/entry-fields";
+import { GoogleLoginError } from "~/components/google-login";
+import { JoinNote } from "~/components/join-note";
 import ReplyExtrasContent from "~/components/reply-extras-content";
 import { ReplyFields } from "~/components/reply-fields";
 import { TranslationReportForm } from "~/components/translation-report-form";
@@ -65,6 +69,37 @@ it("shows the invitation note on the same login form for every recipient", async
   const html = await render(routeElement(Login, { loaderData: { next: "/", codePending: null, loggedOut: false, reauth: false } }));
   expect(html).toContain(messageMarkup(m.login_invitation_short()));
   expect(html.indexOf(messageMarkup(m.login_invitation_short()))).toBeGreaterThan(html.indexOf(messageMarkup(m.login_submit())));
+});
+it("tells a visitor on the login page who can join and where to write", async () => {
+  const html = await render(routeElement(Login, { loaderData: { next: "/", codePending: null, loggedOut: false, reauth: false, publicReading: true } }));
+  expect(html).toContain(`href="mailto:${testOperator.contactEmail}?subject=`);
+  expect(html).toContain(messageMarkup(m.login_reading_note()));
+  expect(html).toContain(messageMarkup(testOperator.participation.copy.en.eligibilitySummary));
+  expect(html).toContain('href="/terms"');
+});
+it("leaves out the contact address where a member confirms their identity", async () => {
+  const verifying = { purpose: "tokens" as const, handle: "aiko", email: "aiko@example.com", passkeyOnly: false, remaining: false, hasPasskey: false };
+  const html = await render(routeElement(Login, { loaderData: { next: "/", codePending: null, loggedOut: false, reauth: true, verifying } }));
+  expect(html).not.toContain("mailto:");
+});
+it.each([true, false])("calls it a trial only when the operator runs one: %s", async trial => {
+  const operator = publicOperatorSettings("en");
+  const settings = { ...operator, participation: { ...operator.participation, requireTrialConsent: trial } };
+  const html = await renderInRouter(() => createElement(JoinNote), "/", undefined, { operator: settings });
+  expect(html.includes(messageMarkup(m.join_note_trial()))).toBe(trial);
+  expect(html.includes(messageMarkup(m.join_note()))).toBe(!trial);
+  // Mail programs show a plus sign as it is, so spaces must be percent-encoded.
+  const href = /href="([^"]+)"/.exec(html)![1].replaceAll("&amp;", "&");
+  expect(href).not.toContain("+");
+  const query = new URL(href).searchParams;
+  expect(query.get("subject")).toBe(m.join_mail_subject());
+  expect(query.get("body")).toBe(m.join_mail_body());
+});
+it("explains a failed Google login by the missing invitation only where nobody was invited yet", async () => {
+  const login = await render(createElement(GoogleLoginError, { error: "google_failed" }));
+  const invite = await render(createElement(GoogleLoginError, { error: "google_failed", invited: true }));
+  expect(login).toContain(messageMarkup(m.google_login_fallback()));
+  expect(invite).toContain(messageMarkup(m.google_email_fallback()));
 });
 it("localizes all supported post language names", () => {
   for (const locale of ["ja", "en"] as const) {

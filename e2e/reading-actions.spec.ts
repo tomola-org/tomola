@@ -106,6 +106,7 @@ test("article actions remain reachable through reading, preserve navigation and 
         if (guest) {
           await expect(reply).toContainText(en.reading_end_intro);
           await expect(reply).toContainText(en.public_reading_reply);
+          await expect(reply.locator('a[href^="mailto:"]')).toHaveText(en.languages_request_email);
           await expect(reply.getByRole("link", { name: en.login_title, exact: true })).toBeVisible();
           expect(await reply.evaluate(element => Boolean(document.getElementById("replies")!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
           await expect(page.locator("[data-article-end]")).not.toContainText(en.reading_end_intro);

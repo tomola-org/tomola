@@ -172,7 +172,7 @@ describe("public reading configuration and browser boundaries", () => {
         else expect(html).not.toContain(messageMarkup(m.public_reading_stances()));
         expect(html).toContain("Insightful 1");
       }
-      if (path === `/t/${ids.question}`) expect(html).toContain("Membership is by invitation.");
+      if (path === `/t/${ids.question}`) expect(html).toContain(messageMarkup(m.join_note_trial()));
     }
   });
 

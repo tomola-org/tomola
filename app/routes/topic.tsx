@@ -6,6 +6,8 @@ import { renderNushiThread } from "~/lib/nushi-html.server";
 import { readNushiAnswer, threadNushi, canRefreshNushi } from "~/lib/nushi.server";
 import { nushiPreferences, nushiTopicDisabled } from "~/lib/nushi-settings.server";
 import { nushiEnabled } from "~/lib/nushi-config.server";
+import { joinNoteText } from "~/lib/join-note";
+import { operatorConfig } from "~/lib/operator-config.server";
 import { getDb } from "~/lib/db/client.server";
 import { siteOrigin } from "~/lib/http/csrf.server";
 import { authoredTermsFor } from "~/lib/translation-terms.server";
@@ -458,6 +460,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     nushi: renderNushiThread(nushiView, [{ id: topic.id }, ...replies.map(reply => ({ id: reply.id, nushiParentId: reply.nushiParentId }))], { threadId: topic.id, member: !!user, back: `/t/${topic.id}${url.search}`, refreshable, reply: nushiReply && !nushiReply.hidden && nushiReply.threadId === topic.id ? nushiReply.id : undefined }),
     nushiAvailable: canWriteReply && nushi.available,
     reader: !user,
+    joinNote: user ? null : joinNoteText(operatorConfig()),
     askAi: user && topic.visibility === "visible" && postAskAiEnabled() && await readableQuestionPost(db, topic.id)
       ? { href: `/t/${topic.id}/ask?${new URLSearchParams({ lang: displayLang })}`, label: m.post_ask_entry() } : null,
     canReply: !!user && topic.visibility === "visible",
@@ -1074,6 +1077,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
         {loaderData.reader && topic.placeholder === null && !topic.hidden && <>
           <p>{m.reading_end_intro()}</p>
           <p>{m.public_reading_reply()} <Link to={readerLoginHref(location.pathname, location.search)} className="underline">{m.login_title()}</Link></p>
+          {loaderData.joinNote && <p>{loaderData.joinNote.text} <a href={loaderData.joinNote.href} className="underline">{loaderData.joinNote.label}</a></p>}
         </>}
         {/* Hidden topics cannot receive replies; the server rejects them too. */}
         {(topic.placeholder !== null || topic.hidden) && <p className="ui-help text-muted-foreground">{m.reply_closed_hidden()}</p>}
