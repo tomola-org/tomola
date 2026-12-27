@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, type RefObject } from "react";
 
 function reveal(body: HTMLDivElement, hash: string): number | undefined {
   let id: string;
@@ -26,7 +26,6 @@ function reveal(body: HTMLDivElement, hash: string): number | undefined {
 
 export function useDetailsNavigation(bodyRef: RefObject<HTMLDivElement | null>, html: string, initialized?: Set<number>, entryId = 0) {
   const available = /<details[ >]/.test(html);
-  const [allOpen, setAllOpen] = useState(() => available && !html.includes("<details>"));
   // Initial fragment navigation belongs to mounting, not body replacements.
   useEffect(() => {
     if (initialized?.has(entryId)) return;
@@ -38,7 +37,6 @@ export function useDetailsNavigation(bodyRef: RefObject<HTMLDivElement | null>, 
     const body = bodyRef.current;
     if (!available || !body) return;
     const containers = () => Array.from(body.querySelectorAll("details"));
-    const update = () => setAllOpen(containers().every(details => details.open));
     let frame = 0;
     const navigate = (hash = location.hash) => {
       const next = reveal(body, hash);
@@ -64,10 +62,7 @@ export function useDetailsNavigation(bodyRef: RefObject<HTMLDivElement | null>, 
     const afterPrint = () => {
       printed?.forEach((open, details) => { details.open = open; });
       printed = undefined;
-      update();
     };
-    update();
-    body.addEventListener("toggle", update, true);
     document.addEventListener("click", click);
     window.addEventListener("hashchange", hashNavigation);
     window.addEventListener("popstate", hashNavigation);
@@ -76,7 +71,6 @@ export function useDetailsNavigation(bodyRef: RefObject<HTMLDivElement | null>, 
     window.addEventListener("afterprint", afterPrint);
     return () => {
       cancelAnimationFrame(frame);
-      body.removeEventListener("toggle", update, true);
       document.removeEventListener("click", click);
       window.removeEventListener("hashchange", hashNavigation);
       window.removeEventListener("popstate", hashNavigation);
@@ -85,8 +79,4 @@ export function useDetailsNavigation(bodyRef: RefObject<HTMLDivElement | null>, 
       window.removeEventListener("afterprint", afterPrint);
     };
   }, [available, bodyRef, html]);
-  return { available, allOpen, toggle: () => {
-    bodyRef.current?.querySelectorAll("details").forEach(details => { details.open = !allOpen; });
-    setAllOpen(!allOpen);
-  } };
 }

@@ -2550,8 +2550,6 @@
   "introductions_empty": "還沒有自我介紹。",
   "introductions_read": "閱讀自我介紹",
   "md_details": "了解詳情",
-  "details_open_all": "展開所有摺疊內容",
-  "details_close_all": "收起所有摺疊內容",
   "writing_details_help": "要新增摺疊內容，請以 :::details[標題] 開始一行，並用僅含 ::: 的一行結束。標題支援強調和 $公式$。摺疊內容中最多可再巢狀一層；巢狀時，外層多用一個冒號（::::details[標題] 和 ::::）。結束行的冒號數不得少於開始行。在 ] 後緊接著加上 {open}，內容一開始就會展開。",
   "editor_details_help": "請在 Markdown 模式下編輯此摺疊內容。",
   "draft_details_literal": "第 {line} 行：分隔行按原文顯示，內容正常排版。{reason}",

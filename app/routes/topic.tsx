@@ -935,9 +935,8 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
               reading={topic.reading}
               longTranslation={topic.longTranslation}
               readingLanguage={{ choice: loaderData.readingLanguage, translating: new Set(translating) }}
-              readingActions={(readingLang, details) => {
-                const actions = <TopicActions topicId={topic.id} originalLang={topic.lang} readingLang={readingLang}
-                  details={details} siteOrigin={siteOrigin}
+              readingActions={readingLang => {
+                const actions = <TopicActions topicId={topic.id} originalLang={topic.lang} readingLang={readingLang} siteOrigin={siteOrigin}
                   {...aiOpen} reader={loaderData.reader} saved={loaderData.saved} returnTo={returnTo} canReply={canReply} />;
                 return { actions, actionMenu: <ReadingActionMenu>{actions}</ReadingActionMenu> };
               }}

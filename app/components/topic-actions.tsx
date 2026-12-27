@@ -20,9 +20,8 @@ export function InlineTopicActions(props: OpenAndShareProps) {
   </div>;
 }
 
-export function TopicActions({ topicId, saved, returnTo, canReply = false, details, ...openAndShare }: {
+export function TopicActions({ topicId, saved, returnTo, canReply = false, ...openAndShare }: {
   saved: boolean | null; returnTo: string; canReply?: boolean;
-  details?: { available: boolean; allOpen: boolean; toggle: () => void };
 } & OpenAndShareProps) {
   const save = saved !== null && <SaveButton topicId={topicId} saved={saved} returnTo={`${returnTo}#p-${topicId}`} />;
   return <div data-reading-actions="" className="flex flex-col items-start gap-3">
@@ -30,7 +29,6 @@ export function TopicActions({ topicId, saved, returnTo, canReply = false, detai
       <OpenAndShare topicId={topicId} {...openAndShare} />
     </div>
     {save}
-    {details?.available && <button type="button" className="ui-meta underline" onClick={details.toggle}>{details.allOpen ? m.details_close_all() : m.details_open_all()}</button>}
     {canReply && <Link to={`${returnTo}#reply`} className="ui-meta underline">{m.reply_write_title()}</Link>}
   </div>;
 }

@@ -3141,8 +3141,6 @@
   "introductions_empty": "Chưa có lời giới thiệu nào.",
   "introductions_read": "Đọc phần tự giới thiệu",
   "md_details": "Chi tiết",
-  "details_open_all": "Mở tất cả các phần có thể thu gọn",
-  "details_close_all": "Đóng tất cả các phần có thể thu gọn",
   "writing_details_help": "Để thêm một phần có thể thu gọn, hãy bắt đầu dòng bằng :::details[Tóm tắt] và đóng phần đó bằng một dòng chỉ chứa :::. Phần tóm tắt hỗ trợ định dạng nhấn mạnh và $công thức toán$. Bạn có thể lồng một phần vào bên trong một phần khác: sử dụng thêm một dấu hai chấm ở phần bên ngoài (::::details[Tóm tắt] và ::::). Dòng đóng cần có ít nhất số lượng dấu hai chấm bằng với dòng mở. Thêm {open} ngay sau ] để phần này mở sẵn từ đầu.",
   "editor_details_help": "Chỉnh sửa phần có thể thu gọn này trong chế độ Markdown.",
   "draft_details_literal": "Dòng {line}: các dòng phân cách hiển thị dưới dạng văn bản thuần túy; nội dung hiển thị bình thường. {reason}",

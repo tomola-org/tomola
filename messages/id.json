@@ -3141,8 +3141,6 @@
   "introductions_empty": "Belum ada perkenalan.",
   "introductions_read": "Baca perkenalan",
   "md_details": "Rincian",
-  "details_open_all": "Buka semua bagian yang dapat diciutkan",
-  "details_close_all": "Tutup semua bagian yang dapat diciutkan",
   "writing_details_help": "Untuk menambahkan bagian yang dapat diciutkan, awali baris dengan :::details[Ringkasan] dan tutup dengan baris yang hanya berisi :::. Ringkasan mendukung penekanan dan $math$. Anda dapat menyarangkan satu bagian di dalam bagian lain: gunakan satu titik dua lagi di bagian luar (::::details[Ringkasan] dan ::::). Baris penutup membutuhkan setidaknya jumlah titik dua yang sama dengan baris pembuka. Tambahkan {open} tepat setelah ] agar bagian ini terbuka sejak awal.",
   "editor_details_help": "Edit bagian yang dapat diciutkan ini dalam mode Markdown.",
   "draft_details_literal": "Baris {line}: baris pembatas ditampilkan sebagai teks harfiah; badan teks dirender secara normal. {reason}",

@@ -86,7 +86,7 @@ export function TranslatedEntry({
   toolsBefore?: ReactNode;
   standaloneVersionLinks?: boolean;
   toolsAfter?: ReactNode;
-  readingActions?: (lang: SourceLang, details: { available: boolean; allOpen: boolean; toggle: () => void }) => { actions: ReactNode; actionMenu: ReactNode };
+  readingActions?: (lang: SourceLang) => { actions: ReactNode; actionMenu: ReactNode };
   quotable?: boolean;
   // Tells the page which translation is shown now (the one a report of a wrong translation is about), for a control that the page draws outside this component. Called after every change of the version shown.
   readingMark?: string | null;
@@ -158,7 +158,7 @@ export function TranslatedEntry({
   const originalNotice = readingLanguage && !tr
     ? { source: lang, sourceCode: langCode, target: readingLanguage.choice.current, long: longTranslation }
     : undefined;
-  const details = useDetailsNavigation(bodyRef, bodyHtml, initializedDetails, id);
+  useDetailsNavigation(bodyRef, bodyHtml, initializedDetails, id);
   useEffect(() => {
     const body = bodyRef.current;
     let figures = playedMotion.get(id);
@@ -288,7 +288,7 @@ export function TranslatedEntry({
           <BodyTranslationWait key={location.pathname + location.search} entryId={id} original={originalNotice} />
         </Suspense>
       ))}
-      {(info || readingActions) && <ReadingToc headings={info?.headings ?? []} lang={bodyTag} bodyRef={bodyRef} {...readingActions?.(readLang, details)} />}
+      {(info || readingActions) && <ReadingToc headings={info?.headings ?? []} lang={bodyTag} bodyRef={bodyRef} {...readingActions?.(readLang)} />}
       <div ref={bodyRef} dir="auto" lang={bodyTag} className={reading ? "longread" : "longread longread-compact"} data-reading-body={reading ? "" : undefined} data-quote-entry={quotable ? id : undefined} data-quote-kind={quotable ? kind : undefined} data-quote-handle={quotable ? quoteHandle : undefined} data-quote-version={quotable ? quoteVersion : undefined} data-quote-language={quotable ? languageLabel(readLang, langCode) : undefined} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
       {readingMark && <div ref={endRef} aria-hidden="true" className="h-px -mt-2" />}
       {footer?.(reported)}

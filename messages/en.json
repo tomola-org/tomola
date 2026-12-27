@@ -3196,8 +3196,6 @@
   "introductions_empty": "No introductions yet.",
   "introductions_read": "Read introductions",
   "md_details": "Details",
-  "details_open_all": "Open all collapsible sections",
-  "details_close_all": "Close all collapsible sections",
   "writing_details_help": "To add a collapsible section, start a line with :::details[Summary] and close it with a line containing only :::. The summary supports emphasis and $math$. You can nest one section inside another: use one more colon on the outside (::::details[Summary] and ::::). Closing lines need at least as many colons as the opening. Add {open} right after ] to show the section expanded at first.",
   "editor_details_help": "Edit this collapsible section in Markdown mode.",
   "draft_details_literal": "Line {line}: the delimiter lines are shown as literal text; the body renders normally. {reason}",

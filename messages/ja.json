@@ -2404,8 +2404,6 @@
   "introductions_empty": "まだ自己紹介はありません。",
   "introductions_read": "自己紹介を読む",
   "md_details": "くわしく",
-  "details_open_all": "折りたたみをすべて開く",
-  "details_close_all": "すべて閉じる",
   "writing_details_help": "折りたたみは、行の先頭を :::details[見出し] とし、::: だけの行で閉じる。見出しには強調と $数式$ を書ける。折りたたみの中に、もう一つまで入れられる。入れ子では外側のコロンを 1 つ増やす（::::details[見出し] と ::::）。閉じる行のコロンは、開く行と同じ数か、それより多くする。] の直後に {open} を付けると、最初から開いて見える。",
   "editor_details_help": "この折りたたみは Markdown 欄で編集する。",
   "draft_details_literal": "{line} 行目：折りたたみの区切り行は文字のまま表示される。中身は通常どおり表示される。{reason}",

@@ -23,7 +23,7 @@ async function publish(page: Page, text: string) {
   await waitForClientRoute(page);
 }
 
-test("details reveal navigation targets, restore print state and offer desktop and mobile controls", async ({ page }) => {
+test("details reveal navigation targets and restore print state", async ({ page }) => {
   await useMember(page, "details_reading@example.com");
   await publish(page, source);
   const article = page.locator("[data-reading-body]").first();
@@ -38,9 +38,8 @@ test("details reveal navigation targets, restore print state and offer desktop a
   await expect(folds.first()).toHaveAttribute("open", "");
   await expect(article.locator("a[data-footnote-ref]")).toBeFocused();
 
-  await page.getByRole("button", { name: en.details_open_all, exact: true }).click();
-  expect(await folds.evaluateAll(nodes => nodes.every(node => (node as HTMLDetailsElement).open))).toBe(true);
-  await page.getByRole("button", { name: en.details_close_all, exact: true }).click();
+  const closeFolds = () => folds.evaluateAll(nodes => nodes.forEach(node => { (node as HTMLDetailsElement).open = false; }));
+  await closeFolds();
   const hidden = article.getByRole("heading", { name: "Enclosed target", includeHidden: true });
   const id = await hidden.getAttribute("id");
   const url = new URL(page.url());
@@ -49,13 +48,13 @@ test("details reveal navigation targets, restore print state and offer desktop a
   await expect(hidden).toBeVisible();
   await expect(hidden).toBeFocused();
   expect(await folds.evaluateAll(nodes => nodes.every(node => (node as HTMLDetailsElement).open))).toBe(true);
-  await page.getByRole("button", { name: en.details_close_all, exact: true }).click();
+  await closeFolds();
   await page.evaluate(() => { location.hash = ""; });
   await page.evaluate(id => { location.hash = id!; }, id);
   await expect(hidden).toBeVisible();
   await expect(hidden).toBeFocused();
   await page.evaluate(() => { location.hash = ""; });
-  await page.getByRole("button", { name: en.details_close_all, exact: true }).click();
+  await closeFolds();
   await page.goBack();
   await expect(hidden).toBeVisible();
 
@@ -65,11 +64,6 @@ test("details reveal navigation targets, restore print state and offer desktop a
   expect(await folds.evaluateAll(nodes => nodes.every(node => (node as HTMLDetailsElement).open))).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   expect(await folds.evaluateAll(nodes => nodes.map(node => (node as HTMLDetailsElement).open))).toEqual(before);
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator(".reading-action-menu > summary").click();
-  await page.getByRole("button", { name: en.details_open_all, exact: true }).click();
-  expect(await folds.evaluateAll(nodes => nodes.every(node => (node as HTMLDetailsElement).open))).toBe(true);
 });
 
 test("rich editing preserves valid, nested, list and literal source through a round trip and adjacent edits", async ({ page }) => {
@@ -217,9 +211,10 @@ test("a section marked {open} starts expanded and can be closed, with and withou
   await expect(article.locator("details")).toHaveAttribute("open", "");
   await expect(article.getByText("Shown first.", { exact: true })).toBeVisible();
   await expect(article).not.toContainText("{open}");
-  await page.getByRole("button", { name: en.details_close_all, exact: true }).click();
+  const summary = article.locator("details > summary");
+  await summary.click();
   await expect(article.getByText("Shown first.", { exact: true })).toBeHidden();
-  await page.getByRole("button", { name: en.details_open_all, exact: true }).click();
+  await summary.click();
   await expect(article.getByText("Shown first.", { exact: true })).toBeVisible();
   const context = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() });
   try {

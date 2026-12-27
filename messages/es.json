@@ -3251,8 +3251,6 @@
   "introductions_empty": "Aún no hay presentaciones.",
   "introductions_read": "Leer presentaciones",
   "md_details": "Detalles",
-  "details_open_all": "Abrir todas las secciones desplegables",
-  "details_close_all": "Cerrar todas las secciones desplegables",
   "writing_details_help": "Para añadir una sección desplegable, comience una línea con :::details[Resumen] y ciérrela con una línea que contenga únicamente :::. El resumen admite énfasis y $math$. Puede anidar una sección dentro de otra: use dos puntos adicionales en la parte exterior (::::details[Resumen] y ::::). Las líneas de cierre necesitan al menos tantos dos puntos como las de apertura. Añada {open} justo después de ] para mostrar la sección desplegada desde el principio.",
   "editor_details_help": "Edite esta sección desplegable en el modo Markdown.",
   "draft_details_literal": "Línea {line}: las líneas delimitadoras se muestran como texto literal; el cuerpo se procesa normalmente. {reason}",

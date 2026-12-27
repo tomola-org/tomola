@@ -2550,8 +2550,6 @@
   "introductions_empty": "还没有自我介绍。",
   "introductions_read": "阅读自我介绍",
   "md_details": "了解详情",
-  "details_open_all": "展开所有折叠内容",
-  "details_close_all": "收起所有折叠内容",
   "writing_details_help": "要添加折叠内容，请以 :::details[标题] 开始一行，并用仅含 ::: 的一行结束。标题支持强调和 $公式$。折叠内容中最多可再嵌套一层；嵌套时，外层多用一个冒号（::::details[标题] 和 ::::）。结束行的冒号数不得少于开始行。在 ] 后紧接着加上 {open}，内容一开始就会展开。",
   "editor_details_help": "请在 Markdown 模式下编辑此折叠内容。",
   "draft_details_literal": "第 {line} 行：分隔行按原文显示，内容正常排版。{reason}",
