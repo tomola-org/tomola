@@ -59,10 +59,10 @@ it("versions post prompts together and preserves dedicated prompts", () => {
   for (const field of ["title", "body"] as const) {
     const req = { ...title, field };
     expect(promptVersionOf(req)).toBe("translate-v17");
-    expect(promptVersionOf({ ...req, from: "other" })).toBe("translate-other-v4");
+    expect(promptVersionOf({ ...req, from: "other" })).toBe("translate-other-v5");
   }
   const modes: [Partial<TranslationRequest>, string][] = [
-    [{ nushiReading: true }, "translate-nushi-v2"],
+    [{ nushiReading: true }, "translate-nushi-v3"],
     [{ chat: { context: [] } }, "chat-v4"],
     [{ village: "name" }, "village-v2"],
     [{ invitationNote: true }, "invitation-note-v1"],
@@ -71,7 +71,7 @@ it("versions post prompts together and preserves dedicated prompts", () => {
   for (const [mode, version] of modes) {
     const req = { ...title, ...mode };
     expect(promptVersionOf(req)).toBe(version);
-    expect(promptVersionOf({ ...req, from: "other" })).toBe(mode.nushiReading ? "translate-nushi-v2" : "translate-other-v2");
+    expect(promptVersionOf({ ...req, from: "other" })).toBe(mode.nushiReading ? "translate-nushi-v3" : "translate-other-v2");
     expect(buildTranslationPrompt(req).system).toBe(buildTranslationPrompt({ ...req, field: undefined }).system);
   }
 });

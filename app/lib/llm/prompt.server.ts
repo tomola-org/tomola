@@ -24,12 +24,12 @@ import type { GlossaryHint, JudgeRequest, TranslationRequest } from "./types";
 // v14: preserve details fence lengths, nesting and flow-block boundaries.
 // v15 / translate-other-v3: keep opaque link target markers in post translations.
 // v16 / translate-other-v4: translate post titles as single-line plain text.
-// v17: copy the {open} mark of a details fence.
+// v17 / translate-other-v5 / translate-nushi-v3: copy the {open} mark of a details fence.
 export const PROMPT_VERSION = "translate-v17";
 export const KEEP_LINK_MARKERS = "Keep each link marker (such as TMLINK1X2Z) exactly once in its original position while translating visible link labels and any quoted link titles.";
 export const CHAT_PROMPT_VERSION = "chat-v4";
 // Bump when the shared translation rules used for Nushi readings change.
-export const NUSHI_READING_TRANSLATION_PROMPT_VERSION = "translate-nushi-v2";
+export const NUSHI_READING_TRANSLATION_PROMPT_VERSION = "translate-nushi-v3";
 // village-v1: the name or description of a village, short plain text translated on its own. village-v2: see v12 above.
 export const VILLAGE_PROMPT_VERSION = "village-v2";
 export const INVITATION_NOTE_PROMPT_VERSION = "invitation-note-v1";
@@ -41,7 +41,7 @@ export const usesPostTranslationPrompt = (req: TranslationPromptMode) => !req.ch
 export const isPostTitleTranslation = (req: TranslationPromptMode & Pick<TranslationRequest, "field">) => req.field === "title" && usesPostTranslationPrompt(req);
 export function promptVersionOf(req: TranslationPromptMode & { from?: SourceLang }): string {
   if (req.nushiReading) return NUSHI_READING_TRANSLATION_PROMPT_VERSION;
-  if (req.from === "other") return usesPostTranslationPrompt(req) ? "translate-other-v4" : "translate-other-v2";
+  if (req.from === "other") return usesPostTranslationPrompt(req) ? "translate-other-v5" : "translate-other-v2";
   if (req.figure) return "figure-translation-v4";
   if (req.invitationNote) return INVITATION_NOTE_PROMPT_VERSION;
   if (req.chat) return CHAT_PROMPT_VERSION;

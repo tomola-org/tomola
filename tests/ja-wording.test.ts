@@ -58,7 +58,7 @@ describe("names, precedence and what counts as the first occurrence", () => {
 
 describe("versions", () => {
   it("records the post prompt version for other-language sources", () => {
-    expect(promptVersionOf({ from: "other" })).toBe("translate-other-v4");
+    expect(promptVersionOf({ from: "other" })).toBe("translate-other-v5");
     expect(system({}, "other", "en")).toContain(":::details[");
   });
   it("records the current version of each request kind", () => {

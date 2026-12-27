@@ -50,6 +50,9 @@ describe("bounded Markdown details", () => {
     [":::details[Title]{open}\n\nBody\n\n:::", "<details open><summary>Title</summary><p>Body</p></details>"],
     [":::details{open}\nBody\n:::", "<details open><summary>Details</summary><p>Body</p></details>"],
     ["::::details[Outer]\n:::details[Inner]{open}\nBody\n:::\n::::", "<details><summary>Outer</summary><details open><summary>Inner</summary><p>Body</p></details></details>"],
+    [":::details[Title]{open} \t\r\nBody\r\n:::", "<details open><summary>Title</summary><p>Body</p></details>"],
+    ["> :::details[Title]{open}\n> Body\n> :::", "<blockquote><details open><summary>Title</summary><p>Body</p></details></blockquote>"],
+    ["- Item\n\n  :::details[Title]{open}\n  Body\n  :::", "<ul><li><p>Item</p><details open><summary>Title</summary><p>Body</p></details></li></ul>"],
   ])("starts a container marked {open} expanded: %s", (source, expected) => {
     expect(renderMarkdown(source).replaceAll("\n", "")).toBe(expected);
     expect(inspectDraftRendering(source, "en").issues).toEqual([]);

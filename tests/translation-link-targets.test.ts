@@ -123,7 +123,7 @@ it("keeps the Markdown prompt and original links for generated readings", async 
     expect(req.text).toBe(text);
     return fake.translate(req);
   } }, { text, from: "en", to: "ja", nushiReading: true });
-  expect(result).toMatchObject({ text: `[ja] ${text}`, flags: [], promptVersion: "translate-nushi-v2" });
+  expect(result).toMatchObject({ text: `[ja] ${text}`, flags: [], promptVersion: "translate-nushi-v3" });
 });
 
 it("preserves Nushi's voice separately from quoted authors in both translation modes", () => {
@@ -140,5 +140,5 @@ it.each(["source", "view"] as const)("requests a warm, polite target-language re
   expect(system).toContain("warm, naturally polite conversational register appropriate to the target language");
   expect(system).toContain("polite 해요체 in Korean");
   expect(system).toContain("never rude or condescending slang");
-  expect(promptVersionOf(req)).toBe("translate-nushi-v2");
+  expect(promptVersionOf(req)).toBe("translate-nushi-v3");
 });
