@@ -1,7 +1,7 @@
 import { createMarkdownProcessor } from "~/lib/markdown-parser.core.server";
 import { FLAG_LINK_MISMATCH, FLAG_QUALITY_MISMATCH, FLAG_STRUCTURE_MISMATCH } from "./flags";
 import { chatParts } from "../village-chat";
-import { detailsShape } from "../markdown-details";
+import { sameDetailsBoundaries } from "../markdown-details";
 import { unmatchedMath } from "./math-preservation.core.server";
 
 // Translation structure checks: compare code-block counts and parsed math, and ensure fenced/inline code contents are character-for-character identical in the same order,
@@ -578,7 +578,7 @@ export function checkStructure(source: string, translated: string, opts: { menti
   const fencedCountChanged = sourceBlockCount !== translatedBlockCount;
   const mismatches: string[] = [];
   const flags: string[] = [];
-  if (detailsShape(markdown.parse(source)) !== detailsShape(markdown.parse(translated))) {
+  if (!sameDetailsBoundaries(markdown.parse(source), markdown.parse(translated))) {
     mismatches.push("details boundaries or nesting changed: preserve every container around the same flow blocks");
     // Structure warnings alone remain readable. A moved details boundary can
     // hide prose, so also use the existing preservation-failure hide policy.

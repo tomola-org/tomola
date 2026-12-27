@@ -80,21 +80,67 @@ export function registerMarkdownDetails(processor: Processor) {
   } });
 }
 
-// Compare flow blocks, not prose words or source offsets. A closing delimiter
-// moving across even one paragraph changes this sequence, as does nesting.
-export function detailsShape(tree: unknown): string | null {
-  let found = false;
-  const flow = new Set(["root", "paragraph", "heading", "blockquote", "list", "listItem", "table", "tableRow", "tableCell", "code", "math", "thematicBreak", "html", "definition", "footnoteDefinition"]);
-  const shape = (node: MarkdownNode): string => {
-    if (node.type === "containerDirective") {
-      if (node.data?.detailsIssue) return (node.children ?? []).map(shape).join(",");
-      found = true;
-      return `details(${(node.children ?? []).filter(child => !child.data?.directiveLabel).map(shape).join(",")})`;
+type FlowBlock = { kind: string; paragraphs: number };
+
+// Only lists and quotations containing details need their own boundaries.
+// Definitions render elsewhere and do not interrupt the surrounding prose.
+function detailsShape(tree: MarkdownNode): FlowBlock[] {
+  const containers = new Set<MarkdownNode>();
+  const mark = (node: MarkdownNode) => {
+    if (node.type === "paragraph" || node.type === "heading" || node.type === "table" || node.type === "footnoteDefinition") return;
+    if (node.type === "containerDirective" && !node.data?.detailsIssue) containers.add(node);
+    for (const child of node.children ?? []) {
+      mark(child);
+      if (containers.has(child)) containers.add(node);
     }
-    if (!flow.has(node.type)) return "";
-    const children = node.children ? node.children.map(shape).filter(Boolean).join(",") : "";
-    return `${node.type}(${children})`;
   };
-  const signature = shape(tree as MarkdownNode);
-  return found ? signature : null;
+  mark(tree);
+  if (!containers.size) return [];
+
+  const blocks: FlowBlock[] = [];
+  const emit = (kind: string) => blocks.push({ kind, paragraphs: 0 });
+  const walk = (node: MarkdownNode) => {
+    if (node.data?.directiveLabel) return;
+    switch (node.type) {
+      case "paragraph":
+        if (blocks.at(-1)?.kind !== "prose") emit("prose");
+        blocks.at(-1)!.paragraphs++;
+        break;
+      case "root":
+        node.children?.forEach(walk);
+        break;
+      case "containerDirective":
+        if (!node.data?.detailsIssue) emit("open");
+        node.children?.forEach(walk);
+        if (!node.data?.detailsIssue) emit("close");
+        break;
+      case "list": case "listItem": case "blockquote":
+        if (containers.has(node)) emit(node.type);
+        node.children?.forEach(walk);
+        if (containers.has(node)) emit("/" + node.type);
+        break;
+      case "table": case "tableRow":
+        emit(node.type);
+        node.children?.forEach(walk);
+        break;
+      case "heading": case "tableCell": case "code": case "math": case "thematicBreak": case "html":
+        emit(node.type);
+        break;
+    }
+  };
+  walk(tree);
+  return blocks;
+}
+
+export function sameDetailsBoundaries(source: unknown, translated: unknown): boolean {
+  const a = detailsShape(source as MarkdownNode), b = detailsShape(translated as MarkdownNode);
+  if (a.length !== b.length || a.some((block, i) => block.kind !== b[i].kind)) return false;
+  const delta = (i: number) => b[i].paragraphs - a[i].paragraphs;
+  // Opposite changes across exactly one delimiter suggest a moved boundary.
+  // A simultaneous split or merge can cancel a move and leave the counts unchanged.
+  return a.every(({ kind }, i) => {
+    if (kind !== "open" && kind !== "close") return true;
+    if (a[i - 1]?.kind !== "prose" || a[i + 1]?.kind !== "prose") return true;
+    return delta(i - 1) * delta(i + 1) >= 0;
+  });
 }
