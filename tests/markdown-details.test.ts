@@ -243,25 +243,30 @@ describe("translation details boundaries", () => {
     ["A\n\nB\n\n" + fold("C\n\nD"), "A\n\n" + fold("B\n\nC\n\nD")],
     [fold("A\n\nB") + "\n\nC\n\nD", fold("A\n\nB\n\nC") + "\n\nD"],
     [fold("A\n\nB\n\n" + fold("C"), "Outer", 4), fold("A\n\n" + fold("B\n\nC"), "Outer", 4)],
+    [fold("A\n\nB") + "\n\n" + fold("C"), fold("A") + "\n\n" + fold("B\n\nC")],
   ])("hides a shift in either direction even when both runs survive: %s", (original, output) => {
     for (const [a, b] of [[original, output], [output, original]]) {
       expect(checkStructure(a, b).flags).toContain(FLAG_QUALITY_MISMATCH);
     }
   });
-  it("does not compare opposite changes separated by a heading or two delimiters", () => {
-    const a = "A\n\nB\n\n" + fold("# Title\n\nC") + "\n\nD";
-    const b = "AB\n\n" + fold("# Title\n\nC1\n\nC2") + "\n\nD";
+  it.each(["- ", "> "])("preserves a fold inside %s and detects moves across both boundaries", prefix => {
+    const wrapped = (body: string) => prefix + fold(body).replaceAll("\n", "\n" + (prefix === "- " ? "  " : "> "));
+    expect(checkStructure(wrapped("A"), fold("A")).flags).toContain(FLAG_QUALITY_MISMATCH);
+    const a = wrapped("A") + "\n\nB\n\nC";
+    const b = wrapped("A\n\nB") + "\n\nC";
+    expect(checkStructure(a, b).flags).toContain(FLAG_QUALITY_MISMATCH);
+    expect(checkStructure(b, a).flags).toContain(FLAG_QUALITY_MISMATCH);
+  });
+  it("stops comparing at the next prose run even if its count is unchanged", () => {
+    const a = "A\n\nB\n\n" + fold("C") + "\n\nD";
+    const b = "AB\n\n" + fold("C") + "\n\nD1\n\nD2";
     expect(checkStructure(a, b).ok).toBe(true);
-    expect(checkStructure(a, "AB\n\n" + fold("# Title\n\nC") + "\n\nD1\n\nD2").ok).toBe(true);
   });
   it.each(["# Heading", "---", "```\nx\n```", "$$\nx\n$$", "| A |\n| - |\n| B |"])("preserves %s as a boundary", block => {
     expect(checkStructure(fold(block) + "\n\nAfter", fold("") + "\n\n" + block + "\n\nAfter").flags).toContain(FLAG_QUALITY_MISMATCH);
-  });
-  it("retains a list or quote around a nested fold", () => {
-    for (const prefix of ["- ", "> "]) {
-      const wrapped = prefix + fold("A").replaceAll("\n", "\n" + (prefix === "- " ? "  " : "> "));
-      expect(checkStructure(wrapped, fold("A")).flags).toContain(FLAG_QUALITY_MISMATCH);
-    }
+    const a = "A\n\nB\n\n" + fold(block + "\n\nC") + "\n\nD";
+    const b = "AB\n\n" + fold(block + "\n\nC1\n\nC2") + "\n\nD";
+    expect(checkStructure(a, b).ok).toBe(true);
   });
   it("retries a moved boundary and withholds an output that still differs", async () => {
     const engine = { ...createFakeEngine(), translate: vi.fn(async () => ({ text: source.replace("\n::::\n", "\n"), model: "fixture", promptVersion: "fixture", inputTokens: 1, outputTokens: 1 })) };

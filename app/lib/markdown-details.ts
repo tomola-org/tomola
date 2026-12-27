@@ -132,15 +132,20 @@ function detailsShape(tree: MarkdownNode): FlowBlock[] {
   return blocks;
 }
 
+const flowMarkers = new Set(["open", "close", "list", "/list", "listItem", "/listItem", "blockquote", "/blockquote"]);
+
 export function sameDetailsBoundaries(source: unknown, translated: unknown): boolean {
   const a = detailsShape(source as MarkdownNode), b = detailsShape(translated as MarkdownNode);
   if (a.length !== b.length || a.some((block, i) => block.kind !== b[i].kind)) return false;
-  const delta = (i: number) => b[i].paragraphs - a[i].paragraphs;
-  // Opposite changes across exactly one delimiter suggest a moved boundary.
-  // A simultaneous split or merge can cancel a move and leave the counts unchanged.
-  return a.every(({ kind }, i) => {
-    if (kind !== "open" && kind !== "close") return true;
-    if (a[i - 1]?.kind !== "prose" || a[i + 1]?.kind !== "prose") return true;
-    return delta(i - 1) * delta(i + 1) >= 0;
-  });
+  // Opposite changes in adjacent runs suggest a move, even across several
+  // delimiters. An unrelated split and merge can look like a move, and changes
+  // that cancel out can hide one. Folds inside footnote definitions are ignored.
+  let previousDelta = 0;
+  for (const [i, block] of a.entries()) {
+    if (flowMarkers.has(block.kind)) continue;
+    const delta = b[i].paragraphs - block.paragraphs;
+    if (delta * previousDelta < 0) return false;
+    previousDelta = delta;
+  }
+  return true;
 }
