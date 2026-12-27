@@ -88,7 +88,7 @@ export function meteredEngine(db: Db, opts: MeteringOptions) {
           const signal = opts.signal ?? req.signal ?? (reusePaidResult ? currentJobSignal() : undefined);
           if (reusePaidResult) signal?.throwIfAborted();
           const call = () => run(engine.id, engine.model, translationEstimate(engine.id, engine.model, req, env), signal,
-          () => engine.translate({ ...req, signal }), tokens).catch(error => {
+            () => engine.translate({ ...req, signal }), tokens).catch(error => {
             // A billed refusal can still leave a usable first translation.
             if (error instanceof LlmError && error.usage) addCost?.(costMicro(engine.id, engine.model, error.usage.inputTokens, error.usage.outputTokens, env));
             throw error;

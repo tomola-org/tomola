@@ -113,7 +113,8 @@ export async function translateChecked(engine: TranslationEngine, req: Translati
     try {
       retry = await attempt(firstProblems.notes.join(" Also, "), legacy);
     } catch (error) {
-      if (!mixedOnly || error instanceof MarkdownBusyError || (error instanceof Error && error.name === "AbortError")) throw error;
+      if (!mixedOnly || error instanceof MarkdownBusyError) throw error;
+      // Only our own signal means cancellation. An SDK can report its timeout as an AbortError too.
       (options.signal ?? req.signal)?.throwIfAborted();
       if (error instanceof BudgetPausedError) return initial;
       if (error instanceof LlmError && error.code === "output_leak") leakDetections++;

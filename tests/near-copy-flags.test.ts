@@ -165,6 +165,7 @@ describe("mixed scripts in translated body prose", () => {
     [new LlmError("refusal", "Declined", { inputTokens: 7, outputTokens: 4, thoughtTokens: 2 }), 2, 17, 14],
     [new Error("Connection lost"), 2, 10, 10],
     [new DOMException("Deadline exceeded", "TimeoutError"), 2, 10, 10],
+    [new DOMException("The provider client timed out", "AbortError"), 2, 10, 10],
     [new BudgetPausedError("stopped", t0, "primary"), 1, 10, 10],
   ] as const)("keeps the first result and counts known usage on %s", async (error, attempts, inputTokens, outputTokens) => {
     const engine = engineReturning(input => {
@@ -177,11 +178,15 @@ describe("mixed scripts in translated body prose", () => {
   });
 
   it("propagates cancellation during a mixed-script retry", async () => {
-    const abort = new DOMException("Cancelled", "AbortError");
+    const controller = new AbortController();
+    const reason = new Error("Worker stopping");
     await expect(translateChecked(engineReturning(input => {
-      if (input.retryNote) throw abort;
+      if (input.retryNote) {
+        controller.abort(reason);
+        throw new DOMException("Cancelled", "AbortError");
+      }
       return first;
-    }), req)).rejects.toBe(abort);
+    }), req, { signal: controller.signal })).rejects.toBe(reason);
   });
 
   it("combines notes and retains the usual retry policy for another first-pass problem", async () => {
