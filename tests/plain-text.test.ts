@@ -90,6 +90,11 @@ describe("the text outside the collapsible sections", () => {
   });
 });
 
+it("drops the mark of a note whose definition is past the parsed start, and keeps it in code", async () => {
+  const text = await markdownToPlainText(`A claim[^bio-1]. Write \`[^1]\` for a note.\n\n${"word ".repeat(MAX_SOURCE_CHARS)}\n\n[^bio-1]: The source.`);
+  expect(text).toMatch(/^A claim\. Write \[\^1\] for a note\. word /);
+});
+
 describe("plainExcerpt", () => {
   it("cuts the plain text to the limit with an ellipsis, and leaves a text that fits as it is", async () => {
     expect((await plainExcerpt("## " + "あ".repeat(10), 5))).toBe("あああああ…");

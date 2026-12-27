@@ -65,7 +65,15 @@ function parseStart(markdownSource: string, max = MAX_SOURCE_CHARS): { root: MdN
   let source = markdownSource.replace(/\r\n/g, "\n").slice(0, max);
   // do not end in the middle of a surrogate pair
   if (/[\ud800-\udbff]$/.test(source)) source = source.slice(0, -1);
-  return { root: markdown.parse(source), source };
+  const root: MdNode = markdown.parse(source);
+  if (markdownSource.length > max) dropFootnoteMarks(root);
+  return { root, source };
+}
+
+// Notes are usually defined at the end of a post. When that part is cut off, the parser reads their marks as text.
+function dropFootnoteMarks(node: MdNode): void {
+  if (node.type === "text") node.value = (node.value ?? "").replace(/\[\^[^\]\s]+\]/g, "");
+  node.children?.forEach(dropFootnoteMarks);
 }
 
 // Why a container is not a collapsible section (set by the parser), or undefined when it is one.
