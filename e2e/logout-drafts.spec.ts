@@ -90,6 +90,34 @@ test("reply logout asks first, preserves cancellation, and clears only after suc
   await expect.poll(() => records(page)).toEqual([]);
 });
 
+test("a status poll of the page being left does not keep the writing after logout", async ({ page }) => {
+  await open(page, "polled");
+  await body(page).fill("A topic whose translations are being polled.");
+  await page.getByRole("button", { name: en.submit_post, exact: true }).click();
+  await expect(page).toHaveURL(/\/t\/\d+\?posted=/);
+  const poll = `${new URL(page.url()).pathname}/posted-status`;
+  await waitForFormReady(page.locator("#reply form"));
+  await body(page).fill("A reply left on this device.");
+  await page.clock.fastForward(3000);
+  await expect.poll(() => records(page)).not.toEqual([]);
+  page.on("dialog", dialog => void dialog.accept());
+  // The session has ended and the next page is on its way when the poll is answered.
+  const polled: number[] = [];
+  // Where reading needs no login, the next page is the list of posts.
+  await page.route(/\/(?:login|_)\.data(?:\?|$)/, async route => {
+    if (!polled.length) polled.push((await page.request.get(poll, { maxRedirects: 0 })).status());
+    await route.continue();
+  });
+  await logout(page);
+  await expect(page.locator("[data-member-menu-trigger]")).toHaveCount(0);
+  await expect(page.getByText(en.logged_out, { exact: true })).toBeVisible();
+  expect(polled).toEqual([302]);
+  await expect.poll(() => records(page)).toEqual([]);
+  // Said once.
+  await page.reload();
+  await expect(page.getByText(en.logged_out, { exact: true })).toHaveCount(0);
+});
+
 test("hidden large drafts avoid the keepalive limit and retry when visible", async ({ page }) => {
   await open(page, "large");
   await page.evaluate(() => {

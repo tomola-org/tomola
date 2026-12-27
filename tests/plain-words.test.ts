@@ -1,5 +1,6 @@
 import { notificationsData, topicData, topicEntry } from "./helpers/loader-fixtures";
 import { createElement } from "react";
+import { RouterContextProvider } from "react-router";
 import { publicOperatorSettings } from "~/lib/operator-config.server";
 import { testOperator } from "./helpers/operator";
 import { renderInRouter } from "./helpers/render-in-router";
@@ -14,7 +15,7 @@ import { ReplyFields } from "~/components/reply-fields";
 import { TranslationReportForm } from "~/components/translation-report-form";
 import { languageLabel } from "~/lib/language-label";
 import { LANGS, languageName } from "~/lib/languages";
-import { hasLogoutNotice, logoutNoticeCookie, logoutNoticeMiddleware } from "~/lib/auth/logout-notice.server";
+import { hasLogoutNotice, logoutNoticeCookie, logoutNoticeMiddleware, takeLogoutNotice } from "~/lib/auth/logout-notice.server";
 import Invite, { meta as inviteMeta } from "~/routes/invite";
 import Login from "~/routes/login";
 import Notifications from "~/routes/notifications";
@@ -145,16 +146,31 @@ it("shortens only titleless document titles, including supplementary Unicode cha
   expect(meta(null)).toBe("🌿".repeat(40) + "…");
   expect(meta(line)).toBe(line);
 });
-it("consumes the logout flash on GET responses and retains it through the logout POST", async () => {
+it("consumes the logout flash on the response that gives it to the page, and on no other", async () => {
   const request = new Request("https://example.com/login", { headers: { cookie: "tomola.logged-out=1" } });
   expect(hasLogoutNotice(request)).toBe(true);
   expect(logoutNoticeCookie(request, true)).toContain("HttpOnly; SameSite=Lax; Max-Age=60; Secure");
-  const response = await logoutNoticeMiddleware({ request } as never, (async () => Promise.resolve(new Response("screen"))) as never) as Response;
+  const respond = async (request: Request, response: Response, rootData = true) => {
+    const context = new RouterContextProvider();
+    return await logoutNoticeMiddleware({ request, context } as never, (async () => {
+      if (rootData) takeLogoutNotice(request, context);
+      return response;
+    }) as never) as Response;
+  };
+  const response = await respond(request, new Response("screen"));
   expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
   expect(response.headers.get("cache-control")).toBe("no-store");
   const post = new Request(request.url, { method: "POST", headers: request.headers });
-  const untouched = await logoutNoticeMiddleware({ request: post } as never, (async () => Promise.resolve(new Response("screen"))) as never) as Response;
-  expect(untouched.headers.get("set-cookie")).toBeNull();
+  for (const kept of [
+    respond(post, new Response("screen")),
+    // A status poll of the page being left, answered, sent to log in, or refused.
+    respond(request, new Response("{}"), false),
+    respond(request, new Response(null, { status: 302, headers: { Location: "/login" } }), false),
+    // The root loader ran, but the page that it ran for was not shown.
+    respond(request, new Response(null, { status: 302, headers: { Location: "/login" } })),
+    respond(request, new Response("not found", { status: 404 })),
+    respond(new Request(request.url), new Response("screen")),
+  ]) expect((await kept).headers.get("set-cookie")).toBeNull();
 });
 it("links empty notifications to email settings and omits the link for a populated page", async () => {
   const html = await render(routeElement(Notifications, { loaderData: notificationsData() }));

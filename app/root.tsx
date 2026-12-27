@@ -35,7 +35,7 @@ import { SiteFooter } from "~/components/site-footer";
 import { paraglideMiddleware } from "./paraglide/server.js";
 import { getLocale } from "./paraglide/runtime.js";
 import { m } from "~/paraglide/messages.js";
-import { hasLogoutNotice, logoutNoticeMiddleware } from "~/lib/auth/logout-notice.server";
+import { logoutNoticeMiddleware, takeLogoutNotice } from "~/lib/auth/logout-notice.server";
 import { welcomeMiddleware } from "~/lib/auth/welcome.server";
 import { sessionCookieMiddleware } from "~/lib/auth/session-cookies.server";
 import { getDb } from "~/lib/db/client.server";
@@ -90,7 +90,7 @@ export const middleware: MiddlewareFunction[] = [
 // Start one job worker on the process's first load (startWorker uses globalThis to prevent duplicate startup;
 // WORKER_ENABLED=false disables it). Worker startup failure must not block pages.
 // Synchronize operator role rows with OPERATOR_EMAILS once per process, removing operators not listed.
-export async function loader({ request }: Route.LoaderArgs) {
+export async function loader({ request, context }: Route.LoaderArgs) {
   try {
     startWorker();
   } catch (error) {
@@ -109,7 +109,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const labels = shellLabels();
   const appearance = await pageAppearance(request);
   const homeTrial = homeTrialEnabled() ? { heading: m.home_trial_heading(), notice: m.home_trial_notice(), guide: m.home_trial_guide() } : null;
-  return { ...footerNotices(), ...appearance, labels, loggedOut: hasLogoutNotice(request), webPush: webPushEnabled(), testSiteNotice: testSiteEnabled() ? (operatorCopy(operatorConfig(), getLocale()).testSiteNotice ?? m.test_site_notice()) : null, enabledLangs: enabledLangs(), previewLangs: previewLangs(), sourceUrl: source, revision: revision(), homeTrial, publicReading: publicReading(), siteOrigin: publicReading() ? siteOrigin() : null, villages: villagesEnabled(), villageChat: villageChatEnabled(), translationWait: await readTranslationWaits(getDb) };
+  return { ...footerNotices(), ...appearance, labels, loggedOut: takeLogoutNotice(request, context), webPush: webPushEnabled(), testSiteNotice: testSiteEnabled() ? (operatorCopy(operatorConfig(), getLocale()).testSiteNotice ?? m.test_site_notice()) : null, enabledLangs: enabledLangs(), previewLangs: previewLangs(), sourceUrl: source, revision: revision(), homeTrial, publicReading: publicReading(), siteOrigin: publicReading() ? siteOrigin() : null, villages: villagesEnabled(), villageChat: villageChatEnabled(), translationWait: await readTranslationWaits(getDb) };
 }
 
 export function Layout({ children }: { children: React.ReactNode }) {

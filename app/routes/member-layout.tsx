@@ -45,7 +45,7 @@ export async function loader({ request }: { request: Request }) {
   if ((pathname === "/villages" || pathname.startsWith("/villages/") || pathname.startsWith("/mod/village/") || /^\/t\/[^/]+\/move$/i.test(pathname) || /^\/v\/[^/]+(?:\/(?:chat|nushi))?$/.test(pathname)) && !villagesEnabled()) throw data("Not found", { status: 404 });
   if ((/^\/v\/[^/]+\/chat$/.test(pathname) || pathname === "/settings/chat") && !villageChatEnabled()) throw data("Not found", { status: 404 });
   const { user, profile, db } = await getReader(request);
-  // loggedOut: the notice left by logging out, which now lands on the posts where reading needs no login (the middleware clears it after this read).
+  // loggedOut: the notice left by logging out, which now lands on the posts where reading needs no login (the middleware clears it with the response that carries this).
   if (!user) return { reader: true as const, ...(hasLogoutNotice(request) ? { loggedOut: true as const } : {}) };
   const scopePromise = getMemberScope(request);
   // Initialize a missing display preference without adopting a shared link's language.

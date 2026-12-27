@@ -1,4 +1,4 @@
-import type { MiddlewareFunction } from "react-router";
+import { createContext, type MiddlewareFunction, type RouterContextProvider } from "react-router";
 
 const NAME = "tomola.logged-out";
 export function hasLogoutNotice(request: Request): boolean {
@@ -9,11 +9,21 @@ export function logoutNoticeCookie(request: Request, show: boolean): string {
   return `${NAME}=${show ? "1" : ""}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${show ? 60 : 0}${secure}`;
 }
 
-// Consume the flash on document and client-router responses, even when a child
+const givenToPage = createContext(false);
+
+// For the root loader, whose data tells the page to clear unsent writing from the device.
+export function takeLogoutNotice(request: Request, context: Pick<RouterContextProvider, "set">): boolean {
+  if (!hasLogoutNotice(request)) return false;
+  context.set(givenToPage, true);
+  return true;
+}
+
+// Consume the flash on the document or client-router response that gives it to the page, even when a child
 // route provides its own headers. Path=/ also covers the router’s /login.data request.
-export const logoutNoticeMiddleware: MiddlewareFunction = async ({ request }, next) => {
+// The page being left may still be polling: a response without the root data, or a redirect, must not use the flash up before the next page gets it.
+export const logoutNoticeMiddleware: MiddlewareFunction = async ({ request, context }, next) => {
   const response = await next();
-  if (request.method === "GET" && hasLogoutNotice(request) && response instanceof Response) {
+  if (request.method === "GET" && response instanceof Response && response.ok && context.get(givenToPage)) {
     const headers = new Headers(response.headers);
     headers.append("Set-Cookie", logoutNoticeCookie(request, false));
     headers.set("Cache-Control", "no-store");

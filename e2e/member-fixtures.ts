@@ -90,7 +90,7 @@ export const MEMBER_FIXTURES: readonly SeedMember[] = [
   { email: "reauth_invite_operator@example.com", handle: "reauth_invite_operator", homeArea: "en", uiLocale: "en" },
   { email: "reauth_invite_retry@example.com", handle: "reauth_invite_retry", homeArea: "en", uiLocale: "en" },
   { email: "reauth_target@example.com", handle: "reauth_target", homeArea: "en", uiLocale: "en" },
-  ...["saved", "invalidated", "reply", "large", "failed", "flush", "submit", "delete", "visible"].map(name => ({ email: `departure_${name}@example.com`, handle: `departure_${name}`, homeArea: "en" as const, uiLocale: "en" as const })),
+  ...["saved", "invalidated", "reply", "large", "failed", "flush", "submit", "delete", "visible", "polled"].map(name => ({ email: `departure_${name}@example.com`, handle: `departure_${name}`, homeArea: "en" as const, uiLocale: "en" as const })),
   ...["ja", "en"].flatMap(lang => [390, 1366].map(width => ({ email: `push_ui_${width}_${lang}@example.com`, handle: `push_ui_${width}_${lang}`, homeArea: "en" as const, uiLocale: lang as "ja" | "en" }))),
   ...["flow", "logout", "closed", "reconcile", "ready", "errors", "forms"].map(name => ({ email: `push_${name}@example.com`, handle: `push_${name}`, homeArea: "en" as const, uiLocale: "en" as const })),
   ...["ios", "android", "desktop", "installed", "settings", "login", "screens", "expanded", "failure"].map(name => ({ email: `install_guide_${name}@example.com`, handle: `install_guide_${name}`, homeArea: "ja" as const, uiLocale: "ja" as const })),
