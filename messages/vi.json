@@ -1750,6 +1750,7 @@
   "site_export_title_status": "Tiêu đề: {status}",
   "reading_toc": "Mục lục",
   "reading_minutes": "Khoảng {minutes} phút",
+  "reading_minutes_split": "Nội dung chính khoảng {body} phút (toàn bộ khoảng {total} phút)",
   "quote_reply": "Trích dẫn và trả lời",
   "reading_show_older": "Bản dịch người cũ hơn",
   "writing_tips": "Mẹo viết",

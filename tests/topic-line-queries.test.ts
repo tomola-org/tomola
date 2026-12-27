@@ -2,7 +2,9 @@ import { eq } from "drizzle-orm";
 import { expect, it, vi } from "vitest";
 import { entries, translations } from "~/lib/db/schema";
 import { createTopic } from "~/lib/entries.server";
+import { renderMarkdown } from "~/lib/markdown.server";
 import { readingInfo } from "~/lib/reading.server";
+import { loadReadingMinutes } from "~/lib/topic-reading-time.server";
 import { loadTitleDisplays } from "~/lib/entry-display.server";
 import { addMember, createTestDb } from "./helpers/db";
 
@@ -18,11 +20,13 @@ it("batches body eligibility for thirty titled topics without selecting their tr
     await db.insert(translations).values({ entryId: source.id, field: "body", lang: "en", kind: "primary", sourceHash: source.sourceHash, text: "Long body ".repeat(10_000), html: "<p>Long body</p>", cardHtml: "<p>Beginning</p>" });
   }
   const client = (db as unknown as { $client: { query: (...args: unknown[]) => unknown } }).$client;
-  const measure = async (size: number) => {
+  const measure = async (size: number, readingTime = false) => {
     const spy = vi.spyOn(client, "query");
     try {
-      const shown = await loadTitleDisplays(db, topics.slice(0, size), { readLangs: ["en"], displayLang: "en" });
+      const shown = await loadTitleDisplays(db, topics.slice(0, size), { readLangs: ["en"], displayLang: "en", readingTime });
       expect([...shown.values()].every(line => !line.pending)).toBe(true);
+      if (readingTime) expect(shown.get(topics[0].id)?.readingMinutes).toBe(1);
+      if (readingTime && size === 30) expect(shown.get(topics[29].id)?.readingMinutes).toBe(91);
       // The driver may receive (text, params) or (config, params); older versions put the params in config.values.
       return spy.mock.calls.map(([query, params]) => typeof query === "string"
         ? { sql: query, params: (params as unknown[] | undefined) ?? [] }
@@ -35,6 +39,9 @@ it("batches body eligibility for thirty titled topics without selecting their tr
   const thirty = await measure(30);
   expect(one).toHaveLength(2);
   expect(thirty).toHaveLength(one.length);
+  expect(await measure(1, true)).toHaveLength(one.length + 1);
+  await db.update(translations).set({ html: null }).where(eq(translations.entryId, topics[29].id));
+  expect(await measure(30, true)).toHaveLength(one.length + 1);
   for (const queries of [one, thirty]) {
     const body = queries.find(query => query.params.includes("body"))!;
     expect(body).toBeDefined();
@@ -45,6 +52,80 @@ it("batches body eligibility for thirty titled topics without selecting their tr
     expect(projection).toContain('"flags"');
     for (const query of queries) expect(query.sql.split(/\bfrom\b/i)[0]).not.toMatch(/"(?:html|card_html)"/);
   }
+});
+
+it("agrees with the article for cached and uncached originals and translations", async () => {
+  const db = await createTestDb();
+  await addMember(db, "writer", "writer");
+  const rows = [];
+  for (const lang of ["ja", "en"] as const) {
+    const main = lang === "ja" ? "文".repeat(1200) : "body ".repeat(750);
+    const extra = lang === "ja" ? "注".repeat(600) : "aside ".repeat(300);
+    const body = [
+      `[start](https://example.org "<details>") ${main}[^note] [end](https://example.org "</details>")`,
+      `::::details[Outer]{open}\n:::details[Inner]\n${extra}\n:::\n::::`,
+      `> :::details[Quote]\n> ${extra}\n> :::`,
+      `- :::details[List]{open}\n  ${extra}\n  :::`,
+      `- Item\n\n  :::details\n  ${extra}\n  :::`,
+      `[^note]: ${extra}\n${extra}\n\n    ${extra}`,
+      "After the note.",
+    ].join("\n\n");
+    const html = await renderMarkdown(body);
+    const minutes = lang === "ja" ? 3 : 4;
+    expect(readingInfo(html, lang).minutes).toBe(minutes);
+    const [source, other] = await db.insert(entries).values([
+      { kind: "topic", authorId: "writer", lang, body, html },
+      { kind: "topic", authorId: "writer", lang: lang === "ja" ? "en" : "ja", body: "Short" },
+    ]).returning({ id: entries.id });
+    const [translation] = await db.insert(translations).values({
+      entryId: other.id, field: "body", lang, kind: "primary", text: body, html,
+    }).returning({ id: translations.id });
+    rows.push({ id: source.id, minutes }, { id: other.id, translationId: translation.id, minutes });
+  }
+  const expected = new Map(rows.map(row => [row.id, row.minutes]));
+  expect(await loadReadingMinutes(db, rows)).toEqual(expected);
+  await db.update(entries).set({ html: null });
+  await db.update(translations).set({ html: null });
+  expect(await loadReadingMinutes(db, rows)).toEqual(expected);
+});
+
+it("includes dominant folds but never footnotes in a list", async () => {
+  const db = await createTestDb();
+  await addMember(db, "writer", "writer");
+  const cases = [
+    { outside: 100, inside: 2900, minutes: 6 },
+    { outside: 749, inside: 2251, minutes: 6 },
+    { outside: 750, inside: 2250, minutes: 2 },
+  ];
+  const rows = await db.insert(entries).values(cases.map(({ outside, inside }) => ({
+    authorId: "writer", kind: "topic", lang: "ja", body: "",
+    html: `<p>${"文".repeat(outside)}</p><details>${"内".repeat(inside)}</details><section data-footnotes>${"注".repeat(3000)}</section>`,
+  }))).returning({ id: entries.id });
+  const minutes = await loadReadingMinutes(db, rows);
+  expect(rows.map(row => minutes.get(row.id))).toEqual(cases.map(test => test.minutes));
+});
+
+it("respects fences, incomplete directives and footnote paragraphs in cold estimates", async () => {
+  const db = await createTestDb();
+  await addMember(db, "writer", "writer");
+  const main = "word ".repeat(400);
+  const extra = "extra ".repeat(800);
+  const sources = [
+    ...["```", "~~~"].map(fence => [fence + "text", ":::details", extra, ":::", "[^1]:", main, fence].join("\n")),
+    [main, "::::details[Unfinished]", extra, ":::"].join("\n"),
+    [main, ":::details[Literal]{open .other}", extra, ":::"].join("\n"),
+    ["Intro[^1]", "", "[^1]: " + extra, "", "    " + extra, "", main, extra].join("\n"),
+    ["Intro[^1]", "", ":::details{open}", main, extra, ":::", "", "[^1]: " + extra].join("\n"),
+    [main, ":::details", "```", extra, ":::", ":::details", extra, ":::", extra].join("\n"),
+    // The outer fold takes the first closer it can, so a nested one of the same width stays literal.
+    [main, ":::details[Outer]", extra, ":::details[Inner]", extra, ":::", extra].join("\n"),
+    [main, "::::details[Outer]", ":::details[Inner]", extra, "::::", extra].join("\n"),
+  ];
+  const rows = await db.insert(entries).values(sources.map(body => ({
+    authorId: "writer", kind: "topic", lang: "en", body,
+  }))).returning({ id: entries.id });
+  const minutes = await loadReadingMinutes(db, rows);
+  for (const row of rows) expect(minutes.get(row.id)).toBe(6);
 });
 
 it.each([

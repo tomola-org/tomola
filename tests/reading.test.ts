@@ -51,10 +51,65 @@ describe("reading metadata", () => {
     expect(readingInfo("", "en").minutes).toBe(0);
   });
 
+  it("keeps a single estimate for short articles", async () => {
+    expect(readingInfo(await renderMarkdown("A short **article**."), "en")).toStrictEqual({ headings: [], minutes: 1 });
+  });
+
+  it("counts the rendered footnotes only in the full estimate", async () => {
+    const html = await renderMarkdown("文".repeat(750) + "[^n]\n\n[^n]: " + "注".repeat(9000));
+    expect(readingInfo(html, "ja")).toStrictEqual({ headings: [], minutes: 2, fullMinutes: 20 });
+  });
+
+  it("excludes whole folds, including summaries, nested folds, quotes and list items", async () => {
+    const prose = "word ".repeat(200);
+    const html = await renderMarkdown([
+      "body ".repeat(440),
+      `:::details[Closed]\n${prose}\n:::`,
+      `::::details[Outer]{open}\n${prose}\n\n:::details[Inner]\n${prose}\n:::\n::::`,
+      `> :::details[Quote]{open}\n> ${prose}\n> :::`,
+      `- :::details[List]\n  ${prose}\n  :::`,
+    ].join("\n\n"));
+    expect(html.match(/<details(?: open)?>/g)).toHaveLength(5);
+    expect(readingInfo(html, "en")).toStrictEqual({ headings: [], minutes: 2, fullMinutes: 7 });
+  });
+
+  it.each([
+    [1000, 1000, undefined], // Two minutes apart.
+    [1000, 1001, 5],         // Three minutes after rounding.
+    [13500, 1500, 30],       // Exactly ten percent.
+    [14000, 1500, undefined],
+  ])("checks both thresholds after rounding %i body and %i note characters", (body, notes, fullMinutes) => {
+    const html = `<p>${"文".repeat(body)}</p><section data-footnotes>${"注".repeat(notes)}</section>`;
+    const info = readingInfo(html, "ja");
+    expect(info.minutes).toBe(body / 500);
+    if (fullMinutes === undefined) expect(info).not.toHaveProperty("fullMinutes");
+    else expect(info.fullMinutes).toBe(fullMinutes);
+  });
+
+  it.each([[749, 6], [750, 2]])("checks the quarter boundary before rounding and without notes (%i outside)", (outside, minutes) => {
+    const html = `<p>${"文".repeat(outside)}</p><details>${"内".repeat(3000 - outside)}</details><section data-footnotes>${"注".repeat(1500)}</section>`;
+    expect(readingInfo(html, "ja")).toStrictEqual({ headings: [], minutes, fullMinutes: 9 });
+  });
+
+  it("leaves unclosed folds and literal details tags in the body", async () => {
+    const prose = "word ".repeat(880);
+    const body = "body ".repeat(440);
+    const code = await renderMarkdown(`${body}\n\n\`<details>\` ${prose} \`</details>\``);
+    const titles = await renderMarkdown(`${body}[x](https://example.org "<details>") ${prose}[y](https://example.org "</details>")`);
+    expect(readingInfo(code, "en")).toStrictEqual({ headings: [], minutes: 7 });
+    expect(readingInfo(titles, "en")).toStrictEqual({ headings: [], minutes: 7 });
+    expect(readingInfo(`${body}<details open>${prose}`, "en")).toStrictEqual({ headings: [], minutes: 6 });
+  });
+
+  it("scans a megabyte of folded HTML without exhausting the stack", () => {
+    const html = `<p>${"body ".repeat(70000)}</p><details><summary>More</summary><p>${"word ".repeat(150000)}</p></details>`;
+    expect(readingInfo(html, "en")).toStrictEqual({ headings: [], minutes: 319, fullMinutes: 1001 });
+  });
+
   it("uses each version's HTML and language for its metadata", async () => {
     const body = (await renderEntryHtml("topic", 5, `## Original\n\n${"あ".repeat(1500)}`, "ja", new Map())).html;
     const translation = (await renderTranslationHtml("topic", 5, "en", `## Translated\n\n${"word ".repeat(1100)}`, new Map())).html;
-    const older = (await tryRenderTranslationHtml("topic", 5, "en", "## Earlier\n\nShort.", new Map()))!.html;
+    const older = (await tryRenderTranslationHtml("topic", 5, "en", "## Earlier\n\nShort.[^n]\n\n[^n]: " + "note ".repeat(660), new Map()))!.html;
     const display: EntryDisplay = {
       shown: "translation", pending: false,
       translation: { lang: "en", kind: "primary", engine: "fake", model: null, fallback: false, stale: false, html: translation, title: null, headline: null, reportNotice: null,
@@ -64,6 +119,7 @@ describe("reading metadata", () => {
     expect(info.original.minutes).toBe(4);
     expect(info.translation?.minutes).toBe(6);
     expect(info.older?.minutes).toBe(1);
+    expect(info.older?.fullMinutes).toBe(4);
     expect([info.original, info.translation!, info.older!].map(version => version.headings[0].id)).toEqual(["p-5-h-1", "p-5-h-1", "p-5-h-1"]);
     expect(info.translation?.headings[0].text).toBe("Translated");
   });

@@ -1792,6 +1792,7 @@
   "site_export_title_status": "Title: {status}",
   "reading_toc": "Contents",
   "reading_minutes": "About {minutes} min",
+  "reading_minutes_split": "About {body} min (about {total} min in full)",
   "quote_reply": "Quote and reply",
   "reading_show_older": "Older human translation",
   "writing_tips": "Writing tips",

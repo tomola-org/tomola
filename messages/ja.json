@@ -1182,6 +1182,7 @@
   "site_export_title_status": "題：{status}",
   "reading_toc": "目次",
   "reading_minutes": "約 {minutes} 分",
+  "reading_minutes_split": "本文 約 {body} 分（全文 約 {total} 分）",
   "quote_reply": "引用して返信",
   "reading_show_older": "古い原文からの人訳",
   "writing_tips": "書き方の補足",

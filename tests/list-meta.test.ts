@@ -4,7 +4,10 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { ListMeta } from "~/components/list-meta";
 import { TopicList } from "~/components/topic-list";
 import type { TopicItem } from "~/lib/topic-list.server";
+import Topic from "~/routes/topic";
+import { topicData, topicEntry } from "./helpers/loader-fixtures";
 import { renderInRouter } from "./helpers/render-in-router";
+import { routeElement } from "./helpers/route-fixtures";
 import { jsonMessages } from "./helpers/messages-json";
 import { setTestMessages } from "./stubs/paraglide-messages";
 
@@ -28,6 +31,26 @@ const base: TopicItem = {
   hidden: false, asksStance: false, insightful: { total: 0, langs: 0 },
   title: { text: "Title", readingMinutes: 2, lang: "en", kind: null, engine: null, fallback: false, stale: false, pending: false, fromBody: false },
 };
+
+it.each([
+  { body: 2, total: 20, split: true },
+  { body: 3, total: 6, split: true },
+  { body: 3, total: 4, split: false },
+  { body: 2, total: 2, split: false },
+])("shows the split only on the article and applies the list threshold to the body ($body of $total)", async ({ body, total, split }) => {
+  const html = `<p>${"文".repeat(body * 500)}</p><section data-footnotes>${"注".repeat((total - body) * 500)}</section>`;
+  const topic = topicEntry({ html });
+  const page = await renderInRouter(() => routeElement(Topic, { loaderData: topicData({ topic }) }), "/t/1");
+  const topics = [{ ...base, title: { ...base.title, readingMinutes: topic.reading.original.minutes } }];
+  const list = await renderInRouter(() => createElement(TopicList, { topics, langParam: null, empty: "none" }));
+  const messages = jsonMessages();
+  const single = messages.reading_minutes({ minutes: body });
+  const both = messages.reading_minutes_split({ body, total });
+  expect(page.match(/data-reading-time="">([^<]*)</)?.[1]).toBe(split ? both : body >= 3 ? single : undefined);
+  expect(list).not.toContain(both);
+  expect(list.includes('data-meta-item="reading-time"')).toBe(body >= 3);
+  if (body >= 3) expect(list).toContain(single);
+});
 
 it("shows an uploaded village image inside the village link, alongside its name", async () => {
   const iconUrl = `/media/${"a".repeat(64)}-256x256.webp`;

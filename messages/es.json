@@ -1834,6 +1834,7 @@
   "site_export_title_status": "Título: {status}",
   "reading_toc": "Índice",
   "reading_minutes": "Aproximadamente {minutes} min",
+  "reading_minutes_split": "Texto principal: unos {body} min (completo: unos {total} min)",
   "quote_reply": "Citar y responder",
   "reading_show_older": "Traducción humana anterior",
   "writing_tips": "Consejos de redacción",

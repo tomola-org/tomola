@@ -1276,6 +1276,7 @@
   "site_export_title_status": "標題：{status}",
   "reading_toc": "目錄",
   "reading_minutes": "約 {minutes} 分鐘",
+  "reading_minutes_split": "正文約 {body} 分鐘（全文約 {total} 分鐘）",
   "quote_reply": "引用並回覆",
   "reading_show_older": "較舊的人工翻譯",
   "writing_tips": "寫作提示",

@@ -1754,6 +1754,7 @@
   "site_export_title_status": "หัวข้อ: {status}",
   "reading_toc": "สารบัญ",
   "reading_minutes": "ประมาณ {minutes} นาที",
+  "reading_minutes_split": "เนื้อหาหลักประมาณ {body} นาที (ทั้งหมดประมาณ {total} นาที)",
   "quote_reply": "อ้างอิงและตอบกลับ",
   "reading_show_older": "คำแปลโดยมนุษย์ที่เก่ากว่า",
   "writing_tips": "คำแนะนำในการเขียน",

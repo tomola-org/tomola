@@ -1,5 +1,5 @@
 import type { EntryDisplay } from "~/lib/entry-display.server";
-import type { ReadingInfo, ReadingVersions } from "~/lib/reading";
+import { MIN_READING_MINUTES, type ReadingInfo, type ReadingVersions } from "~/lib/reading";
 
 // These patterns are also used by the list's PostgreSQL projection.
 export const READING_MATHML = /<span class="katex-mathml">.*?<\/math><\/span>/gs;
@@ -53,11 +53,16 @@ function headingId(tag: string): string | null {
   return null;
 }
 
-function extractHeadings(html: string): ReadingInfo["headings"] {
+type OptionalBlock = { start: number; end: number; footnotes: boolean };
+
+function scanReadingHtml(html: string) {
   const headings: ReadingInfo["headings"] = [];
+  const blocks: OptionalBlock[] = [];
   let open: { id: string; name: string; contentStart: number } | null = null;
   let position = 0;
   let detailsDepth = 0;
+  let detailsStart = 0;
+  let noteStart = -1;
   while ((position = html.indexOf("<", position)) !== -1) {
     // A "<" that does not start a tag name is plain text; it must not open a quote scan.
     TAG_START.lastIndex = position;
@@ -68,8 +73,17 @@ function extractHeadings(html: string): ReadingInfo["headings"] {
     const end = tagEnd(html, position);
     if (end < 0) break;
     const tag = html.slice(position, end);
-    if (/^<details(?:\s|>)/.test(tag)) detailsDepth++;
-    else if (/^<\/details\s*>/.test(tag)) detailsDepth = Math.max(0, detailsDepth - 1);
+    if (tag.startsWith("<section data-footnotes")) noteStart = position;
+    else if (tag === "</section>" && noteStart >= 0) {
+      blocks.push({ start: noteStart, end, footnotes: true });
+      noteStart = -1;
+    }
+    if (tag === "<details>" || tag === "<details open>") {
+      if (detailsDepth++ === 0) detailsStart = position;
+    } else if (tag === "</details>" && detailsDepth > 0) {
+      // Only completed outer folds count, and a footnote already covers any folds inside it.
+      if (--detailsDepth === 0 && noteStart < 0) blocks.push({ start: detailsStart, end, footnotes: false });
+    }
     const heading = HEADING_TAG.exec(tag);
     if (heading && detailsDepth === 0) {
       if (open && heading[1] && heading[2] === open.name) {
@@ -82,7 +96,7 @@ function extractHeadings(html: string): ReadingInfo["headings"] {
     }
     position = end;
   }
-  return headings;
+  return { headings, blocks };
 }
 
 export function countsCharacters(lang: string): boolean {
@@ -93,12 +107,43 @@ export function minutesForUnits(units: number, lang: string): number {
   return Math.ceil(units / (countsCharacters(lang) ? 500 : 220));
 }
 
+export function textUnits(text: string, lang: string): number {
+  return countsCharacters(lang) ? Array.from(text.replace(/\s/g, "")).length : (text.match(/\S+/g)?.length ?? 0);
+}
+
+export function bodyUnits(outside: number, withDetails: number): number {
+  // Some articles put almost all of their prose inside folds.
+  return outside * 4 < withDetails ? withDetails : outside;
+}
+
+function readingUnits(html: string, lang: string, blocks: OptionalBlock[]) {
+  // Keep the full estimate's inline word boundaries and block separators.
+  const count = (source: string) => textUnits(textOf(source.replace(READING_BLOCKS, " ")).trim(), lang);
+  const full = count(html);
+  if (!blocks.length) return { full, body: full };
+  const excluding = (skipped: OptionalBlock[]) => {
+    let from = 0;
+    const parts = [];
+    for (const { start, end } of skipped) {
+      parts.push(html.slice(from, start));
+      from = end;
+    }
+    return count(parts.join("") + html.slice(from));
+  };
+  const outside = excluding(blocks);
+  const notes = blocks.filter(block => block.footnotes);
+  if (notes.length === blocks.length) return { full, body: outside };
+  return { full, body: bodyUnits(outside, notes.length ? excluding(notes) : full) };
+}
+
 export function readingInfo(html: string, lang: string): ReadingInfo {
-  const headings = extractHeadings(html);
-  // Preserve inline word boundaries while separating adjacent blocks.
-  const text = textOf(html.replace(READING_BLOCKS, " ")).trim();
-  const units = countsCharacters(lang) ? Array.from(text.replace(/\s/g, "")).length : (text.match(/\S+/g)?.length ?? 0);
-  return { headings, minutes: minutesForUnits(units, lang) };
+  const { headings, blocks } = scanReadingHtml(html);
+  const { body, full } = readingUnits(html, lang, blocks);
+  const minutes = minutesForUnits(body, lang);
+  const fullMinutes = minutesForUnits(full, lang);
+  const difference = fullMinutes - minutes;
+  return difference >= MIN_READING_MINUTES && difference * 10 >= fullMinutes
+    ? { headings, minutes, fullMinutes } : { headings, minutes };
 }
 
 export function readingVersions(html: string, lang: string, display: EntryDisplay): ReadingVersions {

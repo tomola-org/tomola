@@ -1834,6 +1834,7 @@
   "site_export_title_status": "Titre : {status}",
   "reading_toc": "Sommaire",
   "reading_minutes": "Environ {minutes} min",
+  "reading_minutes_split": "Texte principal : environ {body} min (en entier : environ {total} min)",
   "quote_reply": "Citer et répondre",
   "reading_show_older": "Traduction humaine antérieure",
   "writing_tips": "Conseils d'écriture",

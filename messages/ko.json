@@ -1690,6 +1690,7 @@
   "site_export_title_status": "제목: {status}",
   "reading_toc": "목차",
   "reading_minutes": "약 {minutes}분",
+  "reading_minutes_split": "본문 약 {body}분(전체 약 {total}분)",
   "quote_reply": "인용하여 답글 작성",
   "reading_show_older": "이전 사람이 번역한 내용",
   "writing_tips": "작성 팁",
