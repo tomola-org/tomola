@@ -5,7 +5,7 @@ import { chatMessages, chatMessageTranslations, entries, jobs, llmUsage, transla
 import { enqueue, runDueJobs } from "~/lib/jobs/queue.server";
 import { hasSavedTranslation, LlmError, translate, type TranslationOutcome, type TranslationEngine } from "~/lib/llm/index.server";
 import * as markdown from "~/lib/markdown-budget.server";
-import { translationCallKey, withPaidTranslationCalls, type PaidTranslationCall } from "~/lib/jobs/paid-translation.server";
+import { PaidCheckpointLostError, translationCallKey, withPaidTranslationCalls, type PaidTranslationCall } from "~/lib/jobs/paid-translation.server";
 import { getBudgetState } from "~/lib/llm/usage.server";
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -62,6 +62,28 @@ it("resumes a mixed-script retry after cancellation and counts a billed refusal 
     text: first.text, flags: ["mixed_script"], attempts: 2, inputTokens: 180, outputTokens: 30, thoughtTokens: 7,
     costUsdMicro: rows[0].costUsdMicro + rows[1].costUsdMicro,
   });
+});
+
+it.each(["busy", "worker", "wall", "shutdown", "claimed"] as const)("keeps a mixed-script result unless its job must stop: %s", async problem => {
+  const db = await createTestDb();
+  const first = "Cross the 小川stream.";
+  const primary: TranslationEngine = { id: "claude", model: "claude-haiku-4-5", translate: vi.fn(async input => ({
+    text: input.retryNote ? "Cross the stream." : first, model: "claude-haiku-4-5", promptVersion: "fixture", inputTokens: 10, outputTokens: 2,
+  })) };
+  const task = markdown.markdownTask;
+  vi.spyOn(markdown, "markdownTask").mockImplementation(async (...call) => {
+    if (problem !== "claimed" && call[0] === "inspectTranslation" && call[1][1] !== first) throw new markdown.MarkdownBusyError(problem);
+    return task(...call);
+  });
+  let saves = 0;
+  const run = withPaidTranslationCalls({}, async () => {
+    if (problem === "claimed" && ++saves === 2) throw new PaidCheckpointLostError();
+  }, () => translate(db, "primary", { text: "小川を渡る。", from: "ja", to: "en" }, { engines: { primary, secondary: null, judge: null } }));
+  if (problem === "shutdown") await expect(run).rejects.toBeInstanceOf(markdown.MarkdownBusyError);
+  else if (problem === "claimed") await expect(run).rejects.toBeInstanceOf(PaidCheckpointLostError);
+  else await expect(run).resolves.toMatchObject({ text: first, flags: ["mixed_script"], attempts: 2, inputTokens: 20, outputTokens: 4 });
+  expect(primary.translate).toHaveBeenCalledTimes(2);
+  expect(await db.select().from(llmUsage)).toHaveLength(2);
 });
 
 it.each([1, 2])("resumes inspection after paid call %i without repeating either provider call", async busyAt => {

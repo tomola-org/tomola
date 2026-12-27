@@ -7,6 +7,11 @@ import type { TranslationEngine, TranslationRequest, TranslationResult } from ".
 
 export type PaidTranslationCall = { result: TranslationResult; costUsdMicro: number };
 
+// Another worker has claimed the job. This run must stop, even if it already holds a usable result.
+export class PaidCheckpointLostError extends Error {
+  constructor() { super("Job no longer owns its paid translation checkpoint"); }
+}
+
 // Deletion can precede a provider response. Fence later checkpoint writes too,
 // including a response whose inspection subsequently fails and is retried.
 export async function discardPaidTranslationCalls(db: Db, condition: SQL): Promise<void> {

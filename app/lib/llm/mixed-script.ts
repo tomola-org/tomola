@@ -18,7 +18,8 @@ export function mixedScriptRetryNote(matches: Iterable<{ prose: string; index: n
     // Only copy letters at the boundary into the instructions. Allow two UTF-16 units per letter.
     const left = prose.slice(Math.max(0, index - 12), index).replace(/\p{M}/gu, "").match(/\p{L}{1,6}$/u);
     const right = prose.slice(index, index + 12).replace(/\p{M}/gu, "").match(/^\p{L}{1,6}/u);
-    fragments.push((left?.[0] ?? "") + (right?.[0] ?? ""));
+    const fragment = (left?.[0] ?? "") + (right?.[0] ?? "");
+    if (!fragments.includes(fragment)) fragments.push(fragment);
     if (fragments.length === MAX_FRAGMENTS) break;
   }
   return fragments.length ? note(fragments) : undefined;

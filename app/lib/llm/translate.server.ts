@@ -7,6 +7,7 @@ import { FLAG_MARKDOWN_BUDGET, FLAG_MIXED_SCRIPT } from "./flags";
 
 import type { TranslationEngine, TranslationRequest, TranslationResult } from "./types";
 import { FLAG_OUTPUT_LEAK } from "./flags";
+import { PaidCheckpointLostError } from "../jobs/paid-translation.server";
 import { BudgetPausedError, LlmError } from "./errors.server";
 import { KEEP_LINK_MARKERS, usesPostTranslationPrompt } from "./prompt.server";
 
@@ -109,19 +110,19 @@ export async function translateChecked(engine: TranslationEngine, req: Translati
     if (firstProblems.notes.length === 0) return initial;
 
     const mixedOnly = initial.flags.length === 1 && initial.flags[0] === FLAG_MIXED_SCRIPT && firstProblems.notes.length === 1;
-    let retry;
+    let second: TranslationResult | undefined, secondProblems: Awaited<ReturnType<typeof check>>;
     try {
-      retry = await attempt(firstProblems.notes.join(" Also, "), legacy);
+      const retry = await attempt(firstProblems.notes.join(" Also, "), legacy);
+      second = retry.result;
+      secondProblems = await check(second, retry.legacy);
     } catch (error) {
-      if (!mixedOnly || error instanceof MarkdownBusyError) throw error;
+      if (!mixedOnly || error instanceof PaidCheckpointLostError || (error instanceof MarkdownBusyError && error.reason === "shutdown")) throw error;
       // Only our own signal means cancellation. An SDK can report its timeout as an AbortError too.
       (options.signal ?? req.signal)?.throwIfAborted();
       if (error instanceof BudgetPausedError) return initial;
       if (error instanceof LlmError && error.code === "output_leak") leakDetections++;
-      return { ...initial, ...totalTokens(first, error instanceof LlmError ? error.usage : undefined), attempts: 2, leakDetections };
+      return { ...initial, ...totalTokens(first, second ?? (error instanceof LlmError ? error.usage : undefined)), attempts: 2, leakDetections };
     }
-    const second = retry.result;
-    const secondProblems = await check(second, retry.legacy);
     if (secondProblems.flags.includes(FLAG_OUTPUT_LEAK)) {
       leakDetections++;
       if (!mixedOnly) throw new LlmError("output_leak", "Translation output failed the leak check after one retry");

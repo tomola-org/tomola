@@ -135,7 +135,7 @@ describe("mixed scripts in translated body prose", () => {
     const requests: TranslationRequest[] = [];
     const result = await translateChecked(engineReturning(input => {
       requests.push(input);
-      return input.retryNote ? clean : `Unrelated words! ${words.join(" / ")}? end.`;
+      return input.retryNote ? clean : `Unrelated words! ${words[1]} / ${words.join(" / ")}? end.`;
     }), req);
     expect(result).toMatchObject({ text: clean, flags: [], attempts: 2, inputTokens: 20, outputTokens: 20 });
     expect(requests).toHaveLength(2);

@@ -5,7 +5,7 @@ import type { Db } from "~/lib/db/client.server";
 import { jobs } from "~/lib/db/schema";
 import { DEFAULT_JOB_PRIORITY, jobDefinitions, type JobKind, type JobPayload } from "./definitions.server";
 import { abortable, withJobSignal } from "./signal.server";
-import { withoutPaidTranslationMetadata, withPaidTranslationCalls } from "./paid-translation.server";
+import { PaidCheckpointLostError, withoutPaidTranslationMetadata, withPaidTranslationCalls } from "./paid-translation.server";
 import { canRetryTranslationDaily, isTransientFailure } from "./transient-failure.server";
 
 // Small queue using the DB `jobs` table; pg-boss is incompatible with PGlite.
@@ -328,7 +328,7 @@ export async function runDueJobs(db: Db, handlers: JobHandlers, opts: RunOptions
         opts.executionSignal?.throwIfAborted();
         const [saved] = await db.update(jobs).set({ payload: sql`case when ${jobs.payload}->>'discardPaidTranslationCalls' = 'true' then ${jobs.payload} else coalesce(${jobs.payload}, '{}'::jsonb) || jsonb_build_object('paidTranslationCalls', coalesce(${jobs.payload}->'paidTranslationCalls', '{}'::jsonb) || ${JSON.stringify({ [key]: call })}::jsonb) end` })
           .where(and(eq(jobs.id, job.id), eq(jobs.status, "running"), eq(jobs.attempts, job.attempts))).returning({ id: jobs.id });
-        if (!saved) throw new Error("Job no longer owns its paid translation checkpoint");
+        if (!saved) throw new PaidCheckpointLostError();
       }, () => handlers[job.kind]({ ...job, payload: withoutPaidTranslationMetadata(job.payload) }, { db, now, signal: opts.executionSignal, shutdownSignal: opts.signal, clock })))));
       handlerSucceeded = true;
       if (await complete() === "queued") stats.deferred++;
