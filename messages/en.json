@@ -2425,6 +2425,7 @@
   "quote_source_reply": "From {handle}'s reply",
   "quote_source_original": " (original · {language})",
   "quote_source_machine": " (AI-translated · {language})",
+  "quote_source_machine_older": " (AI translation of an older version · {language})",
   "quote_source_human": " (human-edited translation · {language})",
   "quote_source_older": " (human-edited translation of an older version · {language})",
   "post_settings_change": "Change",

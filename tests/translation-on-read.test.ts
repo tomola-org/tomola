@@ -196,7 +196,7 @@ it("shows the previous machine translation on the page of a post until the edite
   for (const opts of [{ variant: "card" as const }, { browser: undefined }, { readLangs: ["ja" as const] }]) {
     expect(await show(opts)).toMatchObject({ shown: "original", translation: null });
   }
-  expect(await show({ forceOriginal: new Set([source.id]) })).toMatchObject({ shown: "original" });
+  expect(await show({ forceOriginal: new Set([source.id]) })).toMatchObject({ shown: "original", translation: null });
 
   await db.update(translations).set({ text: "Nouveau texte", html: null, sourceHash: current.sourceHash, mentionRevision: current.mentionRevision }).where(and(eq(translations.entryId, source.id), eq(translations.field, "body")));
   const ready = await show();
@@ -205,6 +205,22 @@ it("shows the previous machine translation on the page of a post until the edite
   expect(ready.translation!.html).toContain("Nouveau texte");
   // The old title does not head the new text.
   expect(ready.translation!.title).toBeNull();
+});
+it("keeps the previous translation, and says that there is no current one, when the edited post could not be translated", async () => {
+  const db = await setup(); const source = await topic(db);
+  const row = { entryId: source.id, lang: "fr", kind: "primary", engine: "fake" };
+  // The title and the body come from two different versions; only the body is shown.
+  await db.insert(translations).values([{ ...row, field: "title", text: "Plus ancien titre", sourceHash: "older" }, { ...row, field: "body", text: "Ancien texte", sourceHash: source.sourceHash }]);
+  expect((await editEntry(db, "source", source.id, { title: "原題", body: "変更した本文。" })).ok).toBe(true);
+  const [current] = await db.select().from(entries).where(eq(entries.id, source.id));
+  const input = { ...current, kind: "topic" as const, lang: "ja" as const };
+  await requestBodyTranslations(db, [input], "fr", true);
+  await db.update(jobs).set({ status: "failed" }).where(eq(jobs.kind, TRANSLATE_JOB));
+  const show = async (readLangs: ("ja")[] = []) => (await loadEntryDisplays(db, [input], { browser: new Set([source.id]), displayLang: "fr", readLangs })).get(source.id)!;
+  const page = await show();
+  expect(page).toMatchObject({ shown: "translation", pending: false, needsCurrent: true, wait: { kind: "stopped" }, translation: { stale: true, title: null } });
+  expect(page.unavailable).toBeUndefined();
+  expect((await show(["ja"])).needsCurrent).toBeUndefined();
 });
 it("does not show a previous translation that was withheld, or whose version its author deleted", async () => {
   const db = await setup(); const source = await topic(db);

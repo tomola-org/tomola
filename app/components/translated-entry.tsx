@@ -154,8 +154,7 @@ export function TranslatedEntry({
   const sourceTag = display.sourceTag ?? (lang === "other" ? "" : lang);
   const bodyTag = reported?.lang ?? sourceTag;
   const bodyHtml = showing?.html ?? showingOlder?.html ?? html;
-  const quoteVersion = showingOlder || (showing?.kind === "human" && !showing.versions) ? "older" : showing?.kind ?? "original";
-  // While the body is being translated: what the reader sees meanwhile, the original or the translation of the version before an edit.
+  const quoteVersion = showingOlder || (showing?.kind === "human" && !showing.versions) ? "older" : showing?.kind === "primary" && display.needsCurrent ? "primary-older" : showing?.kind ?? "original";
   const waitingNotice = readingLanguage
     ? { source: lang, sourceCode: langCode, target: readingLanguage.choice.current, long: longTranslation }
     : undefined;
@@ -285,8 +284,8 @@ export function TranslatedEntry({
         </div>
       ) : translationControls}
       {display.needsCurrent && (display.wait?.kind === "stopped" && !reported ? <span role="status" className="ui-meta text-muted-foreground"><PendingText wait={display.wait} /></span> : (
-        <Suspense fallback={<PendingText short={!waitingNotice || !!reported} />}>
-          <BodyTranslationWait key={location.pathname + location.search} entryId={id} notice={waitingNotice} previous={!!reported} paused={display.wait?.kind === "stopped"} />
+        <Suspense fallback={<PendingText short={!waitingNotice || !!tr} />}>
+          <BodyTranslationWait key={location.pathname + location.search} entryId={id} notice={waitingNotice} meanwhile={reported ? "previous" : tr ? "chosen" : "original"} paused={display.wait?.kind === "stopped"} />
         </Suspense>
       ))}
       {(info || readingActions) && <ReadingToc headings={info?.headings ?? []} lang={bodyTag} bodyRef={bodyRef} {...readingActions?.(readLang)} />}

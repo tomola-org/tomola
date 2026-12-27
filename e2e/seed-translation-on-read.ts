@@ -17,7 +17,7 @@ export async function seedTranslationOnRead(db: Db, dir: string) {
   for (const { name, key } of topics) {
     const [member] = await db.select().from(user).where(eq(user.email, `ondemand_${name === "sourceNotice" ? "notice" : name}@example.com`));
     const previous = name.startsWith("previous");
-    let body = Array.from({ length: name === "member" ? 260 : 30 }, (_, n) => `${previous && n % 5 === 0 ? `## 見出し ${n / 5 + 1}\n\n` : ""}段落 ${n + 1}。これは翻訳が完了するまで表示される、試験用の記事の原文です。（${key}）`).join("\n\n");
+    let body = Array.from({ length: name === "member" ? 260 : 30 }, (_, n) => `${(previous && n % 5 === 0) || (name === "member" && n === 5) ? `## 見出し ${n / 5 + 1}\n\n` : ""}段落 ${n + 1}。これは翻訳が完了するまで表示される、試験用の記事の原文です。（${key}）`).join("\n\n");
     // The fake engine marks the first line, which would no longer read as a heading.
     if (previous) body = `前書き。\n\n${body}`;
     const result = await createTopic(db, member.id, { lang: "ja", title: `訳を読む ${key}`, body }, { now: new Date("2025-11-01T00:00:00Z") });

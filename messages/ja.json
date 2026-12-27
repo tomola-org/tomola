@@ -1675,6 +1675,7 @@
   "quote_source_reply": "{handle} の返信から",
   "quote_source_original": "（原文・{language}）",
   "quote_source_machine": "（機械翻訳・{language}）",
+  "quote_source_machine_older": "（旧版の機械翻訳・{language}）",
   "quote_source_human": "（人が修正した訳・{language}）",
   "quote_source_older": "（旧版の訳・人が修正・{language}）",
   "post_settings_change": "変える",

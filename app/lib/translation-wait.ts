@@ -9,6 +9,7 @@ export type TranslationWait = { kind: "normal" } | { kind: "stopped" };
 export type TranslationWaits = { posts: TranslationWait; chat: TranslationWait };
 
 export const NORMAL_WAIT: TranslationWait = { kind: "normal" };
+export const STOPPED_WAIT: TranslationWait = { kind: "stopped" };
 export const NORMAL_WAITS: TranslationWaits = { posts: NORMAL_WAIT, chat: NORMAL_WAIT };
 
 export function translationWaitForAvailability(wait: TranslationWait, availability?: TranslationAvailability): TranslationWait {

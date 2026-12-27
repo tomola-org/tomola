@@ -2477,6 +2477,7 @@
   "quote_source_reply": "Extrait de la réponse de {handle}",
   "quote_source_original": " (texte original · {language})",
   "quote_source_machine": " (traduction par IA · {language})",
+  "quote_source_machine_older": " (traduction par IA d’une ancienne version · {language})",
   "quote_source_human": " (traduction révisée par une personne · {language})",
   "quote_source_older": " (traduction d’une ancienne version révisée par une personne · {language})",
   "post_settings_change": "Modifier",

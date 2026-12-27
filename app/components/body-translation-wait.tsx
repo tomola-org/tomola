@@ -61,7 +61,10 @@ function keepReadingPlace(page: string, ids: readonly number[]): () => void {
   let place = readingPlace();
   const measure = () => { place = readingPlace(); };
   const stop = () => { observer.disconnect(); window.removeEventListener("scroll", measure); };
-  const observer = new MutationObserver(() => {
+  const texts = ids.flatMap(id => [...document.querySelectorAll(`#p-${id} .longread, #c-${id} .longread`)]);
+  // The first translation comes with new elements; a later one replaces what is inside the old ones.
+  const observer = new MutationObserver(records => {
+    if (!texts.some(text => !text.isConnected || records.some(record => record.target === text))) return;
     stop();
     const post = place && pageAddress() === page ? document.getElementById(place.id) : null;
     if (!place || !post) return;
@@ -70,9 +73,9 @@ function keepReadingPlace(page: string, ids: readonly number[]): () => void {
     const byHeading = place.heading >= 0 && headings.length === place.tops.length;
     window.scrollBy(0, byHeading ? headings[place.heading].getBoundingClientRect().top - place.tops[place.heading] : post.getBoundingClientRect().top - place.top);
   });
-  for (const id of ids) {
-    const text = document.querySelector(`#p-${id} .longread, #c-${id} .longread`);
-    if (text) observer.observe(text, { childList: true });
+  for (const text of texts) {
+    const post = text.closest("article[id]");
+    if (post) observer.observe(post, { childList: true, subtree: true });
   }
   window.addEventListener("scroll", measure, { passive: true });
   return stop;
@@ -218,9 +221,10 @@ function join(page: string, entryId: number, listener: Listener): () => void {
 
 type Notice = { source: SourceLang; sourceCode?: string | null; target: Lang; long: boolean };
 
-// `notice`: a full notice for an article; a reply says it in a word. `previous`: a translation of the version before an edit is on screen, not the original.
+// `notice`: a full notice for an article; a reply says it in a word.
+// `meanwhile`: what is on screen: the original for lack of a translation, the translation of the version before an edit, or the original by the reader's choice, which stays when the translation arrives.
 // `paused`: this post cannot be translated now, so nothing is requested.
-export default function BodyTranslationWait({ entryId, notice, previous = false, paused = false }: { entryId: number; notice?: Notice; previous?: boolean; paused?: boolean }) {
+export default function BodyTranslationWait({ entryId, notice, meanwhile = "original", paused = false }: { entryId: number; notice?: Notice; meanwhile?: "original" | "previous" | "chosen"; paused?: boolean }) {
   const stopped = useTranslationWait("posts").kind === "stopped" || paused;
   const [state, setState] = useState<State>("idle");
   const { pathname, search } = useLocation();
@@ -237,13 +241,13 @@ export default function BodyTranslationWait({ entryId, notice, previous = false,
   const shownState = stopped && state !== "unavailable" ? "stopped" : state;
   if (shownState === "finished") return null;
   const failed = shownState === "stopped" || shownState === "unavailable";
-  const message = failed && previous ? m.translation_previous_only() : shownState === "stopped" ? m.label_no_translation() : shownState === "unavailable" ? m.translation_unavailable() : null;
+  const message = failed && meanwhile === "previous" ? m.translation_previous_only() : shownState === "stopped" ? m.label_no_translation() : shownState === "unavailable" ? m.translation_unavailable() : null;
   if (notice) return (
     <div role="status" className={shownState === "idle" ? "sr-only" : "rounded border border-notice-border bg-notice-soft px-3 py-2 ui-help text-notice-foreground"}>
       {message}
       {shownState === "working" && <>
         <TranslationWorkingNotice target={notice.target} />
-        <p>{previous ? m.translation_article_previous() : m.translation_article_original({ source: languageLabel(notice.source, notice.sourceCode) })}</p>
+        {meanwhile !== "chosen" && <p>{meanwhile === "previous" ? m.translation_article_previous() : m.translation_article_original({ source: languageLabel(notice.source, notice.sourceCode) })}</p>}
         {notice.long && <p>{m.translation_article_long()}</p>}
       </>}
     </div>

@@ -2373,6 +2373,7 @@
   "quote_source_reply": "Dari balasan {handle}",
   "quote_source_original": " (teks asli · {language})",
   "quote_source_machine": " (terjemahan AI · {language})",
+  "quote_source_machine_older": " (terjemahan AI dari versi lama · {language})",
   "quote_source_human": " (terjemahan yang disunting manusia · {language})",
   "quote_source_older": " (terjemahan versi lama yang disunting manusia · {language})",
   "post_settings_change": "Ubah",

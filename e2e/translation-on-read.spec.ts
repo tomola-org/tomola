@@ -352,8 +352,11 @@ test("a browser requests one missing body and replaces it in place with no navig
     await page.setViewportSize({ width: 1280, height: 800 });
     // An in-page anchor remains the same reading page for completion notices.
     await page.evaluate(id => { history.replaceState(history.state, "", `${location.pathname}${location.search}#p-${id}`); }, id);
-    await page.evaluate(() => window.scrollTo(0, 450));
-    const before = await page.evaluate(() => window.scrollY);
+    const heading = article.locator(".longread h2");
+    const headingTop = () => heading.evaluate(node => node.getBoundingClientRect().top);
+    await heading.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top + 20));
+    const before = await headingTop();
+    expect(before).toBeLessThan(0);
     let resume!: () => void;
     const refreshHeld = new Promise<void>(resolve => { resume = resolve; });
     const topicData = `**/t/${id}.data*`;
@@ -370,7 +373,8 @@ test("a browser requests one missing body and replaces it in place with no navig
     await expect(article.locator(".longread")).toHaveAttribute("lang", "fr", { timeout: 45_000 });
     await expect(article.locator(".longread")).toContainText("[fr]");
     await expect(waiting).toHaveCount(0);
-    expect(Math.abs(await page.evaluate(() => window.scrollY) - before)).toBeLessThan(25);
+    // The notice above the text is gone; the reader's place in the text is not.
+    await expect.poll(async () => Math.abs(await headingTop() - before)).toBeLessThan(25);
     expect(requests).toBe(1);
     await expect(page.getByRole("status").filter({ hasText: m.translation_article_arrived })).toHaveCount(1);
     await expect(page).toHaveURL(`/t/${id}?lang=fr#p-${id}`);
@@ -529,10 +533,12 @@ test("after an edit the page shows the previous translation until the new one ar
     await expect(text).toHaveAttribute("lang", "fr");
     await expect(text).toContainText("Ancien paragraphe 30");
     await captureScreenshot(page, { path: "previous-waiting.png" }, "translation-on-read");
-    // The original stays one click away, and the notice follows what is on screen.
+    // The original stays one click away. A reader who chose it is not told that the page will leave it.
     await page.getByRole("link", { name: m.show_original, exact: true }).click();
     await expect(text).toContainText("書き足した段落 12");
-    await expect(notice).toContainText(formatMessage(m.translation_article_original, { source: localizedLanguageLabel("ja", "en") }));
+    await expect(notice).toBeVisible();
+    await expect(notice).not.toContainText(m.translation_article_previous);
+    await expect(notice).not.toContainText(formatMessage(m.translation_article_original, { source: localizedLanguageLabel("ja", "en") }));
     await page.goto(`/t/${id}?lang=fr`);
     await expect(notice).toContainText(m.translation_article_previous);
     await waitForClientRoute(page);

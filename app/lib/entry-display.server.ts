@@ -17,7 +17,7 @@ import { saveRenderedTranslation } from "~/lib/render-cache.server";
 import { loadReportNotices, reportNoticeKey, type ReportNotice } from "~/lib/translation-reports.server";
 import { typesetText } from "~/lib/typeset-text";
 import { availabilityKey, loadTranslationAvailability } from "~/lib/translation-availability.server";
-import { NORMAL_WAIT, translationWaitForAvailability, type TranslationWait } from "./translation-wait";
+import { NORMAL_WAIT, STOPPED_WAIT, translationWaitForAvailability, type TranslationWait } from "./translation-wait";
 import { FLAG_STRUCTURE_MISMATCH } from "~/lib/llm/flags";
 import { localizeResponseBodies } from "./response-line.server";
 import { translationVersion } from "./translation-version.server";
@@ -70,6 +70,7 @@ export type TranslationView = {
 export type EntryDisplay = {
   // HTML language for posts stored in the "other" category.
   sourceTag?: string;
+  // The page is to request and await a translation of the current body, or, with `wait` stopped, to say that there is none.
   needsCurrent?: boolean;
   wait?: TranslationWait;
   // Default displayed revision after applying ?orig=<id>, ?tr=<id>, and ?old=<id> overrides.
@@ -206,8 +207,8 @@ export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[],
   const browser = (id: number) => opts.browser?.has(id) ?? false;
   const includeOlder = (id: number) => opts.variant !== "card" && !!opts.forceOlder?.has(id) && !opts.forceOriginal?.has(id);
   const wantsFor = (entry: DisplayInput) => wantsTranslation(originalLanguageOf(entry), opts.readLangs, opts.displayLang);
-  // The previous translation needs the notice that a new one is on its way, so only pages that request and await it show it.
-  const previousOf = (entry: DisplayInput, rows: PickedTranslations | undefined) => rows && !rows.body && opts.variant !== "card" && browser(entry.id) && wantsFor(entry) ? rows.bodyPrevious : null;
+  // The previous translation needs the notice that says so (needsCurrent), so only pages that show it have one.
+  const previousOf = (entry: DisplayInput, rows: PickedTranslations | undefined) => rows && !rows.body && opts.variant !== "card" && browser(entry.id) && !opts.forceOriginal?.has(entry.id) && wantsFor(entry) ? rows.bodyPrevious : null;
   const needsRender = (row: Row | null) => row !== null && (row.html === null || row.htmlVersion !== RENDER_VERSION);
   const [[picked, availability, notices, sourceOf, savedMentions], decorateFigures] = await Promise.all([
     loadPickedTranslations(db, inputs, opts.displayLang).then(async picked => {
@@ -239,7 +240,7 @@ export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[],
     const body = rows?.body ?? previous;
     let translation: TranslationView | null = null;
     if (rows && body) {
-      const titleRow = rows.title ?? (previous && rows.titlePrevious);
+      const titleRow = rows.title ?? (previous && rows.titlePrevious?.sourceHash === previous.sourceHash ? rows.titlePrevious : null);
       const title = titleRow
         ? { text: titleRow.kind === "primary" ? typesetText(titleRow.text, opts.displayLang) : titleRow.text, kind: titleRow.kind, stale: titleRow !== rows.title || isStale(titleRow.flags) }
         : null;
@@ -291,14 +292,16 @@ export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[],
           ? "translation"
           : null;
     const current = rows?.body && rows.body.sourceHash === entry.sourceHash && !isStale(rows.body.flags);
-    const wait = translationWaitForAvailability(NORMAL_WAIT, availability.get(availabilityKey(entry.id, opts.displayLang)));
+    const unavailable = availability.get(availabilityKey(entry.id, opts.displayLang)) === "unavailable";
+    // With the previous translation on screen, a failed one is announced like a paused one: there is no translation of the current version.
+    const wait = previous && unavailable ? STOPPED_WAIT : translationWaitForAvailability(NORMAL_WAIT, availability.get(availabilityKey(entry.id, opts.displayLang)));
     out.set(entry.id, {
       ...(!card && entry.lang === "other" ? { sourceTag: originalLanguageTag(entry) } : {}),
       ...(wait.kind === "stopped" ? { wait } : {}),
-      ...(browser(entry.id) && !card && wants && !current && force !== "original" && availability.get(availabilityKey(entry.id, opts.displayLang)) !== "unavailable" ? { needsCurrent: true } : {}),
+      ...(browser(entry.id) && !card && wants && !current && force !== "original" && (previous || !unavailable) ? { needsCurrent: true } : {}),
       shown: decideShown({ wants, hasTranslation: translation !== null, hasOlder: translation?.older != null, force }),
-      pending: wants && translation === null && availability.get(availabilityKey(entry.id, opts.displayLang)) !== "unavailable",
-      ...(wants && translation === null && availability.get(availabilityKey(entry.id, opts.displayLang)) === "unavailable" ? { unavailable: true } : {}),
+      pending: wants && translation === null && !unavailable,
+      ...(wants && translation === null && unavailable ? { unavailable: true } : {}),
       translation,
     });
   }

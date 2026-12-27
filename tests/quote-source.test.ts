@@ -10,8 +10,8 @@ describe("the line that says where a quotation comes from", () => {
   const reply = { kind: "reply", id: "42", handle: "ben", version: "original", language: "English" };
 
   it("distinguishes the displayed rendition and retains its language", () => {
-    const lines = ["original", "primary", "human", "older"].map(version => quoteSource({ ...reply, version }, "7"));
-    expect(new Set(lines).size).toBe(4);
+    const lines = ["original", "primary", "primary-older", "human", "older"].map(version => quoteSource({ ...reply, version }, "7"));
+    expect(new Set(lines).size).toBe(5);
     for (const line of lines) expect(line).toContain(reply.language);
   });
 

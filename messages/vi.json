@@ -2373,6 +2373,7 @@
   "quote_source_reply": "Từ câu trả lời của {handle}",
   "quote_source_original": " (bản gốc · {language})",
   "quote_source_machine": " (bản dịch của AI · {language})",
+  "quote_source_machine_older": " (bản dịch của AI từ phiên bản cũ · {language})",
   "quote_source_human": " (bản dịch do con người chỉnh sửa · {language})",
   "quote_source_older": " (bản dịch phiên bản cũ do con người chỉnh sửa · {language})",
   "post_settings_change": "Thay đổi",

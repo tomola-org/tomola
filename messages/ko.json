@@ -2313,6 +2313,7 @@
   "quote_source_reply": "{handle} 님의 답글에서 인용",
   "quote_source_original": " (원문 · {language})",
   "quote_source_machine": " (AI 번역 · {language})",
+  "quote_source_machine_older": " (이전 버전의 AI 번역 · {language})",
   "quote_source_human": " (사람이 수정한 번역 · {language})",
   "quote_source_older": " (사람이 수정한 이전 버전의 번역 · {language})",
   "post_settings_change": "변경",

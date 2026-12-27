@@ -13,7 +13,7 @@ export function markdownQuote(text: string): string {
 export function quoteSource(entry: { kind: string; id: string; handle: string; version: string; language: string }, threadId: string | null, page = 1): string | null {
   if (!threadId || !/^\d+$/.test(entry.id) || !entry.handle) return null;
   const topic = entry.kind === "topic";
-  const provenance = entry.version === "older" ? m.quote_source_older : entry.version === "human" ? m.quote_source_human :
+  const provenance = entry.version === "older" ? m.quote_source_older : entry.version === "primary-older" ? m.quote_source_machine_older : entry.version === "human" ? m.quote_source_human :
     entry.version === "original" ? m.quote_source_original : m.quote_source_machine;
   const label = (topic ? m.quote_source_topic : m.quote_source_reply)({ handle: entry.handle }) + provenance({ language: entry.language });
   const query = !topic && page > 1 ? `?page=${page}` : "";

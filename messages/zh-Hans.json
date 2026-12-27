@@ -1795,6 +1795,7 @@
   "quote_source_reply": "来自 {handle} 的回复",
   "quote_source_original": "（原文・{language}）",
   "quote_source_machine": "（AI 翻译・{language}）",
+  "quote_source_machine_older": "（旧版原文的 AI 译文・{language}）",
   "quote_source_human": "（人工修订的译文・{language}）",
   "quote_source_older": "（旧版原文的译文・经人工修订・{language}）",
   "post_settings_change": "更改",

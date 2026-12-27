@@ -2377,6 +2377,7 @@
   "quote_source_reply": "จากการตอบกลับของ {handle}",
   "quote_source_original": " (ต้นฉบับ · {language})",
   "quote_source_machine": " (แปลโดย AI · {language})",
+  "quote_source_machine_older": " (คำแปลโดย AI จากต้นฉบับเวอร์ชันเก่า · {language})",
   "quote_source_human": " (คำแปลที่แก้ไขโดยมนุษย์ · {language})",
   "quote_source_older": " (คำแปลจากต้นฉบับเวอร์ชันเก่า แก้ไขโดยมนุษย์ · {language})",
   "post_settings_change": "เปลี่ยน",
