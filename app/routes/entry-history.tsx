@@ -1,10 +1,11 @@
 import { data, Form, Link, redirect } from "react-router";
 import type { Route } from "./+types/entry-history";
+import { BodyChange, DiffLegend, TitleChange } from "~/components/entry-diff";
 import { LocalTime } from "~/components/local-time";
 import { getOperatorEvidence, getReader, requireMember } from "~/lib/auth/session.server";
 import { deleteEntryRevision, readEntryHistory } from "~/lib/entry-history.server";
 import { replyLocation } from "~/lib/entries.server";
-import { historyDiff, type HistoryChange } from "~/lib/history-diff.server";
+import { entryEditDiff } from "~/lib/entry-edit-diff.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
 import { parseId } from "~/lib/params.server";
@@ -24,7 +25,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const back = history.kind === "topic" ? `/t/${history.id}` : await replyLocation(db, history.threadId, history.id);
   const selected = history.selected;
   return { history, back, selectedVersion: params.version, confirm: new URL(request.url).searchParams.get("delete") === "1",
-    diff: selected?.previous ? { title: historyDiff(selected.previous.title ?? "", selected.title ?? ""), body: historyDiff(selected.previous.body, selected.body) } : null };
+    diff: selected?.previous ? { title: selected.previous.title === selected.title ? null : { before: selected.previous.title, after: selected.title }, body: entryEditDiff(selected.previous.body, selected.body).parts } : null };
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
@@ -43,12 +44,6 @@ export async function action({ request, params }: Route.ActionArgs) {
 // Native HTML form posts need the site's HTML policy to retain their Origin.
 export function headers() { return { ...MEMBER_CONTENT_HEADERS, "Referrer-Policy": "strict-origin-when-cross-origin" }; }
 export function meta() { return [{ title: m.history_title() }, { name: "robots", content: "noindex" }]; }
-
-function Diff({ changes }: { changes: HistoryChange[] }) {
-  return <div className="whitespace-pre-wrap break-words">{changes.map((change, i) => change.kind === "same" ? <span key={i}>{change.text}</span> : change.kind === "removed"
-    ? <del key={i} className="bg-muted"><span className="sr-only">{m.history_removed()}: </span>{change.text}</del>
-    : <ins key={i} className="border-b-2"><span className="sr-only">{m.history_added()}: </span>{change.text}</ins>)}</div>;
-}
 
 function movePlace(slug: string | null) {
   return slug ? <Link to={`/v/${slug}`} className="underline">/v/{slug}</Link> : m.topic_move_personal();
@@ -79,8 +74,9 @@ export default function EntryHistory({ loaderData }: Route.ComponentProps) {
       {history.selected.title && <h2 className="text-xl font-bold whitespace-pre-wrap">{history.selected.title}</h2>}
       <pre className="whitespace-pre-wrap break-words font-[inherit]">{history.selected.body}</pre>
       {diff && <section className="space-y-3" data-history-diff=""><h2 className="text-xl font-bold">{m.history_diff()}</h2>
-        <p className="ui-meta"><ins>{m.history_added()}</ins> · <del>{m.history_removed()}</del></p>
-        <Diff changes={diff.title} /><Diff changes={diff.body} />
+        <DiffLegend />
+        {diff.title && <TitleChange {...diff.title} />}
+        <BodyChange key={selectedId} parts={diff.body} />
       </section>}
     </article>}
     {canDelete && (confirm

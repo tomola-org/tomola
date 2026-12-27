@@ -2,7 +2,7 @@ import { readEntryHistory } from "../entry-history.server";
 import type { Db } from "../db/client.server";
 import { joinBlocks, mdBlock } from "./frontmatter.server";
 import { mdUrl, siteUrl, twinPreamble } from "./urls.server";
-import { historyDiff } from "../history-diff.server";
+import { sentenceDiff } from "../entry-edit-diff.server";
 
 export async function buildHistoryMarkdown(db: Db, id: number, version: string | undefined, readerId: string | null, k: string | null, expectedKind?: "topic" | "reply"): Promise<string | null> {
   const history = await readEntryHistory(db, id, readerId, null, version);
@@ -18,7 +18,7 @@ export async function buildHistoryMarkdown(db: Db, id: number, version: string |
   }, history.selected?.body ?? "", { preamble: twinPreamble() });
   const previous = history.selected?.previous;
   if (!history.selected || !previous) return original;
-  return joinBlocks([original, mdBlock({ type: "revision_diff", content_trust: "untrusted_user_content", title: historyDiff(previous.title ?? "", history.selected.title ?? "").map(c => ({ ...c })),
-    body: historyDiff(previous.body, history.selected.body).map(c => ({ ...c })),
+  return joinBlocks([original, mdBlock({ type: "revision_diff", content_trust: "untrusted_user_content", title: sentenceDiff(previous.title ?? "", history.selected.title ?? "").map(c => ({ ...c })),
+    body: sentenceDiff(previous.body, history.selected.body).map(c => ({ ...c })),
   }, "")]);
 }

@@ -7,6 +7,7 @@ import { appeals, entries, entryMentionSnapshots, entryRevisions, jobs, memberSi
 import { createReply, createTopic, editEntry, softDeleteEntry } from "~/lib/entries.server";
 import { deleteEntryRevision, readEntryHistory } from "~/lib/entry-history.server";
 import { historyDiff } from "~/lib/history-diff.server";
+import { sentenceDiff } from "~/lib/entry-edit-diff.server";
 import { buildHistoryMarkdown } from "~/lib/md/history.server";
 import { buildMemberExport } from "~/lib/exports.server";
 import { buildThreadMarkdown } from "~/lib/md/thread.server";
@@ -476,6 +477,28 @@ it("diffs sentences without dropping whitespace, and bounds large comparisons", 
     expect(diff.filter(c => c.kind !== "removed").map(c => c.text).join("")).toBe(after);
     expect(diff.some(c => c.kind !== "same")).toBe(true);
   }
+});
+
+it("keeps edits far apart in a long post separate, on the page and in Markdown", async () => {
+  // Long enough that comparing every sentence with every other one is out of the question.
+  const long = (first: string, last: string) => [first, ...Array.from({ length: 900 }, (_, i) => `Paragraph number ${i} stays as it is.`), last].join("\n\n");
+  const before = long("The first claim is weak.", "The last claim is weak."), after = long("The first claim is strong.", "The last claim is strong.");
+  const removed = (changes: Array<{ kind: string; text: string }>) => changes.filter(c => c.kind === "removed").map(c => c.text.trim());
+  const diff = sentenceDiff(before, after);
+  expect(removed(diff)).toEqual(["The first claim is weak.", "The last claim is weak."]);
+  expect(diff.filter(c => c.kind !== "added").map(c => c.text).join("")).toBe(before);
+  expect(diff.filter(c => c.kind !== "removed").map(c => c.text).join("")).toBe(after);
+
+  const id = await topic();
+  await h.db.update(entries).set({ body: before }).where(eq(entries.id, id));
+  await edit(id, after, minute(2));
+  const { loader } = await import("~/routes/entry-history");
+  const page = await loader(h.args(h.request(`/t/${id}/history/current`, { as: "history_author" }), { id: String(id), version: "current" }));
+  expect(removed(page.diff!.body)).toEqual(["weak", "weak"]);
+  expect(page.diff!.body.some(part => part.kind === "collapsed")).toBe(true);
+  expect(page.diff!.title).toEqual({ before: expect.stringContaining("History source"), after: "Revised title" });
+  const markdown = await buildHistoryMarkdown(h.db, id, "current", null, null);
+  expect(markdown!.split("Paragraph number 450 ").length - 1).toBe(2);
 });
 
 it.skipIf(!PG_MODE).each(["reply", "vote"])("serializes a concurrent first %s with an author edit on PostgreSQL", { tags: ["postgres"] }, async reaction => {

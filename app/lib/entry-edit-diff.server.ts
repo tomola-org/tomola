@@ -96,7 +96,8 @@ function coarseMatches(a: string[], b: string[], start: number, endA: number, en
   return null;
 }
 
-function sentenceDiff(before: string, after: string): HistoryChange[] {
+// Whole sentences or lines, with nothing left out. Edits far apart in a long post stay separate changes.
+export function sentenceDiff(before: string, after: string): HistoryChange[] {
   const a = coarseUnits(before), b = coarseUnits(after);
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;

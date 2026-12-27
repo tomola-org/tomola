@@ -520,7 +520,6 @@ describe("source scan", () => {
   it("has no place in app/ that turns the title of a topic into an empty string, other than the allowed ones", () => {
     const allowed = new Map([
       ["app/lib/md/history.server.ts", "compares missing and present titles only in sentence diffs"],
-      ["app/routes/entry-history.tsx", "compares missing and present titles only in sentence diffs"],
       ["app/components/signing-changes.tsx", "renders missing titles as blank in the approval comparison only"],
       // The preview's publish form sends a missing title as an empty field, which the server reads back as no title, like the writing form.
       ["app/routes/draft-preview.tsx", "sends a missing title as an empty form field"],
