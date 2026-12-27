@@ -70,7 +70,7 @@ describe("structure check", () => {
     const noCode = (await checkStructure(req.text, "Formula $x^2$ and `code`."));
     expect(noCode).toEqual({ ok: false, mismatches: ["code blocks: 1 -> 0"], flags: ["structure_mismatch", "quality_mismatch"] });
     expect((await checkStructure("$$a$$ and $b$", "$a$ and $b$")).ok).toBe(true);
-    expect((await checkStructure("$a$", "a")).mismatches).toEqual(["math content changed: copy every formula exactly"]);
+    expect((await checkStructure("$a$", "a")).mismatches).toEqual([expect.stringContaining("missing source inline #1")]);
   });
 
   describe("code content", () => {

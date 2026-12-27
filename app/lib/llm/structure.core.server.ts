@@ -381,7 +381,11 @@ const SYMBOL_LETTER = String.raw`[\p{L}&&[\p{Script=Latin}\p{Script=Greek}]]`;
 // other scripts, combining marks, digits and underscores as part of a word.
 const PROSE_WORD_CHAR = String.raw`[[\p{L}\p{M}\p{N}\p{Pc}]--[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}]]`;
 const PROSE_SYMBOL = new RegExp(String.raw`(?<!${PROSE_WORD_CHAR})${SYMBOL_LETTER}(?:_(?:\{[A-Za-z0-9]{1,2}\}|[A-Za-z0-9]{1,2}))?(?!${PROSE_WORD_CHAR})`, "gv");
-const INLINE_SYMBOL = new RegExp(String.raw`^${SYMBOL_LETTER}(?:_(?:\{[A-Za-z0-9]{1,2}\}|[A-Za-z0-9]))?$`, "v");
+const SHORT_SUBSCRIPT = String.raw`(?:_(?:\{[A-Za-z0-9]{1,2}\}|[A-Za-z0-9]))?`;
+const INLINE_SYMBOL = new RegExp(`^${SYMBOL_LETTER}${SHORT_SUBSCRIPT}$`, "v");
+const TEX_COMMAND = String.raw`\\[A-Za-z]+`;
+const SYMBOL_ATOM = `(?:${SYMBOL_LETTER}|${TEX_COMMAND})`;
+const REPEATED_SYMBOL = new RegExp(String.raw`^(?:${SYMBOL_ATOM}|${TEX_COMMAND}\{${SYMBOL_ATOM}\})${SHORT_SUBSCRIPT}$`, "v");
 const symbolKey = (symbol: string) => symbol.replace(/[{}]/g, "");
 const INLINE_PROSE_CONTAINERS = new Set(["emphasis", "strong", "delete", "linkReference"]);
 
@@ -405,20 +409,54 @@ function proseSymbols({ tree, source }: Pick<ReturnType<typeof qualityParts>, "t
   return new Set(Array.from(parts.join("").matchAll(PROSE_SYMBOL), ([symbol]) => symbolKey(symbol)));
 }
 
-function mathChanged(a: ReturnType<typeof qualityParts>, b: ReturnType<typeof qualityParts>, to?: string): boolean {
-  if (a.math.display.length !== b.math.display.length || unmatchedMath(a.math.display, b.math.display, to) === null) return true;
-  // Existing inline formulas may use either delimiter length. Each
-  // multi-dollar span must match a source formula before promoting prose.
-  const target = [...b.math.inline.filter(entry => entry.multiDollar), ...b.math.inline.filter(entry => !entry.multiDollar)];
-  const extra = unmatchedMath(a.math.inline.map(entry => entry.value), target.map(entry => entry.value), to);
-  if (extra === null) return true;
-  if (!extra.length) return false;
-  const symbols = proseSymbols(a);
-  return extra.some(index => {
-    const { value, multiDollar } = target[index];
-    const symbol = value.trim();
-    return multiDollar || !INLINE_SYMBOL.test(symbol) || !symbols.has(symbolKey(symbol));
+function mathMismatch(a: ReturnType<typeof qualityParts>, b: ReturnType<typeof qualityParts>, to?: string): string | undefined {
+  const display = unmatchedMath(a.math.display, b.math.display, to);
+  const source = a.math.inline.map(entry => entry.value);
+  // Prefer existing multi-dollar spans, then single-dollar ones. Otherwise a
+  // new $$x$$ could consume the source $x$ and leave a seemingly valid repeat.
+  const multi = new Map<string, number>();
+  for (const { value, multiDollar } of a.math.inline) {
+    if (multiDollar) multi.set(value, (multi.get(value) ?? 0) + 1);
+  }
+  const target = b.math.inline.map(({ value, multiDollar }, index) => {
+    const left = multi.get(value) ?? 0;
+    if (multiDollar && left) multi.set(value, left - 1);
+    return { index, value, priority: !multiDollar ? 1 : left ? 0 : 2 };
+  }).sort((x, y) => x.priority - y.priority);
+  const inline = unmatchedMath(source, target.map(entry => entry.value), to);
+  const extra: number[] = [];
+  if (inline.extra.length) {
+    const symbols = proseSymbols(a);
+    const originals = new Set(source.map(value => value.trim()));
+    for (const i of inline.extra) {
+      const { index, value } = target[i];
+      const symbol = value.trim();
+      if (!b.math.inline[index].multiDollar && (
+        INLINE_SYMBOL.test(symbol) && symbols.has(symbolKey(symbol)) ||
+        REPEATED_SYMBOL.test(symbol) && originals.has(symbol)
+      )) continue;
+      extra.push(index);
+    }
+    extra.sort((x, y) => x - y);
+  }
+  if (!inline.missing.length && !extra.length && !display.missing.length && !display.extra.length) return;
+
+  // Never quote either side in a prompt. Reserve room for each kind of
+  // difference even when one list alone would exhaust the ten positions.
+  const groups: [string, number[]][] = [
+    ["missing source inline", inline.missing], ["extra translation inline", extra],
+    ["missing source display", display.missing], ["extra translation display", display.extra],
+  ];
+  const changes = groups.filter(([, positions]) => positions.length);
+  let remaining = 10;
+  const positions = changes.map(([label, indices], i) => {
+    const shown = indices.slice(0, remaining - (changes.length - i - 1));
+    remaining -= shown.length;
+    return `${label} ${shown.map(index => "#" + (index + 1)).join(", ")}${shown.length < indices.length ? ", ..." : ""}`;
   });
+  const counts = `source -> translation: inline ${source.length} -> ${target.length}, display ${a.math.display.length} -> ${b.math.display.length}`;
+  return `math content changed (${counts}; ${positions.join("; ")}): copy every source formula exactly` +
+    (extra.length || display.extra.length ? " and restore extra formulas to the source wording or plain numbers. Do not add $...$ absent from the source" : "");
 }
 
 function linkLabel(node: MdNode): string {
@@ -467,7 +505,8 @@ function checkProse(sourceLength: number, translationLength: number, bounds: Ret
 function qualityMismatches(source: string, translated: string, opts: { from?: string; to?: string }) {
   const a = qualityParts(source), b = qualityParts(translated);
   const failures: string[] = [], warnings: string[] = [];
-  if (mathChanged(a, b, opts.to)) failures.push("math content changed: copy every formula exactly");
+  const math = mathMismatch(a, b, opts.to);
+  if (math) failures.push(math);
   // Preserve headings and tables as part of the document's structure.
   for (const key of ["heading", "table"] as const) {
     if (a.counts[key] !== b.counts[key]) failures.push(`${key} count: ${a.counts[key]} -> ${b.counts[key]}`);
@@ -599,10 +638,10 @@ export function checkTitleContent(source: string, translated: string, opts: { me
   // Keep dollar normalization local to inspection, since titles are displayed as plain text.
   const normalizedTranslation = normalizeTranslationDollars(source, translated);
   const code = checkCodeContent(extractCode(source), extractCode(normalizedTranslation), { skipFenced: true });
-  const changedMath = mathChanged(qualityParts(source), qualityParts(normalizedTranslation), opts.to);
+  const changedMath = mathMismatch(qualityParts(source), qualityParts(normalizedTranslation), opts.to);
   const lost = missingMentions(opts.mentions ?? [], translated);
   if (code.contentChanged) mismatches.push(...code.mismatches);
-  if (changedMath) mismatches.push("math content changed: copy every formula exactly");
+  if (changedMath) mismatches.push(changedMath);
   if (lost.length) mismatches.push(...lost.map(mention => `mentions: ${mention} missing`));
   if (code.contentChanged || changedMath || lost.length) flags.push(FLAG_QUALITY_MISMATCH);
   checkLinks(source, normalizedTranslation, mismatches, flags);

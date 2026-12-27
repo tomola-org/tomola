@@ -83,12 +83,10 @@ function formulaKey(formula: string, localize: boolean): Formula {
 const canLocalize = (source: string, target: string) =>
   [...source].every((mark, i) => mark === target[i] || mark === "." && (target[i] === "," || target[i] === "b"));
 
-// Match occurrences one to one, allowing only source periods to change. Return
-// the unused target indices, or null if any source formula was lost.
-export function unmatchedMath(source: readonly string[], target: readonly string[], to?: string): number[] | null {
-  if (source.length > target.length) return null;
-  if (!source.length) return target.map((_, i) => i);
-  if (source.length === target.length && source.every((value, i) => value === target[i])) return [];
+// Match occurrences one to one, allowing only source periods to change.
+// Keep both sides' zero-based indices for content-free retry instructions.
+export function unmatchedMath(source: readonly string[], target: readonly string[], to?: string): { missing: number[]; extra: number[] } {
+  if (source.length === target.length && source.every((value, i) => value === target[i])) return { missing: [], extra: [] };
   const localize = to !== undefined && decimalCommaLanguages.has(to);
   const a = source.map(value => formulaKey(normalizeMathLabels(value), localize));
   const b = target.map(value => formulaKey(normalizeMathLabels(value), localize));
@@ -107,8 +105,8 @@ export function unmatchedMath(source: readonly string[], target: readonly string
     if (match === undefined) missing.push(i);
     else owner.set(match, i);
   }
-  if (!missing.length) return b.flatMap((_, i) => owner.has(i) ? [] : [i]);
-  if (!localize) return null;
+  const extra = () => b.flatMap((_, i) => owner.has(i) ? [] : [i]);
+  if (!missing.length || !localize) return { missing, extra: extra() };
 
   // An exact match can stay fixed: localization is one-way and transitive,
   // so any valid assignment that split an exact pair can be exchanged.
@@ -122,6 +120,7 @@ export function unmatchedMath(source: readonly string[], target: readonly string
     group.get(separators)!.free.push(i);
   }
 
+  const unmatched: number[] = [];
   for (const start of missing) {
     // Find a free target, rerouting previous matches when identical formula
     // shapes have different mixes of localized and original separators.
@@ -149,7 +148,7 @@ export function unmatchedMath(source: readonly string[], target: readonly string
         }
       }
     }
-    if (!matched) return null;
+    if (!matched) unmatched.push(start);
   }
-  return b.flatMap((_, i) => owner.has(i) ? [] : [i]);
+  return { missing: unmatched, extra: extra() };
 }

@@ -73,7 +73,7 @@ export function deterministicCheck(check: EvalCheck, source: string, translation
       const formulas = (text: string) => tree(text).filter(n => n.type === "math" || n.type === "inlineMath");
       const a = formulas(source), b = formulas(translation);
       preserved = a.length === b.length && a.every((node, i) => node.type === b[i].type &&
-        unmatchedMath([node.value ?? ""], [b[i].value ?? ""], to) !== null);
+        unmatchedMath([node.value ?? ""], [b[i].value ?? ""], to).missing.length === 0);
       break;
     }
     case "markdown": {

@@ -38,6 +38,7 @@ describe("conservative translation quality checks", () => {
     expect(checkStructure("Value $x + 1$.", "値 $x + 1$。").ok).toBe(true);
   });
   it.each([
+    ["変数Nを使う。式は $x$。", "Use $N$, $x$ and $x$.", "ja", "en"],
     ["N回の試行で手法iを比べ、行列Aに記録した。基準は $x+1$。", "We compared method $i$ in $N$ trials and recorded the results in matrix $A$. The baseline is $x+1$.", "ja", "en"],
     ["The coefficient is α and the matrix is A_12. The terms are $x$ and $y$.", "行列は $A_{12}$、係数は $α$。項は $y$ と $x$。", "en", "ja"],
     ["変数**N**とパラメーターαを使う。", "Use variable $N$ and parameter $α$.", "ja", "en"],
@@ -49,7 +50,6 @@ describe("conservative translation quality checks", () => {
     ["変数Nを使う。式は $x+1$。", "Use $N$."],
     ["変数Nを使う。式は $x+1$。", "Use $N$. The formula is $x+2$."],
     ["変数Nを使う。式は $x$ と $x$。", "Use $N$ and $x$."],
-    ["変数Nを使う。式は $x$。", "Use $N$, $x$ and $x$."],
     ["変数Nを使う。", "Use $M$."],
     ["Use éN, NN, N2, N_12, and **N**ame.", "Use $N$."],
     ["Use n.", "Use $N$."],
@@ -68,6 +68,38 @@ describe("conservative translation quality checks", () => {
       flags: ["quality_mismatch"],
       mismatches: expect.arrayContaining([expect.stringContaining("math content changed")]),
     });
+  });
+  it("allows the translation to repeat a standalone symbol in place of a pronoun", () => {
+    const source = "相関 $\\rho$ が下がる場合でも、その減衰の速さに律速される。";
+    const translated = "Even when $\\rho$ falls, the rate depends on how fast $\\rho$ decays.";
+    expect(inspectTranslation({ text: source, from: "ja", to: "en" }, translated, "fake")).toMatchObject({ flags: [], notes: [] });
+    for (const name of ["i", "α", "i_1", "\\rho_{ij}", "\\hat{\\theta}", "\\mathbf{x}_i", "\\mathcal{L}"]) {
+      expect(checkStructure(`値は $${name}$。`, `The value $${name}$ depends on $  ${name}  $.`).ok).toBe(true);
+    }
+  });
+  it.each([
+    ["$\\rho > 0$", "$\\rho > 0$ and $\\rho$"],
+    ["$\\rho > 0$", "$\\rho > 0$ and $\\rho > 0$"],
+    ["$x+y$", "$x+y$ and $x+y$"],
+    ["$i$ と0.999の1000乗", "$i$ and $0.999^{1000}$"],
+    ["$i$ と $j$", "$i$ and $i$"],
+    ["$i$ と $j$", "$i$, $k$ and $i$"],
+    ["$i$", "$i$ and $$i$$"],
+    ["$i$", "$i$\n\n$$\ni\n$$"],
+    ["$x_i$", "$x_i$ and $x_{i}$"],
+    ["$\\hat{\\hat{x}}$", "$\\hat{\\hat{x}}$ and $\\hat{\\hat{x}}$"],
+  ])("still hides unsupported repetitions or a lost formula in %s", (source, translated) => {
+    expect(checkStructure(source, translated).flags).toContain("quality_mismatch");
+  });
+  it("reports positions by kind in document order without quoting either input", () => {
+    const text = "値 $a$ と $secretSource$。\n\n$$\nprivateSource\n$$";
+    const output = "Value $a$, $secretOutput$ and $$b$$.\n\n$$\nprivateOutput\n$$";
+    const note = inspectTranslation({ text, from: "ja", to: "en" }, output, "fake").notes.join(" ");
+    for (const part of ["inline 2 -> 3", "display 1 -> 1", "missing source inline #2", "extra translation inline #2, #3",
+      "missing source display #1", "extra translation display #1", "plain numbers", "$...$"]) expect(note).toContain(part);
+    expect(note).not.toMatch(/secret|private/);
+    const many = inspectTranslation({ text: "$x$ ".repeat(20), from: "ja", to: "en" }, "$y$ ".repeat(20), "fake");
+    expect(many.notes.join(" ").match(/#\d+/g)).toHaveLength(10);
   });
   it("rejects omitted blocks and obvious partial translations", () => {
     expect(checkStructure("# One\n\nText.\n\n# Two\n\nMore.", "# 一\n\n文。").flags).toContain("quality_mismatch");
