@@ -1,3 +1,4 @@
+import katex, { type KatexOptions } from "katex";
 import { createMarkdownProcessor } from "~/lib/markdown-parser.core.server";
 import { FLAG_LINK_MISMATCH, FLAG_QUALITY_MISMATCH, FLAG_STRUCTURE_MISMATCH } from "./flags";
 import { LATIN_SCRIPT_LANGS } from "../languages";
@@ -386,7 +387,46 @@ const SHORT_SUBSCRIPT = String.raw`(?:_(?:\{[A-Za-z0-9]{1,2}\}|[A-Za-z0-9]))?`;
 const INLINE_SYMBOL = new RegExp(`^${SYMBOL_LETTER}${SHORT_SUBSCRIPT}$`, "v");
 const TEX_COMMAND = String.raw`\\[A-Za-z]+`;
 const SYMBOL_ATOM = `(?:${SYMBOL_LETTER}|${TEX_COMMAND})`;
-const REPEATED_SYMBOL = new RegExp(String.raw`^(?:${SYMBOL_ATOM}|${TEX_COMMAND}\{${SYMBOL_ATOM}\})${SHORT_SUBSCRIPT}$`, "v");
+const DECORATED = String.raw`${TEX_COMMAND}\s*(?:\{${SYMBOL_ATOM}\}|${SYMBOL_ATOM})`;
+const INDEX_LABEL = String.raw`(?:[A-Za-z0-9]+|${TEX_COMMAND}(?:\{[A-Za-z0-9]+\})?)`;
+const REPEATED_SYMBOL = new RegExp(String.raw`^(${SYMBOL_ATOM}|${DECORATED})(?:_(?:\{(${INDEX_LABEL})\}|([A-Za-z0-9]|${TEX_COMMAND})))?$`, "v");
+
+// TeX syntax alone cannot distinguish \bar\rho from the product \alpha\rho.
+// Ask the renderer about just the single atom or decoration matched above.
+// KaTeX exposes its parse tree separately from its public rendering types.
+type TexNode = { type: string; symbol?: boolean; mclass?: string; base?: TexNode; body?: TexNode | TexNode[] };
+const { __parse: parseTex } = katex as typeof katex & { __parse(input: string, options: KatexOptions): TexNode[] };
+function symbolNode(node: TexNode): boolean {
+  // Unknown control words render as colored text. Keep exact standalone
+  // commands eligible without maintaining a vocabulary of symbol names.
+  if (node.type === "mathord" || node.type === "textord" || node.type === "color") return true;
+  if (node.type === "accent" && node.base) return symbolNode(node.base);
+  if (node.type !== "font" && node.type !== "overline" && node.type !== "underline" &&
+      node.type !== "ordgroup" && node.mclass !== "mord") return false;
+  const children = Array.isArray(node.body) ? node.body : [node.body];
+  return children.length === 1 && !!children[0] && symbolNode(children[0]);
+}
+function symbolPart(value: string, subscript: boolean): boolean {
+  if (!value.startsWith("\\")) return true;
+  let nodes: TexNode[];
+  try {
+    nodes = parseTex(value, { throwOnError: false, strict: "ignore" });
+  } catch {
+    return false;
+  }
+  if (nodes.length !== 1) return false;
+  const node = nodes[0];
+  return symbolNode(node) || subscript && (node.type === "text" || node.type === "op" && !node.symbol);
+}
+function repeatableSymbol(value: string): boolean {
+  const match = REPEATED_SYMBOL.exec(value);
+  if (!match || !symbolPart(match[1], false)) return false;
+  const label = match[2] ?? match[3];
+  // The grammar has already checked the label. Only its formatting command
+  // matters here, so avoid building a parse node for every letter of a word.
+  return !label || symbolPart(label.replace(/\{[A-Za-z0-9]+\}$/, "{x}"), true);
+}
+
 const symbolKey = (symbol: string) => symbol.replace(/[{}]/g, "");
 const INLINE_PROSE_CONTAINERS = new Set(["emphasis", "strong", "delete", "linkReference"]);
 
@@ -466,7 +506,7 @@ function mathMismatch(a: ReturnType<typeof qualityParts>, b: ReturnType<typeof q
       const symbol = value.trim();
       if (!b.math.inline[index].multiDollar && (
         INLINE_SYMBOL.test(symbol) && symbols.has(symbolKey(symbol)) ||
-        REPEATED_SYMBOL.test(symbol) && originals.has(symbol)
+        originals.has(symbol) && repeatableSymbol(symbol)
       )) continue;
       extra.push(index);
     }

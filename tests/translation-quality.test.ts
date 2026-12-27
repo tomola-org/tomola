@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { unmatchedMath } from "~/lib/llm/math-preservation.core.server";
 import { checkStructure, countStructure, trimBareUrl } from "~/lib/llm/structure.core.server";
 import { pickTranslation } from "~/lib/display";
 import { buildTranslationPrompt, buildJudgePrompt } from "~/lib/llm/prompt.server";
 import { inspectTranslation } from "~/lib/llm/translation-inspect.core.server";
 import { estimateTranslationCost } from "~/lib/langs-open.server";
-import { translateChecked } from "~/lib/llm/translate.server";
+import { inspectTranslation as inspectInWorker, translateChecked } from "~/lib/llm/translate.server";
 import { createFakeEngine } from "~/lib/llm/engines/fake.server";
 import { isUsablePrimary } from "~/lib/display";
 
@@ -73,9 +74,20 @@ describe("conservative translation quality checks", () => {
     const source = "相関 $\\rho$ が下がる場合でも、その減衰の速さに律速される。";
     const translated = "Even when $\\rho$ falls, the rate depends on how fast $\\rho$ decays.";
     expect(inspectTranslation({ text: source, from: "ja", to: "en" }, translated, "fake")).toMatchObject({ flags: [], notes: [] });
-    for (const name of ["i", "α", "i_1", "\\rho_{ij}", "\\hat{\\theta}", "\\mathbf{x}_i", "\\mathcal{L}"]) {
+    for (const name of [
+      "i", "α", "i_1", "\\rho_{ij}", "\\hat{\\theta}", "\\mathbf{x}_i", "\\mathcal{L}",
+      "\\hat x", "\\bar\\rho", "\\mathbf x", "N_{eff}", "\\theta_{\\max}", "x_{\\mathrm{eff}}",
+      "\\vec x_{avg}", "\\theta_\\max", "\\overline{x}", "\\boldsymbol{\\rho}",
+    ]) {
       expect(checkStructure(`値は $${name}$。`, `The value $${name}$ depends on $  ${name}  $.`).ok).toBe(true);
     }
+  });
+  it.each([
+    "xy", "x y", "x\\rho", "\\rho x", "\\rho\\theta", "\\rho{x}", "\\hat x y", "\\hat\\bar x",
+    "\\times", "\\leq", "\\sqrt x", "\\hat{\\times}", "x_{i+1}", "N_{a=b}", "x_{\\rho\\theta}", "x_{\\times}",
+  ])("rejects a repeated product, operation or unsupported decoration: %s", formula => {
+    const term = "$" + formula + "$";
+    expect(checkStructure(term, term + " and " + term).flags).toContain("quality_mismatch");
   });
   it.each([
     ["$\\rho > 0$", "$\\rho > 0$ and $\\rho$"],
@@ -87,6 +99,8 @@ describe("conservative translation quality checks", () => {
     ["$i$", "$i$ and $$i$$"],
     ["$i$", "$i$\n\n$$\ni\n$$"],
     ["$x_i$", "$x_i$ and $x_{i}$"],
+    ["$\\hat{x}$", "$\\hat{x}$ and $\\hat x$"],
+    ["$N_{eff} = 5$", "$N_{eff} = 5$ and $N_{eff}$"],
     ["$\\hat{\\hat{x}}$", "$\\hat{\\hat{x}}$ and $\\hat{\\hat{x}}$"],
   ])("still hides unsupported repetitions or a lost formula in %s", (source, translated) => {
     expect(checkStructure(source, translated).flags).toContain("quality_mismatch");
@@ -339,6 +353,22 @@ it("matches localized numbers one to one while keeping original comma formulas",
   expect(checkStructure(source, translated, { to: "fr" }).ok).toBe(true);
   expect(checkStructure(source, translated.replace("2,0+3{,}0", "2.0+3{,}0"), { to: "fr" }).ok).toBe(true);
   expect(checkStructure(source, "Termes $2.0+3.0$, $2{,}0+3,0$ et $2{,}0+3{,}0$.", { to: "fr" }).ok).toBe(false);
+});
+
+it("still reroutes compatible decimals after a failed search in the same formula shape", () => {
+  const source = ["1.0+2,0", "1.0+2,0", "1.0+2.0", "1,0+2.0"];
+  const target = ["1,0+2,0", "1,0+2{,}0", "9,0+2,0", "1{,}0+2{,}0"];
+  expect(unmatchedMath(source, target, "fr")).toEqual({ missing: [1], extra: [2] });
+});
+
+it("reports the positions of changed decimals in a large body within the Markdown budget", async () => {
+  const text = "値は " + "$1.2$ ".repeat(2000);
+  const output = "Valeurs : " + "$1,2$ ".repeat(1000) + "$9,9$ ".repeat(1000);
+  const result = await inspectInWorker({ text, from: "ja", to: "fr", field: "body" }, output, "fake");
+  expect(result.flags).toContain("quality_mismatch");
+  const note = result.notes.join(" ");
+  expect(note).toContain("missing source inline #1001");
+  expect(note).toContain("extra translation inline #1001");
 });
 
 it("uses the target language when checking a machine-translated title", async () => {

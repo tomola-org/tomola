@@ -121,6 +121,7 @@ export function unmatchedMath(source: readonly string[], target: readonly string
   }
 
   const unmatched: number[] = [];
+  const exhausted = new Set<number>();
   for (const start of missing) {
     // Find a free target, rerouting previous matches when identical formula
     // shapes have different mixes of localized and original separators.
@@ -141,14 +142,19 @@ export function unmatchedMath(source: readonly string[], target: readonly string
         }
         for (const target of targets.matched) {
           const previous = owner.get(target)!;
-          if (seen.has(previous)) continue;
+          if (exhausted.has(previous) || seen.has(previous)) continue;
           seen.add(previous);
           paths.set(previous, { source: s, target });
           queue.push(previous);
         }
       }
     }
-    if (!matched) unmatched.push(start);
+    if (!matched) {
+      unmatched.push(start);
+      // Every reachable target is taken by a source in this search. Later
+      // searches cannot free one without first finding a way out of this set.
+      for (const s of seen) exhausted.add(s);
+    }
   }
   return { missing: unmatched, extra: extra() };
 }
