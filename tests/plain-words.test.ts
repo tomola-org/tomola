@@ -82,6 +82,16 @@ it("leaves out the contact address where a member confirms their identity", asyn
   const html = await render(routeElement(Login, { loaderData: { next: "/", codePending: null, loggedOut: false, reauth: true, verifying } }));
   expect(html).not.toContain("mailto:");
 });
+it("does not speak of an invitation to a member whose identity check with Google failed", async () => {
+  const google = { browser: { blocked: false, url: "https://example.org/login" }, error: "access_denied" };
+  const visitor = { next: "/", codePending: null, loggedOut: false, reauth: false, google };
+  const verifying = { purpose: "tokens" as const, handle: "aiko", email: "aiko@example.com", passkeyOnly: false, remaining: false, hasPasskey: false };
+  const forVisitor = await render(routeElement(Login, { loaderData: visitor }));
+  const forMember = await render(routeElement(Login, { loaderData: { ...visitor, reauth: true, verifying } }));
+  expect(forVisitor).toContain(messageMarkup(m.google_login_fallback()));
+  expect(forMember).toContain(messageMarkup(m.google_email_fallback()));
+  expect(forMember).not.toContain(messageMarkup(m.google_login_fallback()));
+});
 it.each([true, false])("calls it a trial only when the operator runs one: %s", async trial => {
   const operator = publicOperatorSettings("en");
   const settings = { ...operator, participation: { ...operator.participation, requireTrialConsent: trial } };
@@ -96,8 +106,8 @@ it.each([true, false])("calls it a trial only when the operator runs one: %s", a
   expect(query.get("body")).toBe(m.join_mail_body());
 });
 it("explains a failed Google login by the missing invitation only where nobody was invited yet", async () => {
-  const login = await render(createElement(GoogleLoginError, { error: "google_failed" }));
-  const invite = await render(createElement(GoogleLoginError, { error: "google_failed", invited: true }));
+  const login = await render(createElement(GoogleLoginError, { error: "google_failed", mayLackAccount: true }));
+  const invite = await render(createElement(GoogleLoginError, { error: "google_failed" }));
   expect(login).toContain(messageMarkup(m.google_login_fallback()));
   expect(invite).toContain(messageMarkup(m.google_email_fallback()));
 });
