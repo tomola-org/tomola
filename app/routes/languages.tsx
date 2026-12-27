@@ -30,6 +30,7 @@ export default function Languages({ loaderData: page }: Route.ComponentProps) {
       <section className="space-y-2" aria-labelledby="languages-writing"><h2 id="languages-writing" className="text-lg font-semibold">{page.writingTitle}</h2><p>{page.writingHelp}</p><p>{page.readingHelp}</p></section>
       {page.groups.filter(group => group.languages.length).map(group => <section key={group.id} aria-labelledby={`languages-${group.id}`} className="space-y-2">
         <h2 id={`languages-${group.id}`} className="text-lg font-semibold">{group.title}</h2>
+        {group.note && <p>{group.note}</p>}
         <ul className="space-y-1">
           {group.languages.map(lang => <li key={lang.tag}><bdi lang={lang.tag}>{lang.nativeName}</bdi> <span className="text-muted-foreground">— {lang.name}</span></li>)}
         </ul>

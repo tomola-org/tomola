@@ -191,6 +191,55 @@ it.each(["principles-rules-status", "principles-objections-contact"] as const)("
   expect(fixture.load).toThrow(`missing document directory ${kind}`);
 });
 
+function languagesNoteFixture() {
+  const { directory } = copy();
+  const folder = path.join(directory, "languages-note");
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, "en.md"), " \n The trial started with two groups. \n\n");
+  fs.writeFileSync(path.join(folder, "ja.md"), "試行は二つのグループで始まりました。\n");
+  return { directory, folder };
+}
+
+it("allows startup without the optional languages note", () => {
+  vi.stubEnv("TOMOLA_OPERATOR_DIR", copy().directory);
+  expect(() => assertStartupConfig()).not.toThrow();
+  expect(operatorDocument("languages-note", "en")).toBeNull();
+});
+
+it("loads trimmed languages notes and falls back to English for missing editions", () => {
+  const { directory, folder } = languagesNoteFixture();
+  fs.writeFileSync(path.join(folder, "fr.md"), "L’essai a commencé\r\navec deux groupes.\r\n");
+  vi.stubEnv("TOMOLA_OPERATOR_DIR", directory);
+  expect(() => assertStartupConfig()).not.toThrow();
+  expect(operatorDocument("languages-note", "ja")).toBe("試行は二つのグループで始まりました。");
+  expect(operatorDocument("languages-note", "fr")).toBe("L’essai a commencé\r\navec deux groupes.");
+  expect(operatorDocument("languages-note", "ko")).toBe("The trial started with two groups.");
+});
+
+it.each(["en", "ja"])("requires the %s languages note edition when the directory exists", locale => {
+  const { directory, folder } = languagesNoteFixture();
+  fs.unlinkSync(path.join(folder, `${locale}.md`));
+  expect(() => assertStartupConfig({ NODE_ENV: "test", TOMOLA_OPERATOR_DIR: directory })).toThrow(`languages-note/${locale}.md`);
+});
+
+it.each([
+  [" \n", "is empty or contains a placeholder"],
+  ["【fill in】", "is empty or contains a placeholder"],
+  ["First paragraph.\r\n \t\r\nSecond paragraph.", "must contain a single paragraph of plain text"],
+])("rejects an invalid languages note edition at startup (%#)", (content, error) => {
+  const { directory, folder } = languagesNoteFixture();
+  fs.writeFileSync(path.join(folder, "fr.md"), content);
+  expect(() => assertStartupConfig({ NODE_ENV: "test", TOMOLA_OPERATOR_DIR: directory })).toThrow(`Operator settings: languages-note/fr.md ${error}`);
+});
+
+it.each(["file", "dangling symlink"])("rejects a languages note directory that is a %s", entry => {
+  const { directory } = copy();
+  const folder = path.join(directory, "languages-note");
+  if (entry === "file") fs.writeFileSync(folder, "Trial notes.");
+  else fs.symlinkSync("missing-target", folder);
+  expect(() => assertStartupConfig({ NODE_ENV: "test", TOMOLA_OPERATOR_DIR: directory })).toThrow("Operator settings: unreadable document directory languages-note");
+});
+
 it("rejects participation copy left over from the example after other settings are configured", () => {
   const fixture = copy();
   const example = JSON.parse(fs.readFileSync("deploy/operator.example/operator.json", "utf8"));

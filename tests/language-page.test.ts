@@ -1,4 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { createElement } from "react";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Languages, { loader } from "~/routes/languages";
 import { LocaleSwitcher } from "~/components/locale-switcher";
@@ -16,10 +22,28 @@ import { m } from "~/paraglide/messages.js";
 import { routeElement } from "./helpers/route-fixtures";
 
 vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
-afterEach(() => { vi.unstubAllEnvs(); setTestLocale("en"); });
+const temporary: string[] = [];
+afterEach(() => {
+  vi.unstubAllEnvs();
+  setTestLocale("en");
+  for (const directory of temporary.splice(0)) fs.rmSync(directory, { recursive: true, force: true });
+});
 
 const tags = (page: ReturnType<typeof languagePage>, id: string) => page.groups.find(group => group.id === id)!.languages.map(lang => lang.tag);
 const md = (path = "/languages.md", method = "GET") => markdownLoader({ request: new Request(`http://localhost${path}`, { method }) } as never);
+const englishNote = "1. # Trial groups use *plain text* <here>\n| Group | Name |\n| --- | --- |";
+const japaneseNote = "少人数のグループで試行を始めました。";
+
+function configureLanguagesNote() {
+  const directory = fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), "language-page-operator-"));
+  temporary.push(directory);
+  fs.cpSync("tests/fixtures/operator", directory, { recursive: true });
+  const folder = path.join(directory, "languages-note");
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, "en.md"), englishNote);
+  fs.writeFileSync(path.join(folder, "ja.md"), japaneseNote);
+  vi.stubEnv("TOMOLA_OPERATOR_DIR", directory);
+}
 
 describe("public language availability", () => {
   it("keeps the request menu available when only one interface language is enabled", async () => {
@@ -84,6 +108,56 @@ describe("public language availability", () => {
     for (const lang of page.groups.flatMap(group => group.languages)) expect(blocks[0].body).toContain(`- ${lang.nativeName} — ${lang.name}`);
     expect(blocks[0].body).toContain(page.mailto);
     expect(llmsTxt()).toContain("/languages.md");
+  });
+
+  it("places the localized operator note between the trial heading and the language list", async () => {
+    configureLanguagesNote();
+    vi.stubEnv("ENABLED_LANGS", "ja,en,ko");
+    vi.stubEnv("PREVIEW_LANGS", "ko");
+    setTestLocale("ja");
+    const page = loader();
+    expect(page.groups.filter(group => group.note).map(group => [group.id, group.note])).toEqual([["preview", japaneseNote]]);
+    const html = await renderInRouter(() => routeElement(Languages, { loaderData: page }), "/languages");
+    const trial = page.groups.find(group => group.id === "preview")!;
+    expect(html).toContain(`>${trial.title}</h2><p>${japaneseNote}</p><ul`);
+    const body = parseBlocks(await md("/languages.md?lang=ja").text())[0].body;
+    expect(body).toContain(`## ${trial.title}\n\n${japaneseNote}\n\n- ${trial.languages[0].nativeName}`);
+  });
+
+  it("renders Markdown punctuation in the operator note as plain text in both formats", async () => {
+    configureLanguagesNote();
+    vi.stubEnv("ENABLED_LANGS", "ja,en,ko");
+    vi.stubEnv("PREVIEW_LANGS", "ko");
+    const page = loader();
+    const html = await renderInRouter(() => routeElement(Languages, { loaderData: page }), "/languages");
+    expect(html).toContain(`<p>${englishNote.replace("<here>", "&lt;here&gt;")}</p>`);
+    const body = parseBlocks(await md("/languages.md?lang=ko").text())[0].body;
+    const nodes = unified().use(remarkParse).use(remarkGfm).parse(body).children;
+    const localizedTrial = languagePage("ko").groups.find(group => group.id === "preview")!;
+    const headingIndex = nodes.findIndex(node => node.type === "heading" && node.children[0]?.type === "text" && node.children[0].value === localizedTrial.title);
+    expect(headingIndex).toBeGreaterThanOrEqual(0);
+    expect(nodes[headingIndex + 1]).toMatchObject({ type: "paragraph", children: [{ type: "text", value: englishNote.replaceAll("\n", " ") }] });
+    expect(nodes[headingIndex + 2]?.type).toBe("list");
+  });
+
+  it.each([["the directory is absent", false], ["no languages are in trial", true]])("omits the operator note when %s", async (_condition, hasNote) => {
+    if (hasNote) configureLanguagesNote();
+    vi.stubEnv("ENABLED_LANGS", "ja,en,ko");
+    vi.stubEnv("PREVIEW_LANGS", hasNote ? "" : "ko");
+    const page = loader();
+    const trial = page.groups.find(group => group.id === "preview")!;
+    expect(trial.note).toBeNull();
+    const html = await renderInRouter(() => routeElement(Languages, { loaderData: page }), "/languages");
+    const body = parseBlocks(await md().text())[0].body;
+    if (hasNote) {
+      expect(html).not.toContain('id="languages-preview"');
+      expect(body).not.toContain(`## ${trial.title}`);
+      expect(html).not.toContain("Trial groups");
+      expect(body).not.toContain("Trial groups");
+    } else {
+      expect(html).toContain(`>${trial.title}</h2><ul`);
+      expect(body).toContain(`## ${trial.title}\n\n- ${trial.languages[0].nativeName}`);
+    }
   });
 
   it("supports translated Markdown, HEAD and strict language/method validation", async () => {

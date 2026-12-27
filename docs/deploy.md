@@ -13,6 +13,7 @@ containing `operator.json` and these Markdown directories:
 | `principles-footer/<lang>.md` | `en`, `ja` | Operator paragraph added at the start of principles section 6 |
 | `principles-rules-status/<lang>.md` | `en`, `ja` | Inline status or link for the separate participation-rules page in section 6 |
 | `principles-objections-contact/<lang>.md` | `en`, `ja` | Complete Markdown list item (`- ...`) describing the objection contact in section 7 |
+| `languages-note/<lang>.md` | `en`, `ja` if the directory is present | Optional public note explaining the choice of trial languages |
 
 Other editions of these three principles documents are optional and fall back
 to English, independently of the enabled interface languages. The canonical
@@ -25,6 +26,12 @@ public MCP access: technical access does not itself grant reuse permission.
 Notices use Japanese for `ja` and English for other interface languages.
 Use consecutively numbered `## 1. ...` sections in notices. Privacy section 1
 identifies the operator; section 6 supplies the contact information linked by mail.
+
+The optional `languages-note/` directory takes one plain-text paragraph per
+file. Leading and trailing whitespace is trimmed. If you add the directory,
+provide `en.md` and `ja.md`. Other editions are optional and fall back to
+English. When trial languages are listed, the note appears immediately below
+the trial heading and above the list on both `/languages` and `/languages.md`.
 
 Start with a copy of `deploy/operator.example/` outside the source checkout.
 Replace the example identity, addresses, policy copy and every `REPLACE_ME`

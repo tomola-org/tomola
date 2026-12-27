@@ -1,5 +1,6 @@
-import { operatorConfig } from "~/lib/operator-config.server";
+import { operatorConfig, operatorDocument } from "~/lib/operator-config.server";
 import { enabledLangs, previewLangs } from "~/lib/enabled-langs.server";
+import { escapeHtml } from "~/lib/html-attribute";
 import { LANGS, isLang, languageName, type Lang } from "~/lib/languages";
 import { PRINCIPLES_LANGS, PRINCIPLES_LANG_LABELS, type PrinciplesLang } from "~/lib/principles-languages";
 import { m } from "~/paraglide/messages.js";
@@ -27,7 +28,12 @@ export function languagePage(locale: Lang, env: Env = process.env) {
     writingHelp: m.languages_writing_help({}, options),
     readingHelp: m.languages_reading_help({}, options),
     principlesLabel: m.footer_principles({}, options),
-    groups: groups.map(group => ({ id: group.id, title: group.title, languages: group.tags.map(named) })),
+    groups: groups.map(group => ({
+      id: group.id,
+      title: group.title,
+      languages: group.tags.map(named),
+      note: group.id === "preview" && group.tags.length ? operatorDocument("languages-note", locale) : null,
+    })),
     requestTitle: m.languages_request_title({}, options),
     requestHelp: m.languages_request_help({}, options),
     requestLabel: m.languages_request_email({}, options),
@@ -35,12 +41,24 @@ export function languagePage(locale: Lang, env: Env = process.env) {
   };
 }
 
+function markdownParagraph(text: string): string {
+  // Join soft wraps before escaping so the source cannot introduce another block.
+  return escapeHtml(text
+    .split(/\r\n|[\r\n\u0085\u2028]/).map(line => line.trim()).join(" ")
+    .replace(/[\\`*_[\]#|!~+$^{}=:-]/g, "\\$&")
+    .replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2"));
+}
+
 export function languagePageMarkdown(page: ReturnType<typeof languagePage>): string {
   return [
     `# ${page.title}`,
     `${page.opening} [${page.principlesLabel}](/principles#s2)`,
     `## ${page.writingTitle}`, page.writingHelp, page.readingHelp,
-    ...page.groups.filter(group => group.languages.length).map(group => `## ${group.title}\n\n${group.languages.map(lang => `- ${lang.nativeName} — ${lang.name}`).join("\n")}`),
+    ...page.groups.filter(group => group.languages.length).flatMap(group => [
+      `## ${group.title}`,
+      ...(group.note ? [markdownParagraph(group.note)] : []),
+      group.languages.map(lang => `- ${lang.nativeName} — ${lang.name}`).join("\n"),
+    ]),
     `## ${page.requestTitle}`,
     page.requestHelp,
     `[${page.requestLabel}](${page.mailto})`,

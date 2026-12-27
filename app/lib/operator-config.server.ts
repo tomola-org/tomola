@@ -68,7 +68,8 @@ const schema = z.object({
 export type AiUseSettings = z.infer<typeof aiUseSchema>;
 export type OperatorConfig = PublicOperatorSettings & { aiUse: AiUseSettings; documents: Record<string, Record<string, string>>; robotsTxt: string | null };
 const placeholders = /【[^】]*】|\{\{[^}]*\}\}|REPLACE_ME|Example Operator|(?:contact|privacy)@example\.org/i;
-const documentKinds = ["terms", "privacy", "ai-policy", "principles-footer", "principles-rules-status", "principles-objections-contact"] as const;
+const documentKinds = ["terms", "privacy", "ai-policy", "principles-footer", "principles-rules-status", "principles-objections-contact", "languages-note"] as const;
+type DocumentKind = typeof documentKinds[number];
 const ROBOTS_TXT_MAX_BYTES = 64 * 1024;
 
 function read(file: string): string {
@@ -128,12 +129,21 @@ export function loadOperatorConfig(env: Env = process.env): OperatorConfig {
     const required = kind === "ai-policy" ? ["en"] : ["en", "ja"];
     const folder = path.resolve(directory, kind);
     let editions: string[];
-    try { editions = fs.readdirSync(folder).filter(name => /^[a-z]{2,3}(?:-[A-Za-z]+)?\.md$/.test(name)); }
-    catch { throw new Error(`Operator settings: missing document directory ${kind}`); }
+    try {
+      if (kind === "languages-note" && !fs.lstatSync(folder, { throwIfNoEntry: false })) continue;
+      editions = fs.readdirSync(folder).filter(name => /^[a-z]{2,3}(?:-[A-Za-z]+)?\.md$/.test(name));
+    } catch {
+      const problem = kind === "languages-note" ? "unreadable" : "missing";
+      throw new Error(`Operator settings: ${problem} document directory ${kind}`);
+    }
     const sources: Record<string, string> = {};
     for (const name of new Set([...editions, ...required.map(lang => `${lang}.md`)])) {
       const markdown = read(path.join(folder, name));
-      if (!markdown.trim() || placeholders.test(markdown)) throw new Error(`Operator settings: ${kind}/${name} is empty or contains a placeholder`);
+      const trimmed = markdown.trim();
+      if (!trimmed || placeholders.test(markdown)) throw new Error(`Operator settings: ${kind}/${name} is empty or contains a placeholder`);
+      if (kind === "languages-note" && (trimmed.includes("\u2029") || trimmed.split(/\r\n|[\r\n\u0085\u2028]/).some(line => !line.trim()))) {
+        throw new Error(`Operator settings: ${kind}/${name} must contain a single paragraph of plain text`);
+      }
       if ((kind === "privacy" || kind === "terms") && !markdown.startsWith("# ")) throw new Error(`Operator settings: ${kind}/${name} must start with a Markdown title (# )`);
       if (kind === "privacy" || kind === "terms") {
         const sections = [...markdown.matchAll(/^## (\d+)\. /gm)].map(match => Number(match[1]));
@@ -141,7 +151,7 @@ export function loadOperatorConfig(env: Env = process.env): OperatorConfig {
           throw new Error(`Operator settings: ${kind}/${name} needs consecutive numbered sections (## 1. ...); privacy needs section 6 for contact links`);
         }
       }
-      sources[name.slice(0, -3)] = markdown;
+      sources[name.slice(0, -3)] = kind === "languages-note" ? trimmed : markdown;
     }
     documents[kind] = sources;
   }
@@ -171,7 +181,9 @@ export function publicOperatorSettings(locale: string): PublicOperatorSettings {
   };
 }
 
-export function operatorDocument(kind: typeof documentKinds[number], locale: string): string {
+export function operatorDocument(kind: Exclude<DocumentKind, "languages-note">, locale: string): string;
+export function operatorDocument(kind: "languages-note", locale: string): string | null;
+export function operatorDocument(kind: DocumentKind, locale: string): string | null {
   const editions = operatorConfig().documents[kind];
-  return editions[locale] ?? editions.en;
+  return editions?.[locale] ?? editions?.en ?? null;
 }
