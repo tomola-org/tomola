@@ -9,7 +9,7 @@ import { captureScreenshot, clientHeaders, enMessages as m, loginWithMagicLink, 
 // first re-verifies by email and that the new session can register.
 const DAY = 86_400_000;
 const clock = () => path.join(state().dir, "server-clock.txt");
-const ageSessions = () => fs.writeFileSync(clock(), String(DAY + 3_600_000));
+const ageSessions = (days = 1) => fs.writeFileSync(clock(), String(days * DAY + 3_600_000));
 const restoreClock = () => fs.writeFileSync(clock(), "0");
 
 async function authenticator(context: BrowserContext, page: Page) {
@@ -98,10 +98,14 @@ test("a page opened while the session was fresh sends the member to re-verificat
     const page = await context.newPage();
     await useMember(page, email);
     await authenticator(context, page);
-    await page.goto("/");
+    // Sign in here: the shared member session may already be past the freshness window when this test starts.
+    ageSessions();
+    await page.goto("/login?reauth=1&next=%2F");
+    await reverify(page, email);
+    await expect(page).toHaveURL(new URL("/", state().baseURL).href);
     await waitForClientRoute(page);
     await expect(page.getByRole("button", { name: m.passkey_prompt_register, exact: true })).toBeVisible();
-    ageSessions();
+    ageSessions(2);
     await page.getByRole("button", { name: m.passkey_prompt_register, exact: true }).click();
     await expect(page).toHaveURL(url => url.pathname === "/login" && url.searchParams.get("reauth") === "1" && url.searchParams.get("next") === "/?passkey=continue");
     await expect(page.getByRole("heading", { level: 1, name: m.reauth_title, exact: true })).toBeVisible();
