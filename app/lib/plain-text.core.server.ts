@@ -77,6 +77,9 @@ function plainText(root: MdNode, source: string, skip?: (node: MdNode) => boolea
   return out.join("").replace(/\s+/g, " ").trim();
 }
 
+// More than a card or a feed shows.
+const ENOUGH_CHARS = 500;
+
 // `outsideDetails` leaves out the collapsible sections (`:::details`), open ones too: a post may begin with one (a disclosure, a note on the terms), and a shared card or a feed
 // that introduces the post should start where its own text starts. A post with no text outside them keeps the text inside.
 export function markdownToPlainText(markdownSource: string, opts: { outsideDetails?: boolean } = {}): string {
@@ -85,13 +88,10 @@ export function markdownToPlainText(markdownSource: string, opts: { outsideDetai
     const clipped = markdownSource.length > MAX_SOURCE_CHARS;
     // The cut can take away the closing line of a section, which then looks unclosed.
     const outside = plainText(start.root, start.source, node => node.type === "containerDirective" && (!detailsIssue(node) || (clipped && detailsIssue(node) === "unclosed")));
-    if (outside !== "") return outside;
-    // A section longer than the parsed start: only then read on.
-    if (clipped) {
-      const whole = parseStart(markdownSource, markdownSource.length);
-      const later = plainText(whole.root, whole.source, node => node.type === "containerDirective" && !detailsIssue(node));
-      if (later !== "") return later;
-    }
+    // Sections that fill the parsed start leave little or nothing of the post's own text, cut at any place: only then read on.
+    const whole = clipped && outside.length < ENOUGH_CHARS ? parseStart(markdownSource, markdownSource.length) : null;
+    const text = whole ? plainText(whole.root, whole.source, node => node.type === "containerDirective" && !detailsIssue(node)) : outside;
+    if (text !== "") return text;
   }
   return plainText(start.root, start.source);
 }

@@ -75,6 +75,15 @@ describe("the text outside the collapsible sections", () => {
     expect(await outside(`Before.\n\n${note("word ".repeat(MAX_SOURCE_CHARS))}`)).toBe("Before.");
   });
 
+  it("does not end where the parsed start ends in or after a section", async () => {
+    const filler = "x".repeat(MAX_SOURCE_CHARS - 40);
+    for (const shift of [0, 5, 10, 15, 20]) {
+      const first = note(filler.slice(shift));
+      expect(await outside(`${first}\n\nThe post goes on for more than a few words.`)).toBe("The post goes on for more than a few words.");
+      expect(await outside(`${first}\n\n${note("A table.")}\n\nThe post.`)).toBe("The post.");
+    }
+  });
+
   it("keeps the text inside when there is none outside, and a container that is not a section", async () => {
     expect(await outside(note("The author owns shares."))).toBe("Interests The author owns shares.");
     expect(await outside(":::details[Never closed]\n\nThe post.")).toContain("The post.");
