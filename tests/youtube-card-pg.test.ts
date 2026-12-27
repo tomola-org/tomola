@@ -50,7 +50,7 @@ describe.skipIf(!REAL_PG_URL)("additive YouTube video migration", { tags: ["post
       const legacy = await projected();
       const work = await db.select().from(jobs).orderBy(jobs.id);
       await migrate(database, { migrationsFolder: migrationsFolder() });
-      expect(await projected()).toEqual(legacy.map(({ entry }) => ({ entry: { ...entry, published_at: null } })));
+      expect(await projected()).toEqual(legacy.map(({ entry }) => ({ entry: { ...entry, published_at: null, as_introduction: false } })));
       expect(await db.select().from(jobs).orderBy(jobs.id)).toEqual(work);
       expect(await createTopic(db, "migration_writer", { ...input, title: "別の動画" })).toMatchObject({ ok: true });
       expect(await db.select().from(entryYoutubeVideos)).toEqual([]);

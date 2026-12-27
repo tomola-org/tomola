@@ -69,7 +69,7 @@ it("classifies existing references and accepts writes from older clients", { tim
     await migrate(db, { migrationsFolder: migrationsFolder() });
     expect(await db.select().from(entryMedia).orderBy(entryMedia.entryId)).toEqual(posts);
     expect((await countShared()).rows).toEqual([{ count: 1 }]);
-    expect(await entryRows()).toEqual(originalEntries.map(({ entry }) => ({ entry: { ...entry, published_at: null } })));
+    expect(await entryRows()).toEqual(originalEntries.map(({ entry }) => ({ entry: { ...entry, published_at: null, as_introduction: false } })));
     expect(await db.select().from(media).orderBy(media.id)).toEqual(originalMedia);
     await client.query("delete from entry_media where entry_id = $1", [posts[0].entryId]);
     await client.query("insert into entry_media (entry_id, media_id) values ($1, $2)", [posts[0].entryId, original]);
