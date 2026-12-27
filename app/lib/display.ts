@@ -6,7 +6,9 @@ import { HIDDEN_PRIMARY_FLAGS } from "~/lib/llm/flags";
 // - Show the source by default if its language is in the reader's read_langs or matches the display language.
 // - Otherwise default to a translation in the display language. Prefer current human > current primary > human based on an older source revision (stale human)
 //   with no author translations.
-//   Use primary machine translations only if their source_hash matches the current source. Do not show the old translation immediately after an edit.
+//   Use primary machine translations only if their source_hash matches the current source.
+//   The page of a post is the exception: until the new version is translated, it shows the previous machine translation and says so (pickPreviousTranslation).
+//   Lists, cards, feeds and the Markdown pages have no room for that notice and keep to the current source.
 //   Also hide primary translations flagged link_mismatch (added links absent from the source) or untranslated, treating them as pending.
 //   Keep human translations after source edits and flag them stale. If a current primary exists for that language,
 //   do not default to the old human translation; show the new primary and offer the old one as 「古い版の原文に基づく訳」 in the toggle.
@@ -53,11 +55,20 @@ export function pickOlderTranslation<T extends Row>(rows: readonly T[], entrySou
   return null;
 }
 
+// The machine translation of the version before the last edit, while the current one has no translation to show. Null if none.
+export function pickPreviousTranslation<T extends Row>(rows: readonly T[], entrySourceHash: string | null, mentionRevision?: number): (T & { kind: "primary" }) | null {
+  if (entrySourceHash === null || pickTranslation(rows, entrySourceHash, mentionRevision) !== null) return null;
+  const row = rows.find(r => r.kind === "primary" && r.sourceHash !== null && r.sourceHash !== entrySourceHash && !hasHidingFlag(r.flags));
+  return (row as (T & { kind: "primary" }) | undefined) ?? null;
+}
+
+const hasHidingFlag = (flags: readonly string[] | undefined) => (flags ?? []).some(f => HIDDEN_PRIMARY_FLAGS.includes(f));
+
 // Whether primary may be displayed: based on the current source revision without exclusion flags (link_mismatch, untranslated).
 export function isUsablePrimary(row: { sourceHash: string | null; mentionRevision?: number | null; flags?: readonly string[] }, entrySourceHash: string | null, mentionRevision?: number): boolean {
   if (entrySourceHash === null || row.sourceHash !== entrySourceHash) return false;
   if (mentionRevision !== undefined && row.mentionRevision != null && row.mentionRevision !== mentionRevision) return false;
-  return !(row.flags ?? []).some((f) => HIDDEN_PRIMARY_FLAGS.includes(f));
+  return !hasHidingFlag(row.flags);
 }
 
 export function isStale(flags: readonly string[]): boolean {

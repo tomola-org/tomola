@@ -78,3 +78,12 @@ it("server-only rendering does not announce work that no browser has requested",
   expect(html).not.toContain(m.translation_working());
   expect(html).not.toContain(m.translation_working_accessible());
 });
+
+it("a page that shows the previous translation says so when no new one can be made, and never calls it the original", async () => {
+  const props = { entryId: 5, notice: { source: "ja", target: "en", long: false } as const, previous: true };
+  for (const [value, paused] of [[waits(stopped), false], [NORMAL_WAITS, true]] as const) {
+    const html = text(await renderInRouter(() => within(value, createElement(BodyTranslationWait, { ...props, paused })), "/t/5"));
+    expect(html).toContain(m.translation_previous_only());
+    expect(html).not.toContain(m.label_no_translation());
+  }
+});

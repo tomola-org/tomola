@@ -2505,6 +2505,8 @@
   "translation_arrived": "คำแปลพร้อมแล้ว",
   "translation_article_working": "กำลังแปลเป็นภาษา{target}",
   "translation_article_original": "คุณกำลังอ่านต้นฉบับ ({source}) หน้านี้จะเปลี่ยนไปแสดงคำแปลโดยอัตโนมัติ",
+  "translation_article_previous": "โพสต์นี้ได้รับการอัปเดตแล้ว คุณกำลังอ่านคำแปลของเวอร์ชันก่อนหน้า หน้านี้จะเปลี่ยนไปแสดงคำแปลใหม่โดยอัตโนมัติ",
+  "translation_previous_only": "ยังไม่มีคำแปลของเวอร์ชันใหม่ คุณกำลังอ่านคำแปลของเวอร์ชันก่อนหน้า",
   "translation_article_long": "ขั้นตอนนี้อาจใช้เวลาหลายนาที",
   "translation_article_arrived": "เปลี่ยนไปแสดงคำแปลแล้ว",
   "village_personal": "หมู่บ้านของฉัน",

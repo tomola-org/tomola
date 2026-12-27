@@ -1923,6 +1923,8 @@
   "translation_arrived": "已显示这篇帖子的译文。",
   "translation_article_working": "正在翻译为{target}。",
   "translation_article_original": "您正在阅读原文（{source}）。本页面将自动切换至译文。",
+  "translation_article_previous": "这篇帖子已更新。您正在阅读旧版本的译文。新译文完成后，本页面将自动切换。",
+  "translation_previous_only": "新版本尚无译文。您正在阅读旧版本的译文。",
   "translation_article_long": "这可能需要几分钟。",
   "translation_article_arrived": "已切换至译文。",
   "village_personal": "我的村",

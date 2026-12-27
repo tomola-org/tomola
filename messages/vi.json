@@ -2501,6 +2501,8 @@
   "translation_arrived": "Bản dịch đã sẵn sàng.",
   "translation_article_working": "Đang dịch sang {target}.",
   "translation_article_original": "Bạn đang đọc bản gốc ({source}). Trang này sẽ tự động chuyển sang bản dịch.",
+  "translation_article_previous": "Bài đăng này đã được cập nhật. Bạn đang đọc bản dịch của phiên bản trước. Trang này sẽ tự động chuyển sang bản dịch mới.",
+  "translation_previous_only": "Chưa có bản dịch của phiên bản mới. Bạn đang đọc bản dịch của phiên bản trước.",
   "translation_article_long": "Quá trình này có thể mất vài phút.",
   "translation_article_arrived": "Đã chuyển sang bản dịch.",
   "village_personal": "Làng của tôi",

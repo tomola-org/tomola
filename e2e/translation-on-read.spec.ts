@@ -515,6 +515,57 @@ test("a failed translation replaces the waiting message with the existing failur
   await expect(page.locator(`#p-${id} .longread`)).toHaveAttribute("lang", "ja");
 });
 
+test("after an edit the page shows the previous translation until the new one arrives, and keeps the reader's place", async ({ page }) => {
+  const { id, body } = repeatedFixture("previous");
+  const hold = path.join(state().dir, "fake-body-translation-hold");
+  fs.writeFileSync(hold, body);
+  try {
+    await useMember(page, "ondemand_previous@example.com", `/t/${id}?lang=fr`);
+    const m = await uiMessages(page);
+    const text = page.locator(`#p-${id} .longread`);
+    const waiting = page.locator("[data-article-translation-waiting]");
+    const notice = page.getByRole("status").filter({ has: waiting });
+    await expect(notice).toContainText(m.translation_article_previous);
+    await expect(text).toHaveAttribute("lang", "fr");
+    await expect(text).toContainText("Ancien paragraphe 30");
+    await captureScreenshot(page, { path: "previous-waiting.png" }, "translation-on-read");
+    // The original stays one click away, and the notice follows what is on screen.
+    await page.getByRole("link", { name: m.show_original, exact: true }).click();
+    await expect(text).toContainText("書き足した段落 12");
+    await expect(notice).toContainText(formatMessage(m.translation_article_original, { source: localizedLanguageLabel("ja", "en") }));
+    await page.goto(`/t/${id}?lang=fr`);
+    await expect(notice).toContainText(m.translation_article_previous);
+    await waitForClientRoute(page);
+
+    const heading = text.getByRole("heading").nth(4);
+    await heading.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top + 20));
+    const before = await heading.evaluate(node => node.getBoundingClientRect().top);
+    expect(before).toBeLessThan(0);
+    fs.unlinkSync(hold);
+    await expect(text).toContainText("[fr]", { timeout: 45_000 });
+    await expect(text).not.toContainText("Ancien");
+    await expect(waiting).toHaveCount(0);
+    await expect.poll(async () => Math.abs(await heading.evaluate(node => node.getBoundingClientRect().top) - before)).toBeLessThan(25);
+  } finally { if (fs.existsSync(hold)) fs.unlinkSync(hold); }
+});
+
+test("when the edited post cannot be translated, the previous translation stays and says it is not the current version", async ({ page }) => {
+  const { id } = fixtures().previousfail;
+  await page.route(`**/t/${id}/translations*`, route => {
+    const intent = route.request().postDataJSON()?.intent;
+    return route.fulfill({ json: { ready: [], unavailable: intent === "status" ? [id] : [], paused: [], stopped: false } });
+  });
+  await page.clock.install();
+  await useMember(page, "ondemand_previousfail@example.com", `/t/${id}?lang=fr`);
+  const m = await uiMessages(page);
+  const waiting = page.locator("[data-article-translation-waiting]");
+  await expect(waiting).toBeVisible();
+  await page.clock.fastForward(4000);
+  await expect(waiting).toHaveCount(0);
+  await expect(page.getByText(m.translation_previous_only, { exact: true })).toBeVisible();
+  await expect(page.locator(`#p-${id} .longread`)).toContainText("Ancien paragraphe 1");
+});
+
 test("HTML and Markdown fetches stay passive; public browser reading can request work", async ({ page }, testInfo) => {
   const { id } = fixtures().public;
   // A request client never executes the page's effects.

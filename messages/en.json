@@ -2554,6 +2554,8 @@
   "translation_arrived": "The translation is ready.",
   "translation_article_working": "Translating into {target}.",
   "translation_article_original": "You’re reading the original ({source}). This page will switch to the translation automatically.",
+  "translation_article_previous": "This post was updated. You’re reading the translation of the previous version. This page will switch to the new translation automatically.",
+  "translation_previous_only": "There is no translation of the new version yet. You’re reading the translation of the previous version.",
   "translation_article_long": "This may take several minutes.",
   "translation_article_arrived": "Switched to the translation.",
   "village_personal": "My village",

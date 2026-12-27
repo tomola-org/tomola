@@ -2607,6 +2607,8 @@
   "translation_arrived": "La traducción está lista.",
   "translation_article_working": "Traduciendo a {target}.",
   "translation_article_original": "Está leyendo el original ({source}). Esta página cambiará a la traducción automáticamente.",
+  "translation_article_previous": "Esta publicación se ha actualizado. Está leyendo la traducción de la versión anterior. Esta página cambiará a la nueva traducción automáticamente.",
+  "translation_previous_only": "Todavía no hay traducción de la nueva versión. Está leyendo la traducción de la versión anterior.",
   "translation_article_long": "Esto puede tardar varios minutos.",
   "translation_article_arrived": "Se ha cambiado a la traducción.",
   "village_personal": "Mi aldea",

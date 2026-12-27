@@ -6,7 +6,7 @@ import { withMarkdownRead } from "./markdown-budget.server";
 import { and, eq, getTableColumns, inArray, isNotNull, or } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { entries, translations } from "~/lib/db/schema";
-import { decideShown, isStale, pickOlderTranslation, pickTranslation, SHOWN_KINDS, wantsTranslation, type ShownKind, type Shown } from "~/lib/display";
+import { decideShown, isStale, pickOlderTranslation, pickPreviousTranslation, pickTranslation, SHOWN_KINDS, wantsTranslation, type ShownKind, type Shown } from "~/lib/display";
 import { renderTranslationHtml } from "~/lib/entry-render.server";
 import { headlineFromBody } from "~/lib/headline.server";
 import { originalLanguageOf, originalLanguageTag, type Lang, type SourceLang } from "~/lib/languages";
@@ -51,7 +51,7 @@ export type TranslationView = {
   model: string | null;
   // Machine translation by the secondary engine because the primary refused/failed (translations.fallback).
   fallback: boolean;
-  // Human translation after the source was edited.
+  // Based on the source before an edit: a human translation, or on the page of a post the previous machine translation until the new one is made.
   stale: boolean;
   structureMismatch?: boolean;
   // The HTML of the translation of the body. With variant "card" (a list card): the card version (the beginning of a long body), and `truncated` is true when it was cut.
@@ -101,12 +101,16 @@ export type DisplayOptions = {
 type Row = typeof translations.$inferSelect;
 type Picked = Row & { kind: ShownKind };
 type PickedOlder = Row & { kind: "human" };
+type PickedPrevious = Row & { kind: "primary" };
 export type PickedTranslations = {
   title: Picked | null;
   body: Picked | null;
   // Human translation based on an older source revision, not shown by default.
   titleOlder: PickedOlder | null;
   bodyOlder: PickedOlder | null;
+  // Machine translation of the version before the last edit, when nothing else can be shown. Only the page of a post uses it.
+  titlePrevious: PickedPrevious | null;
+  bodyPrevious: PickedPrevious | null;
 };
 
 type Field = "title" | "body";
@@ -171,6 +175,8 @@ export async function loadPickedTranslations(
       body: pickTranslation(bodies, entry.sourceHash, revision),
       titleOlder: pickOlderTranslation(titles, entry.sourceHash, revision),
       bodyOlder: pickOlderTranslation(bodies, entry.sourceHash, revision),
+      titlePrevious: pickPreviousTranslation(titles, entry.sourceHash, revision),
+      bodyPrevious: pickPreviousTranslation(bodies, entry.sourceHash, revision),
     });
   }
   return out;
@@ -199,16 +205,19 @@ function reportNoticeOf(notice: ReportNotice | undefined, kind: ShownKind): Repo
 export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[], opts: DisplayOptions): Promise<Map<number, EntryDisplay>> {
   const browser = (id: number) => opts.browser?.has(id) ?? false;
   const includeOlder = (id: number) => opts.variant !== "card" && !!opts.forceOlder?.has(id) && !opts.forceOriginal?.has(id);
+  const wantsFor = (entry: DisplayInput) => wantsTranslation(originalLanguageOf(entry), opts.readLangs, opts.displayLang);
+  // The previous translation needs the notice that a new one is on its way, so only pages that request and await it show it.
+  const previousOf = (entry: DisplayInput, rows: PickedTranslations | undefined) => rows && !rows.body && opts.variant !== "card" && browser(entry.id) && wantsFor(entry) ? rows.bodyPrevious : null;
   const needsRender = (row: Row | null) => row !== null && (row.html === null || row.htmlVersion !== RENDER_VERSION);
   const [[picked, availability, notices, sourceOf, savedMentions], decorateFigures] = await Promise.all([
     loadPickedTranslations(db, inputs, opts.displayLang).then(async picked => {
-      const renderRows = [...picked.values()].flatMap(rows => [rows.body, ...(rows.bodyOlder && includeOlder(rows.bodyOlder.entryId) ? [rows.bodyOlder] : [])]).filter((row): row is Picked => row !== null && needsRender(row));
+      const renderRows = [...inputs.map(entry => previousOf(entry, picked.get(entry.id))), ...[...picked.values()].flatMap(rows => [rows.body, ...(rows.bodyOlder && includeOlder(rows.bodyOlder.entryId) ? [rows.bodyOlder] : [])])].filter((row): row is Picked => row !== null && needsRender(row));
       // Snapshot only the source entries whose selected translation needs rendering.
       const renderIds = [...new Set(renderRows.map(row => row.entryId))];
       const [availability, notices, sourceOf, savedMentions] = await Promise.all([
         loadTranslationAvailability(db, inputs.filter(e => {
           const body = picked.get(e.id)?.body;
-          return (!body || (browser(e.id) && (body.sourceHash !== e.sourceHash || isStale(body.flags)))) && wantsTranslation(originalLanguageOf(e), opts.readLangs, opts.displayLang);
+          return (!body || (browser(e.id) && (body.sourceHash !== e.sourceHash || isStale(body.flags)))) && wantsFor(e);
         }), [opts.displayLang], undefined, { currentOnly: !!opts.browser }),
         loadReportNotices(db, inputs.filter(e => picked.get(e.id)?.body).map(e => ({ entryId: e.id, lang: opts.displayLang, sourceHash: e.sourceHash }))),
         resolveSourceSnapshotsFor(db, renderIds),
@@ -225,11 +234,14 @@ export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[],
   for (const entry of inputs) {
     const rows = picked.get(entry.id);
     const source = sourceOf.get(entry.id);
-    const wants = wantsTranslation(originalLanguageOf(entry), opts.readLangs, opts.displayLang);
+    const wants = wantsFor(entry);
+    const previous = previousOf(entry, rows);
+    const body = rows?.body ?? previous;
     let translation: TranslationView | null = null;
-    if (rows?.body) {
-      const title = rows.title
-        ? { text: rows.title.kind === "primary" ? typesetText(rows.title.text, opts.displayLang) : rows.title.text, kind: rows.title.kind, stale: isStale(rows.title.flags) }
+    if (rows && body) {
+      const titleRow = rows.title ?? (previous && rows.titlePrevious);
+      const title = titleRow
+        ? { text: titleRow.kind === "primary" ? typesetText(titleRow.text, opts.displayLang) : titleRow.text, kind: titleRow.kind, stale: titleRow !== rows.title || isStale(titleRow.flags) }
         : null;
       let older: OlderView | null = null;
       if (rows.bodyOlder && !card) {
@@ -246,28 +258,28 @@ export async function loadEntryDisplays(db: Db, inputs: readonly DisplayInput[],
           headline: includeOlder(entry.id) && entry.kind === "topic" ? (await headlineFromBody(rows.bodyOlder.text)) : null,
         };
       }
-      const render = await translationRender(db, rows.body, entry, savedMentions.get(rows.body.id) ?? new Map(), source);
-      const bodyVersion = opts.actionVersions && !card && translationVersion(entry, opts.displayLang, "body", rows.body);
+      const render = await translationRender(db, body, entry, savedMentions.get(body.id) ?? new Map(), source);
+      const bodyVersion = opts.actionVersions && !card && translationVersion(entry, opts.displayLang, "body", body);
       translation = {
         ...(bodyVersion ? { versions: { body: bodyVersion, title: translationVersion(entry, opts.displayLang, "title", rows.title) } } : {}),
-        ...(browser(entry.id) && !card ? { unseenIds: [rows.body, rows.title].filter((r): r is Picked => !!r).map(r => r.id) } : {}),
+        ...(browser(entry.id) && !card && !previous ? { unseenIds: [rows.body, rows.title].filter((r): r is Picked => !!r).map(r => r.id) } : {}),
         lang: opts.displayLang,
-        kind: rows.body.kind,
-        engine: rows.body.engine,
-        model: rows.body.model,
-        fallback: rows.body.fallback,
-        stale: isStale(rows.body.flags) || (title?.stale ?? false),
-        structureMismatch: rows.body.flags.includes(FLAG_STRUCTURE_MISMATCH) || (rows.title?.flags.includes(FLAG_STRUCTURE_MISMATCH) ?? false),
+        kind: body.kind,
+        engine: body.engine,
+        model: body.model,
+        fallback: body.fallback,
+        stale: previous !== null || isStale(body.flags) || (title?.stale ?? false),
+        structureMismatch: body.flags.includes(FLAG_STRUCTURE_MISMATCH) || (titleRow?.flags.includes(FLAG_STRUCTURE_MISMATCH) ?? false),
         html: decorateFigures(entry.id, card ? (render.cardHtml ?? render.html) : render.html),
         truncated: card && render.cardTruncated,
         title,
         // A card has no heading made from the body, so it does not need the headline.
-        headline: entry.kind === "topic" && !card ? (await headlineFromBody(rows.body.text)) : null,
+        headline: entry.kind === "topic" && !card ? (await headlineFromBody(body.text)) : null,
         older,
-        reportNotice: reportNoticeOf(notices.get(reportNoticeKey(entry.id, opts.displayLang)), rows.body.kind),
+        reportNotice: previous ? null : reportNoticeOf(notices.get(reportNoticeKey(entry.id, opts.displayLang)), body.kind),
       };
       if (entry.kind === "topic" && opts.responseLink) {
-        translation.html = opts.responseLink(translation.html, rows.body.text);
+        translation.html = opts.responseLink(translation.html, body.text);
         if (older?.html && rows.bodyOlder) older.html = opts.responseLink(older.html, rows.bodyOlder.text);
       }
     }

@@ -2501,6 +2501,8 @@
   "translation_arrived": "Terjemahan sudah siap.",
   "translation_article_working": "Menerjemahkan ke dalam {target}.",
   "translation_article_original": "Anda sedang membaca teks asli ({source}). Halaman ini akan beralih ke terjemahan secara otomatis.",
+  "translation_article_previous": "Unggahan ini telah diperbarui. Anda sedang membaca terjemahan dari versi sebelumnya. Halaman ini akan beralih ke terjemahan baru secara otomatis.",
+  "translation_previous_only": "Belum ada terjemahan untuk versi baru. Anda sedang membaca terjemahan dari versi sebelumnya.",
   "translation_article_long": "Proses ini mungkin memakan waktu beberapa menit.",
   "translation_article_arrived": "Beralih ke terjemahan.",
   "village_personal": "Desa saya",

@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { addMember, createTestDb } from "./helpers/db";
 import { getMd, parseThreadBlocks } from "./helpers/md";
-import { entries, jobs, llmUsage, profiles, rateLimits, roles, translations, villageFollows, villageMembers, villages } from "~/lib/db/schema";
+import { entries, entryRevisions, jobs, llmUsage, profiles, rateLimits, roles, translations, villageFollows, villageMembers, villages } from "~/lib/db/schema";
 import * as metering from "~/lib/llm/metering.server";
 import { primaryModelOf } from "~/lib/llm/config.server";
 import { createReply, createTopic, editEntry } from "~/lib/entries.server";
+import { deleteEntryRevision } from "~/lib/entry-history.server";
 import { enqueueTranslations, TRANSLATE_JOB, TITLE_TRANSLATE_JOB } from "~/lib/translations.server";
 import { setMemberFollow } from "~/lib/member-follows.server";
 import { eagerBodyLangs } from "~/lib/translation-eager.server";
@@ -174,6 +175,49 @@ it("retains stale human translations without retrying a terminal failure on each
   expect(await queued(db, TRANSLATE_JOB)).toHaveLength(1);
   const display = (await loadEntryDisplays(db, [source], { browser: new Set([source.id]), displayLang: "fr", readLangs: [] })).get(source.id)!;
   expect(display.translation?.stale).toBe(true); expect(display.needsCurrent).toBeUndefined();
+});
+it("shows the previous machine translation on the page of a post until the edited one is translated, and nowhere else", async () => {
+  const db = await setup(); const source = await topic(db);
+  const row = { entryId: source.id, lang: "fr", kind: "primary", engine: "fake", sourceHash: source.sourceHash };
+  await db.insert(translations).values([{ ...row, field: "title", text: "Ancien titre" }, { ...row, field: "body", text: "Ancien texte" }]);
+  expect((await editEntry(db, "source", source.id, { title: "新しい題", body: "変更した本文。" })).ok).toBe(true);
+  const [current] = await db.select().from(entries).where(eq(entries.id, source.id));
+  const input = { ...current, kind: "topic" as const, lang: "ja" as const };
+  const show = async (opts: Partial<Parameters<typeof loadEntryDisplays>[2]> = {}) =>
+    (await loadEntryDisplays(db, [input], { browser: new Set([source.id]), displayLang: "fr", readLangs: [], actionVersions: true, ...opts })).get(source.id)!;
+
+  const page = await show();
+  expect(page).toMatchObject({ shown: "translation", pending: false, needsCurrent: true, translation: { kind: "primary", stale: true, title: { text: "Ancien titre", stale: true } } });
+  expect(page.translation!.html).toContain("Ancien texte");
+  // Nothing that acts on a translation of the current text is offered, nor is the old one counted as seen.
+  expect(page.translation).not.toHaveProperty("versions");
+  expect(page.translation).not.toHaveProperty("unseenIds");
+  // Cards, pages for programs, and readers of the original language keep to the current text.
+  for (const opts of [{ variant: "card" as const }, { browser: undefined }, { readLangs: ["ja" as const] }]) {
+    expect(await show(opts)).toMatchObject({ shown: "original", translation: null });
+  }
+  expect(await show({ forceOriginal: new Set([source.id]) })).toMatchObject({ shown: "original" });
+
+  await db.update(translations).set({ text: "Nouveau texte", html: null, sourceHash: current.sourceHash, mentionRevision: current.mentionRevision }).where(and(eq(translations.entryId, source.id), eq(translations.field, "body")));
+  const ready = await show();
+  expect(ready).toMatchObject({ shown: "translation", translation: { stale: false } });
+  expect(ready).not.toHaveProperty("needsCurrent");
+  expect(ready.translation!.html).toContain("Nouveau texte");
+  // The old title does not head the new text.
+  expect(ready.translation!.title).toBeNull();
+});
+it("does not show a previous translation that was withheld, or whose version its author deleted", async () => {
+  const db = await setup(); const source = await topic(db);
+  await db.insert(translations).values({ entryId: source.id, field: "body", lang: "fr", kind: "primary", text: "Ancien texte", sourceHash: source.sourceHash, flags: ["link_mismatch"] });
+  expect((await editEntry(db, "source", source.id, { title: "原題", body: "変更した本文。" })).ok).toBe(true);
+  const [current] = await db.select().from(entries).where(eq(entries.id, source.id));
+  const show = async () => (await loadEntryDisplays(db, [{ ...current, kind: "topic", lang: "ja" }], { browser: new Set([source.id]), displayLang: "fr", readLangs: [] })).get(source.id)!.translation;
+  expect(await show()).toBeNull();
+  await db.update(translations).set({ flags: [] });
+  expect(await show()).not.toBeNull();
+  const [revision] = await db.select().from(entryRevisions).where(eq(entryRevisions.entryId, source.id));
+  expect(await deleteEntryRevision(db, "source", source.id, revision.id)).toEqual({ ok: true });
+  expect(await show()).toBeNull();
 });
 it("status checks and exhausted budgets never queue work", async () => {
   const db = await setup(); const source = await topic(db);

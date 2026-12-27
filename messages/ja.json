@@ -1790,6 +1790,8 @@
   "translation_arrived": "この投稿の訳を表示しました。",
   "translation_article_working": "{target}に翻訳しています。",
   "translation_article_original": "現在は原文（{source}）を表示しています。翻訳が完了すると、このページで訳に切り替わります。",
+  "translation_article_previous": "投稿が更新されました。新しい版の翻訳が完了するまで、前の版の訳を表示しています。完了すると、このページで切り替わります。",
+  "translation_previous_only": "新しい版の訳は、まだありません。前の版の訳を表示しています。",
   "translation_article_long": "数分かかることがあります。",
   "translation_article_arrived": "訳に切り替えました。",
   "village_personal": "自分のビレッジ",

@@ -2554,6 +2554,8 @@
   "translation_arrived": "Die Übersetzung ist fertig.",
   "translation_article_working": "Wird ins {target} übersetzt.",
   "translation_article_original": "Sie lesen das Original ({source}). Diese Seite wechselt automatisch zur Übersetzung.",
+  "translation_article_previous": "Dieser Beitrag wurde aktualisiert. Sie lesen die Übersetzung der vorherigen Fassung. Diese Seite wechselt automatisch zur neuen Übersetzung.",
+  "translation_previous_only": "Von der neuen Fassung gibt es noch keine Übersetzung. Sie lesen die Übersetzung der vorherigen Fassung.",
   "translation_article_long": "Dies kann einige Minuten dauern.",
   "translation_article_arrived": "Zur Übersetzung gewechselt.",
   "village_personal": "Mein Dorf",

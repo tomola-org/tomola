@@ -45,6 +45,39 @@ function finish(current: Batch) {
   stop(current);
 }
 
+const readingHeadings = (post: Element) => [...post.querySelectorAll<HTMLElement>("[data-reading-body] :is(h1, h2, h3, h4, h5, h6)")].filter(heading => heading.offsetParent !== null);
+
+// Where the reader is, in terms that hold in both texts: the last heading above the top of the window, by its number, or else the first visible post.
+function readingPlace() {
+  const post = [...document.querySelectorAll("article[id]")].find(post => post.getBoundingClientRect().bottom > 0);
+  if (!post) return null;
+  const tops = readingHeadings(post).map(heading => heading.getBoundingClientRect().top);
+  return { id: post.id, top: post.getBoundingClientRect().top, tops, heading: tops.filter(top => top <= 0).length - 1 };
+}
+
+// Keeps the reader's place when the translations of these posts replace the text on screen, as they can change the height of what is above it.
+// React replaces the text some time after the data has arrived; the observer runs right after that, before the page is painted.
+function keepReadingPlace(page: string, ids: readonly number[]): () => void {
+  let place = readingPlace();
+  const measure = () => { place = readingPlace(); };
+  const stop = () => { observer.disconnect(); window.removeEventListener("scroll", measure); };
+  const observer = new MutationObserver(() => {
+    stop();
+    const post = place && pageAddress() === page ? document.getElementById(place.id) : null;
+    if (!place || !post) return;
+    const headings = readingHeadings(post);
+    // An edit can add or remove headings; their numbers mean nothing then.
+    const byHeading = place.heading >= 0 && headings.length === place.tops.length;
+    window.scrollBy(0, byHeading ? headings[place.heading].getBoundingClientRect().top - place.tops[place.heading] : post.getBoundingClientRect().top - place.top);
+  });
+  for (const id of ids) {
+    const text = document.querySelector(`#p-${id} .longread, #c-${id} .longread`);
+    if (text) observer.observe(text, { childList: true });
+  }
+  window.addEventListener("scroll", measure, { passive: true });
+  return stop;
+}
+
 async function refresh(current: Batch, result: Status) {
   const settled = [...result.ready, ...result.unavailable];
   const ready = result.ready.map(id => current.listeners.get(id)).filter(listener => listener !== undefined);
@@ -53,24 +86,20 @@ async function refresh(current: Batch, result: Status) {
   const topicId = result.ready.find(id => current.listeners.get(id)?.target);
   const target = topicId === undefined ? undefined : current.listeners.get(topicId)?.target;
 
-  // Revalidation preserves navigation and drafts. Anchor the first visible post
-  // as the translation can change the height of posts above it.
-  const anchor = [...document.querySelectorAll("article[id]")].find(post => post.getBoundingClientRect().bottom > 0);
-  const top = anchor?.getBoundingClientRect().top;
+  // Revalidation preserves navigation and drafts.
+  const stopKeepingPlace = keepReadingPlace(current.page, result.ready);
   for (const id of result.unavailable) current.listeners.get(id)?.state("unavailable");
   for (const id of settled) current.listeners.delete(id);
   try {
     await listener.refresh();
   } catch {
+    stopKeepingPlace();
     for (const listener of ready) listener.state("stopped");
     return;
   }
+  setTimeout(stopKeepingPlace, 3000);
   for (const listener of ready) listener.state("finished");
   if (pageAddress() !== current.page) return;
-  if (anchor && top !== undefined) {
-    const replacement = document.getElementById(anchor.id);
-    if (replacement) window.scrollBy(0, replacement.getBoundingClientRect().top - top);
-  }
   if (ready.length) {
     const status = document.createElement("span");
     status.className = "sr-only";
@@ -187,32 +216,35 @@ function join(page: string, entryId: number, listener: Listener): () => void {
   };
 }
 
-type OriginalNotice = { source: SourceLang; sourceCode?: string | null; target: Lang; long: boolean };
+type Notice = { source: SourceLang; sourceCode?: string | null; target: Lang; long: boolean };
 
-export default function BodyTranslationWait({ entryId, original }: { entryId: number; original?: OriginalNotice }) {
-  const wait = useTranslationWait("posts");
+// `notice`: a full notice for an article; a reply says it in a word. `previous`: a translation of the version before an edit is on screen, not the original.
+// `paused`: this post cannot be translated now, so nothing is requested.
+export default function BodyTranslationWait({ entryId, notice, previous = false, paused = false }: { entryId: number; notice?: Notice; previous?: boolean; paused?: boolean }) {
+  const stopped = useTranslationWait("posts").kind === "stopped" || paused;
   const [state, setState] = useState<State>("idle");
   const { pathname, search } = useLocation();
   const page = topicPageKey(pathname, search);
   const revalidator = useRevalidator();
   const refresh = useEffectEvent(async () => { await revalidator.revalidate(); });
-  const target = original?.target;
+  const target = notice?.target;
   useEffect(() => {
-    if (wait.kind === "stopped") return;
+    if (stopped) return;
     setState("idle");
     return join(page, entryId, { state: setState, refresh, target });
-  }, [page, entryId, wait.kind, target]);
+  }, [page, entryId, stopped, target]);
 
-  const shownState = wait.kind === "stopped" && state !== "unavailable" ? "stopped" : state;
+  const shownState = stopped && state !== "unavailable" ? "stopped" : state;
   if (shownState === "finished") return null;
-  const message = shownState === "stopped" ? m.label_no_translation() : shownState === "unavailable" ? m.translation_unavailable() : null;
-  if (original) return (
+  const failed = shownState === "stopped" || shownState === "unavailable";
+  const message = failed && previous ? m.translation_previous_only() : shownState === "stopped" ? m.label_no_translation() : shownState === "unavailable" ? m.translation_unavailable() : null;
+  if (notice) return (
     <div role="status" className={shownState === "idle" ? "sr-only" : "rounded border border-notice-border bg-notice-soft px-3 py-2 ui-help text-notice-foreground"}>
       {message}
       {shownState === "working" && <>
-        <TranslationWorkingNotice target={original.target} />
-        <p>{m.translation_article_original({ source: languageLabel(original.source, original.sourceCode) })}</p>
-        {original.long && <p>{m.translation_article_long()}</p>}
+        <TranslationWorkingNotice target={notice.target} />
+        <p>{previous ? m.translation_article_previous() : m.translation_article_original({ source: languageLabel(notice.source, notice.sourceCode) })}</p>
+        {notice.long && <p>{m.translation_article_long()}</p>}
       </>}
     </div>
   );
