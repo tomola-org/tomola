@@ -201,6 +201,24 @@ it("requires a signed-in reader and a visible personal topic for a default-enabl
   expect(await personalLoader(args)).toMatchObject({ owner: true, setting: { enabled: true } });
 });
 
+it("links readers to the personal Nushi when the only post is the introduction in that village", async () => {
+  const f = await nushiFixture(); vi.stubEnv("VILLAGE_NUSHI_VOICE", "1");
+  const load = async () => {
+    auth.requireMember.mockResolvedValue({ db: f.db, user: { id: "nushi-caller" }, profile: await getProfile(f.db, "nushi-caller") });
+    return memberLoader({ request: request("/u/znushi_owner"), params: { handle: "znushi_owner" } } as never);
+  };
+  expect(await load()).not.toHaveProperty("nushiVoiceHref");
+  const elsewhere = await createTopic(f.db, "nushi-owner", { body: "Introduced in a shared village.", lang: "en", village: "nushi-test" }, { asIntroduction: true });
+  expect(elsewhere.ok).toBe(true);
+  expect(await load()).not.toHaveProperty("nushiVoiceHref");
+  const intro = await createTopic(f.db, "nushi-owner", { body: "Hello from my own village.", lang: "en", village: "@znushi_owner" }, { asIntroduction: true });
+  if (!intro.ok) throw new Error(intro.error);
+  const view = await load();
+  expect(view.intro?.id).toBe(intro.id);
+  expect(view.personal?.topics).toEqual([]);
+  expect(view).toHaveProperty("nushiVoiceHref", "/v/personal/znushi_owner");
+});
+
 it("links to the personal Nushi after posts and Load more, for the owner or readers with enabled Nushi or style history", async () => {
   const f = await nushiFixture(); vi.stubEnv("VILLAGE_NUSHI_VOICE", "1");
   const topic = await createTopic(f.db, "nushi-owner", { title: "Personal post", body: "A personal village post.", lang: "en", village: "@znushi_owner" });

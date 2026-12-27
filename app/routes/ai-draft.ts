@@ -64,7 +64,7 @@ async function saveAiDraft(request: Request, member: Awaited<ReturnType<typeof r
     const expectedVersion = Number(formString(form, "version"));
     const bodyError = await checkBodyBudget(raw.body, user.id);
     if (bodyError) return json({ error: bodyError }, 400);
-    const saved = await updateDraft(db, user.id, id, { title: raw.title, body: raw.body, lang: raw.lang, asksStance: raw.asksStance, ...(form.has("stanceTag") ? { stanceTag: raw.stanceTag } : {}), ...(villagesEnabled() ? { village: raw.village } : {}) }, { expectedVersion });
+    const saved = await updateDraft(db, user.id, id, { title: raw.title, body: raw.body, lang: raw.lang, asksStance: raw.asksStance, ...(form.has("stanceTag") ? { stanceTag: raw.stanceTag } : {}), ...(villagesEnabled() ? { village: raw.village } : {}) }, { asIntroduction: false, expectedVersion });
     if (!saved.ok) return json({ error: saved.error }, saved.error === "draft_conflict" ? 409 : saved.error === "not_found" ? 404 : 400);
     version = saved.version!;
     savedInput = raw;

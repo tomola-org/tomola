@@ -6,7 +6,7 @@ import { nushiAllowedInVillage, nushiEnabled } from "~/lib/nushi-config.server";
 import { hasVillageAiMaterial } from "~/lib/village-ai-materials.server";
 import { nushiVoiceEnabled } from "~/lib/nushi-config.server";
 import { nushiVoiceHistory } from "~/lib/nushi-voice-history.server";
-import { personalVillage } from "~/lib/personal-villages.server";
+import { hasPersonalVillagePost, personalVillage } from "~/lib/personal-villages.server";
 import { createAvatarReport } from "~/lib/avatar-moderation.server";
 import { createDisplayNameReport } from "~/lib/display-name-moderation.server";
 import { lazy, Suspense, useMemo, useState } from "react";
@@ -61,7 +61,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   // Other readers get the speaking-style link only when its page exists for them.
   const voiceVillage = content.personal ? await personalVillage(db, member.userId) : null;
   const activeNushi = !!voiceVillage && nushiAllowedInVillage(voiceVillage) && (nushiEnabled() || postAskAiEnabled());
-  const showVoice = !!voiceVillage && (user.id === member.userId || activeNushi && !!content.personal?.topics.length || await hasVillageAiMaterial(db, voiceVillage.id) || nushiVoiceEnabled() && (await nushiVoiceHistory(db, [voiceVillage.id])).length > 0);
+  const showVoice = !!voiceVillage && (user.id === member.userId || activeNushi && await hasPersonalVillagePost(db, voiceVillage) || await hasVillageAiMaterial(db, voiceVillage.id) || nushiVoiceEnabled() && (await nushiVoiceHistory(db, [voiceVillage.id])).length > 0);
   return {
     ...content,
     ...(member.authorFeedEnabled && publicReading() ? { feedPath: authorFeedPath(member.handle) } : {}),

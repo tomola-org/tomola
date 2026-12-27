@@ -1,6 +1,7 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "./db/client.server";
-import { profiles, villageFollows, villages } from "./db/schema";
+import { entries, profiles, villageFollows, villages } from "./db/schema";
+import { publicTopicPlace } from "./visibility.server";
 
 // The caller holds the profile lock, or has just created it. Account deletion
 // replaces the owner binding with a village-derived marker.
@@ -15,6 +16,14 @@ export async function ensurePersonalVillage(db: Db, userId: string) {
 export async function personalVillage(db: Db, userId: string) {
   const [village] = await db.select().from(villages).where(and(eq(villages.kind, "personal"), eq(villages.ownerId, userId)));
   return village ?? null;
+}
+
+// Introductions count: they are readable here even though article lists omit them.
+export async function hasPersonalVillagePost(db: Db, village: { id: string; ownerId: string | null }) {
+  if (village.ownerId === null) return false;
+  const [topic] = await db.select({ id: entries.id }).from(entries).where(and(eq(entries.villageId, village.id), eq(entries.authorId, village.ownerId),
+    eq(entries.kind, "topic"), isNull(entries.hiddenAt), isNull(entries.deletedAt), publicTopicPlace())).limit(1);
+  return topic !== undefined;
 }
 
 export async function resetPersonalDefault(db: Db, userId: string) {
