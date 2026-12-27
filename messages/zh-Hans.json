@@ -346,7 +346,7 @@
   "usage_failed_hint": "失败的任务不会自动重试。若要重新对缺失的翻译排队，请运行 pnpm translations:requeue（加上 --divergence 以进行分歧测量）。",
   "usage_flagged_title": "被标记的翻译",
   "usage_flagged_none": "没有翻译被标记。",
-  "usage_flagged_hint": "输出检查标记了这些机器翻译。quality_mismatch、link_mismatch、untranslated 和 body_too_complex 会隐藏译文，读者看到的是原文。structure_mismatch 会带着警告继续显示。近似原文的标记（untranslated_script 和 untranslated_similar）也会继续显示，因为检查可能出错。请打开帖子进行检查。pnpm translations:requeue --include-flagged 会重新翻译近似原文的译文。",
+  "usage_flagged_hint": "输出检查标记了这些机器翻译。quality_mismatch、link_mismatch、untranslated 和 body_too_complex 会隐藏译文，读者看到的是原文。structure_mismatch 会带着警告继续显示。近似原文的标记（untranslated_script 和 untranslated_similar）也会继续显示，因为检查可能出错。请打开帖子进行检查。pnpm translations:requeue --include-flagged 会重新翻译近似原文的译文。mixed_script 表示译文中的词紧挨着假名或汉字。仅有此标记时，系统不会向读者显示警告，也不会重新翻译。",
   "usage_col_job": "任务",
   "usage_col_count": "失败数",
   "nav_side_label": "站内导航",

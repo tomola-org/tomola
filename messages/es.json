@@ -518,7 +518,7 @@
   "usage_failed_hint": "Las tareas fallidas no se reintentan. Para volver a poner en cola las traducciones que faltan, ejecute pnpm translations:requeue (añada --divergence para las mediciones de divergencia).",
   "usage_flagged_title": "Traducciones marcadas",
   "usage_flagged_none": "No se ha marcado ninguna traducción.",
-  "usage_flagged_hint": "Las comprobaciones de salida marcaron estas traducciones automáticas. quality_mismatch, link_mismatch, untranslated y body_too_complex ocultan la traducción; los lectores ven el original. structure_mismatch permanece visible con una advertencia. Las marcas de copia cercana (untranslated_script y untranslated_similar) también permanecen visibles porque las comprobaciones pueden fallar. Abra la publicación y revísela. pnpm translations:requeue --include-flagged traduce de nuevo las copias cercanas.",
+  "usage_flagged_hint": "Las comprobaciones de salida marcaron estas traducciones automáticas. quality_mismatch, link_mismatch, untranslated y body_too_complex ocultan la traducción; los lectores ven el original. structure_mismatch permanece visible con una advertencia. Las marcas de copia cercana (untranslated_script y untranslated_similar) también permanecen visibles porque las comprobaciones pueden fallar. Abra la publicación y revísela. pnpm translations:requeue --include-flagged traduce de nuevo las copias cercanas. mixed_script indica que hay caracteres kana o chinos pegados a una palabra de la traducción. Esta marca por sí sola no genera avisos para el lector ni hace que se repita la traducción.",
   "usage_col_job": "Tarea",
   "usage_col_count": "Fallidas",
   "nav_side_label": "Navegación del sitio",

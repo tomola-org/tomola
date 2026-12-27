@@ -494,7 +494,7 @@
   "usage_failed_hint": "Các tác vụ thất bại không được thử lại. Để đưa các bản dịch còn thiếu vào lại hàng đợi, hãy chạy pnpm translations:requeue (thêm --divergence cho các phép đo chênh lệch).",
   "usage_flagged_title": "Bản dịch bị gắn cờ",
   "usage_flagged_none": "Không có bản dịch nào bị gắn cờ.",
-  "usage_flagged_hint": "Các bước kiểm tra đầu ra đã gắn cờ những bản dịch máy này. quality_mismatch, link_mismatch, untranslated và body_too_complex sẽ ẩn bản dịch; người đọc nhìn thấy bản gốc. structure_mismatch vẫn hiển thị kèm theo cảnh báo. Các cờ gần như sao chép (untranslated_script và untranslated_similar) cũng vẫn hiển thị vì quá trình kiểm tra có thể nhầm lẫn. Hãy mở bài đăng và xem xét lại. pnpm translations:requeue --include-flagged sẽ dịch lại những nội dung gần như sao chép.",
+  "usage_flagged_hint": "Các bước kiểm tra đầu ra đã gắn cờ những bản dịch máy này. quality_mismatch, link_mismatch, untranslated và body_too_complex sẽ ẩn bản dịch; người đọc nhìn thấy bản gốc. structure_mismatch vẫn hiển thị kèm theo cảnh báo. Các cờ gần như sao chép (untranslated_script và untranslated_similar) cũng vẫn hiển thị vì quá trình kiểm tra có thể nhầm lẫn. Hãy mở bài đăng và xem xét lại. pnpm translations:requeue --include-flagged sẽ dịch lại những nội dung gần như sao chép. mixed_script đánh dấu chữ kana hoặc chữ Hán viết liền với một từ trong bản dịch. Nếu chỉ có cờ này, hệ thống sẽ không cảnh báo người đọc hay dịch lại.",
   "usage_col_job": "Tác vụ",
   "usage_col_count": "Thất bại",
   "nav_side_label": "Điều hướng trang web",

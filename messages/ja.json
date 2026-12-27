@@ -333,7 +333,7 @@
   "usage_failed_hint": "失敗したジョブは再試行されません。足りない翻訳を積み直すには、pnpm translations:requeue を実行します（食い違いの測定も積むには --divergence を付けます）。",
   "usage_flagged_title": "印のついた訳",
   "usage_flagged_none": "検査の印のついた訳はありません。",
-  "usage_flagged_hint": "出力の検査で問題が見つかった機械翻訳です。quality_mismatch、link_mismatch、untranslated、body_too_complex の訳は隠し、原文を表示します。structure_mismatch の訳は、注意の印を付けて表示します。近似コピーの印（untranslated_script、untranslated_similar）も誤判定があるので表示を残します。投稿を開いて確認してください。pnpm translations:requeue --include-flagged で近似コピーの訳をやり直せます。",
+  "usage_flagged_hint": "出力の検査で問題が見つかった機械翻訳です。quality_mismatch、link_mismatch、untranslated、body_too_complex の訳は隠し、原文を表示します。structure_mismatch の訳は、注意の印を付けて表示します。近似コピーの印（untranslated_script、untranslated_similar）も誤判定があるので表示を残します。投稿を開いて確認してください。pnpm translations:requeue --include-flagged で近似コピーの訳をやり直せます。mixed_script は、訳文の語にかなや漢字が接している印です。この印だけなら読み手への警告も訳し直しもありません。",
   "usage_col_job": "ジョブ",
   "usage_col_count": "失敗の数",
   "nav_side_label": "サイト内の移動",

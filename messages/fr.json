@@ -518,7 +518,7 @@
   "usage_failed_hint": "Les tâches échouées ne sont pas réessayées. Pour remettre en file d'attente les traductions manquantes, exécutez pnpm translations:requeue (ajoutez --divergence pour les mesures de divergence).",
   "usage_flagged_title": "Traductions signalées",
   "usage_flagged_none": "Aucune traduction n'a été signalée.",
-  "usage_flagged_hint": "Les vérifications de sortie ont signalé ces traductions automatiques. quality_mismatch, link_mismatch, untranslated et body_too_complex masquent la traduction ; les lecteurs voient l'original. structure_mismatch reste visible avec un avertissement. Les signalements de quasi-copie (untranslated_script et untranslated_similar) restent aussi visibles, car les vérifications peuvent se tromper. Ouvrez la publication et vérifiez-la. pnpm translations:requeue --include-flagged retraduit les quasi-copies.",
+  "usage_flagged_hint": "Les vérifications de sortie ont signalé ces traductions automatiques. quality_mismatch, link_mismatch, untranslated et body_too_complex masquent la traduction ; les lecteurs voient l'original. structure_mismatch reste visible avec un avertissement. Les signalements de quasi-copie (untranslated_script et untranslated_similar) restent aussi visibles, car les vérifications peuvent se tromper. Ouvrez la publication et vérifiez-la. pnpm translations:requeue --include-flagged retraduit les quasi-copies. mixed_script signale des kanas ou des caractères chinois accolés à un mot de la traduction. Ce signalement seul ne déclenche ni avertissement aux lecteurs ni nouvelle traduction.",
   "usage_col_job": "Tâche",
   "usage_col_count": "Échouées",
   "nav_side_label": "Navigation du site",

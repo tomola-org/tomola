@@ -224,6 +224,8 @@ Source edits do not silently overwrite human corrections; their need for renewed
 
 With `PUBLIC_READING=1`, anyone can read current terms, translation candidates and notes at `/glossary`, `/glossary.md` and `/glossary.txt`. Editor names, revision history, deleted entries, proposal links and the `/glossary.yaml` download remain available only to members.
 
+When translating a Japanese or Chinese post body into Korean or a language written in Latin script, the worker checks for kana or Han characters touching a target-language word. It skips code, math, URLs, link destinations, footnote definitions and complete words already present in the source. The `mixed_script` flag adds the translation to the operator review list at `/admin/usage`. On its own it leaves the translation visible without a warning, retry or automatic requeue.
+
 Glossary entries contain candidates and notes rather than one universally correct translation. Entries can originate in any language. Proposal discussion, adoption, and revision history are distinct. Changes affect subsequent translations or retranslations, without unconditionally retranslating every post. Simplified and Traditional Chinese are separate languages, with vocabulary differences included in translation.
 
 Jobs have deduplication, queued/running/done/failed states, retries, and recovery after worker failure. Recorded LLM usage determines budget state and can reduce comparison work or pause processing. Internal usage estimates do not guarantee the provider's final bill.

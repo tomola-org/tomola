@@ -99,7 +99,7 @@ export async function translateChecked(engine: TranslationEngine, req: Translati
       if (firstProblems.flags.includes(FLAG_OUTPUT_LEAK)) throw new LlmError("output_leak", "Figure shortening output failed the leak check");
       return { ...first, flags: firstProblems.flags, attempts: 1, leakDetections };
     }
-    if (firstProblems.notes.length === 0) return { ...first, text: firstProblems.text, flags: [], attempts: 1, leakDetections };
+    if (firstProblems.notes.length === 0) return { ...first, text: firstProblems.text, flags: firstProblems.flags, attempts: 1, leakDetections };
 
     const { result: second, legacy: legacyRetry } = await attempt(firstProblems.notes.join(" Also, "), legacy);
     const secondProblems = await check(second, legacyRetry);

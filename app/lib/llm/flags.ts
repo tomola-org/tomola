@@ -17,6 +17,8 @@ export const FLAG_OUTPUT_LEAK = "output_leak";
 export const FLAG_MARKDOWN_BUDGET = "body_too_complex";
 export const FLAG_LINK_MISMATCH = "link_mismatch";
 export const FLAG_UNTRANSLATED = "untranslated";
+// Source-script letters touching target letters in body prose. Operator review only.
+export const FLAG_MIXED_SCRIPT = "mixed_script";
 export const FLAG_UNTRANSLATED_SCRIPT = "untranslated_script";
 export const FLAG_UNTRANSLATED_SIMILAR = "untranslated_similar";
 
@@ -27,7 +29,7 @@ export const HIDDEN_PRIMARY_FLAGS: readonly string[] = [FLAG_QUALITY_MISMATCH, F
 export const NEAR_COPY_FLAGS: readonly string[] = [FLAG_UNTRANSLATED_SCRIPT, FLAG_UNTRANSLATED_SIMILAR];
 
 // The flags that ask an operator to look at the translation (the list in /admin/usage).
-export const REVIEW_FLAGS: readonly string[] = [FLAG_STRUCTURE_MISMATCH, FLAG_QUALITY_MISMATCH, FLAG_LINK_MISMATCH, FLAG_UNTRANSLATED, FLAG_MARKDOWN_BUDGET, ...NEAR_COPY_FLAGS];
+export const REVIEW_FLAGS: readonly string[] = [FLAG_STRUCTURE_MISMATCH, FLAG_QUALITY_MISMATCH, FLAG_LINK_MISMATCH, FLAG_UNTRANSLATED, FLAG_MARKDOWN_BUDGET, FLAG_MIXED_SCRIPT, ...NEAR_COPY_FLAGS];
 
 // Flag on a primary row automatically retranslated once by a higher-tier model after a report (retranslate_after_report in app/lib/jobs/translation-jobs.server.ts).
 // Show 「指摘を受けて訳し直しました」 if no unresolved report remains for that language (loadReportNotices in app/lib/translation-reports.server.ts). Does not prevent display.

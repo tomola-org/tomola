@@ -1,10 +1,10 @@
 import { preservesFigureMath, sameFigureLabel } from "~/lib/figure";
 import type { Lang, SourceLang } from "~/lib/languages";
-import { FLAG_LINK_MISMATCH, FLAG_QUALITY_MISMATCH, FLAG_STRUCTURE_MISMATCH, FLAG_UNTRANSLATED, FLAG_UNTRANSLATED_SCRIPT, FLAG_UNTRANSLATED_SIMILAR } from "./flags";
+import { FLAG_LINK_MISMATCH, FLAG_MIXED_SCRIPT, FLAG_QUALITY_MISMATCH, FLAG_STRUCTURE_MISMATCH, FLAG_UNTRANSLATED, FLAG_UNTRANSLATED_SCRIPT, FLAG_UNTRANSLATED_SIMILAR } from "./flags";
 import { detectCopy, type CopyVerdict } from "./copy-detection.core.server";
-import { checkChatContent, checkStructure, checkTitleContent, normalizeTranslationDollars } from "./structure.core.server";
+import { checkChatContent, checkStructure, checkTitleContent, mixedScriptMatches, normalizeTranslationDollars } from "./structure.core.server";
 import { linkSpans } from "./link-targets.core.server";
-import { decodePlainTextEntities, isPostTitleTranslation } from "./prompt.server";
+import { decodePlainTextEntities, isPostTitleTranslation, usesPostTranslationPrompt } from "./prompt.server";
 import type { TranslationRequest } from "./types";
 import { FLAG_OUTPUT_LEAK } from "./flags";
 import { hasTranslationOutputLeak } from "./output-leak.core.server";
@@ -67,6 +67,10 @@ export function inspectTranslation(req: TranslationRequest, text: string, engine
     ? checkTitleContent(req.text, checkedText, { mentions: req.mentions, to: req.to })
     : (plain ? checkChatContent : checkStructure)(req.text, checkedText, { mentions: req.mentions, from: req.from, to: req.to });
   const flags = [...check.flags];
+  // One suspect word warrants review, not another call for the entire post.
+  if (!title && usesPostTranslationPrompt(req) && !mixedScriptMatches(req.text, checkedText, req.from, req.to).next().done) {
+    flags.push(FLAG_MIXED_SCRIPT);
+  }
   const counts = check.mismatches.filter((m) => !m.startsWith("links:") && !m.startsWith("mentions:"));
   if ((flags.includes(FLAG_STRUCTURE_MISMATCH) || flags.includes(FLAG_QUALITY_MISMATCH)) && counts.length > 0) {
     notes.push(

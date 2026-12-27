@@ -494,7 +494,7 @@
   "usage_failed_hint": "Tugas yang gagal tidak dicoba lagi. Untuk memasukkan kembali terjemahan yang hilang ke antrean, jalankan pnpm translations:requeue (tambahkan --divergence untuk pengukuran perbedaan makna).",
   "usage_flagged_title": "Terjemahan yang ditandai",
   "usage_flagged_none": "Tidak ada terjemahan yang ditandai.",
-  "usage_flagged_hint": "Pemeriksaan output menandai terjemahan mesin ini. quality_mismatch, link_mismatch, untranslated, dan body_too_complex menyembunyikan terjemahan; pembaca melihat teks asli. structure_mismatch tetap terlihat dengan peringatan. Tanda hampir-salin (untranslated_script dan untranslated_similar) juga tetap terlihat karena pemeriksaan bisa keliru. Buka unggahan dan tinjau kembali. pnpm translations:requeue --include-flagged menerjemahkan kembali yang berstatus hampir-salin.",
+  "usage_flagged_hint": "Pemeriksaan output menandai terjemahan mesin ini. quality_mismatch, link_mismatch, untranslated, dan body_too_complex menyembunyikan terjemahan; pembaca melihat teks asli. structure_mismatch tetap terlihat dengan peringatan. Tanda hampir-salin (untranslated_script dan untranslated_similar) juga tetap terlihat karena pemeriksaan bisa keliru. Buka unggahan dan tinjau kembali. pnpm translations:requeue --include-flagged menerjemahkan kembali yang berstatus hampir-salin. mixed_script menandai aksara kana atau Han yang menempel pada kata dalam terjemahan. Jika hanya ada tanda ini, sistem tidak menampilkan peringatan kepada pembaca atau menerjemahkan ulang.",
   "usage_col_job": "Tugas",
   "usage_col_count": "Gagal",
   "nav_side_label": "Navigasi situs",

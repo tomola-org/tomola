@@ -506,7 +506,7 @@
   "usage_failed_hint": "Failed jobs are not retried. To queue the missing translations again, run pnpm translations:requeue (add --divergence for the divergence measurements).",
   "usage_flagged_title": "Flagged translations",
   "usage_flagged_none": "No translations have been flagged.",
-  "usage_flagged_hint": "The output checks flagged these machine translations. quality_mismatch, link_mismatch, untranslated and body_too_complex hide the translation; readers see the original. structure_mismatch remains visible with a warning. Near-copy flags (untranslated_script and untranslated_similar) also remain visible because the checks can be wrong. Open the post and review it. pnpm translations:requeue --include-flagged translates the near-copy ones again.",
+  "usage_flagged_hint": "The output checks flagged these machine translations. quality_mismatch, link_mismatch, untranslated and body_too_complex hide the translation; readers see the original. structure_mismatch remains visible with a warning. Near-copy flags (untranslated_script and untranslated_similar) also remain visible because the checks can be wrong. Open the post and review it. pnpm translations:requeue --include-flagged translates the near-copy ones again. mixed_script marks kana or Han characters touching a word in the translation. This flag alone triggers no reader warning or retry.",
   "usage_col_job": "Job",
   "usage_col_count": "Failed",
   "nav_side_label": "Site navigation",

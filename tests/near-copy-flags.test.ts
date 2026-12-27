@@ -8,6 +8,8 @@ import { listFlaggedTranslations } from "~/lib/flagged-translations.server";
 import { pickTranslation } from "~/lib/display";
 import { createTranslationHandlers } from "~/lib/jobs/translation-jobs.server";
 import { runDueJobs } from "~/lib/jobs/queue.server";
+import { inspectTranslation } from "~/lib/llm/translation-inspect.core.server";
+import { translateChecked } from "~/lib/llm/translate.server";
 import { PROMPT_VERSION } from "~/lib/llm/prompt.server";
 import type { TranslationEngine } from "~/lib/llm/types";
 import { requeueTranslations } from "~/lib/translations-requeue.server";
@@ -105,5 +107,54 @@ describe("a near-copy flag does not hide the translation", () => {
     expect(await listFlaggedTranslations(db)).toHaveLength(0);
     await db.update(translations).set({ flags: ["structure_mismatch"], sourceHash: "an old version" }).where(and(eq(translations.entryId, topicId), eq(translations.lang, "en")));
     expect(await listFlaggedTranslations(db)).toHaveLength(0);
+  });
+});
+
+describe("mixed scripts in translated body prose", () => {
+  it.each([
+    ["ja", "en", "It can be accelerated by投入ing computing resources."],
+    ["ja", "ko", "AI 안전성에取り組는(→ 임하는) 입장에서"],
+    ["zh-Hans", "es", "Una inversión投入"],
+    ["zh-Hant", "fr", "投入énergie"],
+    ["ja", "vi", "chữかな"],
+    ["ja", "id", "[buku漢字](/ref)"],
+  ] as const)("keeps %s to %s readable after one attempt", async (from, to, text) => {
+    const result = await translateChecked(engineReturning(() => text), { from, to, field: "body", text: "投入する。" });
+    expect(result).toMatchObject({ text, attempts: 1, flags: ["mixed_script"] });
+    expect(pickTranslation([{ ...result, kind: "primary", sourceHash: "v" }], "v")?.text).toBe(text);
+  });
+
+  it.each([
+    "Watch NHKスペシャル.", "Say 投入 here.", "Say「投入」here.", "Say・投入 (原語).",
+    "Try `by投入ing`.", "Read $by投入ing$.", "Read\n\n$$\nby投入ing\n$$",
+    "Read\n\n```\nby投入ing\n```", "Read\n\n    by投入ing",
+    "See https://example.org/by投入ing", "See <https://example.org/by投入ing>",
+    "See [here](https://example.org/by投入ing)", "See [here][s]\n\n[s]: /by投入ing",
+    "See this.[^1]\n\n[^1]: by投入ing", "Read ![by投入ing](/image.png)",
+  ])("ignores preserved names, separated words and non-prose in %s", output => {
+    const text = "今日はNHKスペシャルを見る。 $x$";
+    expect(inspectTranslation({ text, from: "ja", to: "en", field: "body" }, output, "fake").flags).not.toContain("mixed_script");
+  });
+
+  it("checks the entire joined word, only for eligible body translations", () => {
+    const req = { from: "ja", to: "en", text: "NHKスペシャルを見る。" } as const;
+    const output = "Watch NHKスペシャルtoday.";
+    expect(inspectTranslation(req, output, "fake")).toMatchObject({ flags: ["mixed_script"], notes: [] });
+    for (const mode of [{ field: "title" }, { chat: { context: [] as string[] } }, { invitationNote: true }, { village: "name" },
+      { nushiReading: true }, { from: "fr" }, { to: "zh-Hans" }, { to: "zh-Hant" }, { to: "th" }, { to: "ko" }] as const) {
+      expect(inspectTranslation({ ...req, ...mode }, output, "fake").flags).not.toContain("mixed_script");
+    }
+    expect(inspectTranslation({ ...req, figure: true, text: '["説明"]' }, JSON.stringify([output]), "fake").flags).not.toContain("mixed_script");
+  });
+
+  it("lists the saved flag for operators without default requeue", async () => {
+    const { db, topicId } = await setup();
+    const text = SAMPLES.en + " Try投入ing.";
+    await run(db, engineReturning(req => req.text === BODY && req.to === "en" ? text : good(req)));
+    const row = await bodyRow(db, topicId, "en");
+    expect(pickTranslation([row], row.sourceHash)).toMatchObject({ text, kind: "primary" });
+    expect(await listFlaggedTranslations(db)).toMatchObject([{ entryId: topicId, lang: "en", field: "body", flags: ["mixed_script"] }]);
+    await db.update(jobs).set({ status: "done" });
+    expect(await requeueTranslations(db)).toMatchObject({ translate: 0 });
   });
 });

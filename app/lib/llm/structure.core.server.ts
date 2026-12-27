@@ -1,5 +1,6 @@
 import { createMarkdownProcessor } from "~/lib/markdown-parser.core.server";
 import { FLAG_LINK_MISMATCH, FLAG_QUALITY_MISMATCH, FLAG_STRUCTURE_MISMATCH } from "./flags";
+import { LATIN_SCRIPT_LANGS } from "../languages";
 import { chatParts } from "../village-chat";
 import { sameDetailsBoundaries } from "../markdown-details";
 import { unmatchedMath } from "./math-preservation.core.server";
@@ -389,7 +390,7 @@ const REPEATED_SYMBOL = new RegExp(String.raw`^(?:${SYMBOL_ATOM}|${TEX_COMMAND}\
 const symbolKey = (symbol: string) => symbol.replace(/[{}]/g, "");
 const INLINE_PROSE_CONTAINERS = new Set(["emphasis", "strong", "delete", "linkReference"]);
 
-function proseSymbols({ tree, source }: Pick<ReturnType<typeof qualityParts>, "tree" | "source">): Set<string> {
+function inlineProse(tree: MdNode, source: string, skipFootnotes = false): string {
   const parts: string[] = [];
   const walk = (node: MdNode) => {
     if (node.type === "text") {
@@ -402,11 +403,43 @@ function proseSymbols({ tree, source }: Pick<ReturnType<typeof qualityParts>, "t
     // Keep adjacent letters together across inline styling. Code, math and
     // autolinks do not supply prose, and separate blocks cannot form one word.
     if (!inline) parts.push(" ");
-    if (node.type !== "link" || explicitLink) node.children?.forEach(walk);
+    if ((node.type !== "link" || explicitLink) && !(skipFootnotes && node.type === "footnoteDefinition")) node.children?.forEach(walk);
     if (!inline) parts.push(" ");
   };
   walk(tree);
-  return new Set(Array.from(parts.join("").matchAll(PROSE_SYMBOL), ([symbol]) => symbolKey(symbol)));
+  return parts.join("");
+}
+
+function proseSymbols({ tree, source }: Pick<ReturnType<typeof qualityParts>, "tree" | "source">): Set<string> {
+  return new Set(Array.from(inlineProse(tree, source).matchAll(PROSE_SYMBOL), ([symbol]) => symbolKey(symbol)));
+}
+
+const CJK_LETTER = new RegExp(String.raw`[\p{L}&&[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}]]`, "v");
+function mixedWords(script: "Latin" | "Hangul") {
+  const target = new RegExp(String.raw`[\p{L}&&\p{sc=${script}}]`, "v");
+  return { target, words: new RegExp(String.raw`[${CJK_LETTER.source}${target.source}\p{M}]+`, "gv") };
+}
+const LATIN_WORDS = mixedWords("Latin");
+const KOREAN_WORDS = mixedWords("Hangul");
+
+// Match a whole connected word before testing its scripts. Searching for a
+// suffix from every possible starting letter would rescan long single-script runs.
+export function* mixedScriptMatches(source: string, translated: string, from: string, to: string) {
+  if (from !== "ja" && from !== "zh-Hans" && from !== "zh-Hant") return;
+  const scripts = to === "ko" ? KOREAN_WORDS : LATIN_SCRIPT_LANGS.includes(to) ? LATIN_WORDS : null;
+  if (!scripts || !CJK_LETTER.test(translated)) return;
+  const prose = inlineProse(markdown.parse(translated) as unknown as MdNode, translated, true)
+    .replace(/(?:https?:\/\/|www\.)[^\s]+/gi, " ");
+  const preserved = new Set<string>();
+  for (const { 0: word, index } of prose.matchAll(scripts.words)) {
+    const original = word.search(CJK_LETTER), target = word.search(scripts.target);
+    if (original < 0 || target < 0 || preserved.has(word)) continue;
+    if (source.includes(word)) {
+      preserved.add(word);
+      continue;
+    }
+    yield { prose, index: index + Math.max(original, target) };
+  }
 }
 
 function mathMismatch(a: ReturnType<typeof qualityParts>, b: ReturnType<typeof qualityParts>, to?: string): string | undefined {
