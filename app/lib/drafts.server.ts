@@ -56,6 +56,7 @@ export type Draft = {
   via: EntryVia;
   // Whether the topic asks for a stance; the original question for an alternative framing (id and title when readable, neither deleted nor hidden); reply label.
   asksStance: boolean;
+  asIntroduction: boolean;
   altOf: number | null;
   altTitle: string | null;
   stanceTag: StanceTag | null;
@@ -92,6 +93,7 @@ const threadLine = async (title: string | null, body: string | null) => title ??
 // Publishing applies normal entry validation (createTopic/createReply).
 export type DraftError =
   | "invalid_draft"
+  | "invalid_intro"
   | "invalid_title"
   | "body_too_long"
   | "body_unrenderable"
@@ -173,6 +175,7 @@ function toDraft(row: DraftRow, threadTitle: string | null = null, tokenName: st
     aiAssistance: row.aiAssistance as AiAssistance | null,
     via: row.via as EntryVia,
     asksStance: row.asksStance,
+    asIntroduction: row.asIntroduction,
     altOf: row.altOf,
     altTitle,
     stanceTag: row.stanceTag as StanceTag | null,
@@ -195,11 +198,12 @@ async function createDraftImplementation(
   // For via = "api", preserve the token id and frontmatter exactly as received (app/lib/api/drafts-api.server.ts).
   // maxPendingApiDrafts: per-member pending API draft limit when via = "api". Lock the member row and count/insert in one transaction
   // to prevent concurrent requests exceeding the limit.
-  opts: { aiSource?: "api" | "mcp"; via?: EntryVia; now?: Date; tokenId?: number | null; rawFrontmatter?: string | null; maxPendingApiDrafts?: number; client?: { key: string; id: string; name: string; uri: string | null }; villageId?: string | null; responseTo?: number | null; preview?: boolean; request?: { id: string; hash: string } } = {},
+  opts: { asIntroduction?: boolean; aiSource?: "api" | "mcp"; via?: EntryVia; now?: Date; tokenId?: number | null; rawFrontmatter?: string | null; maxPendingApiDrafts?: number; client?: { key: string; id: string; name: string; uri: string | null }; villageId?: string | null; responseTo?: number | null; preview?: boolean; request?: { id: string; hash: string } } = {},
 ): Promise<{ ok: true; id: number } | { ok: false; error: DraftError }> {
   const parsed = createSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: fieldError(parsed.error.issues) };
   const d = parsed.data;
+  if (opts.asIntroduction && (d.kind !== "topic" || d.asksStance || d.altOf != null)) return { ok: false, error: "invalid_intro" };
   const [responseTarget] = d.kind === "topic" && opts.via !== "api" && opts.responseTo != null
     ? await db.select({ id: entries.id, readablePlace: publicTopicPlace().mapWith(Boolean) })
       .from(entries).where(and(eq(entries.id, opts.responseTo), eq(entries.kind, "topic"))) : [];
@@ -236,6 +240,7 @@ async function createDraftImplementation(
     threadId,
     parentId,
     asksStance: d.asksStance,
+    asIntroduction: opts.asIntroduction,
     altOf: d.altOf ?? null,
     stanceTag: d.stanceTag ?? null,
     lang: d.lang,
@@ -301,7 +306,7 @@ type DraftUpdateArgs<SkipUnchanged extends boolean> = [
   authorId: string,
   draftId: number,
   input: unknown,
-  opts?: { now?: Date; expectedVersion?: number; returnVersion?: boolean; villageId?: string | null; skipUnchanged?: SkipUnchanged; preview?: boolean },
+  opts?: { asIntroduction?: boolean; now?: Date; expectedVersion?: number; returnVersion?: boolean; villageId?: string | null; skipUnchanged?: SkipUnchanged; preview?: boolean },
 ];
 
 // Handle only the member's own drafts. Present others' drafts as nonexistent (not_found).
@@ -326,6 +331,9 @@ async function updateDraftImplementation(
   // createTopic checks original-question readability at publication. Removing asksStance while retaining altOf yields invalid_alt_of.
   const facts = await loadStanceAttrFacts(db, { kind, threadId: existing.threadId });
   const asksStance = d.asksStance ?? existing.asksStance;
+  // Only a browser editor supplies this option. AI edits cannot change the publication choice.
+  const asIntroduction = opts.asIntroduction ?? existing.asIntroduction;
+  if (asIntroduction && (kind !== "topic" || asksStance || existing.altOf !== null)) return { ok: false, error: "invalid_intro" };
   const stanceTag = d.stanceTag === undefined ? (existing.stanceTag as StanceTag | null) : d.stanceTag;
   const attrError = checkStanceAttributes({
     kind,
@@ -340,7 +348,7 @@ async function updateDraftImplementation(
   // Autosave replays still pass current language, destination and attribute
   // validation. Compare under the same row lock, without advancing its version.
   if (opts.skipUnchanged && existing.lang === d.lang && existing.title === (kind === "topic" ? d.title ?? null : null)
-    && existing.body === d.body && existing.asksStance === asksStance && existing.stanceTag === stanceTag
+    && existing.body === d.body && existing.asksStance === asksStance && existing.asIntroduction === asIntroduction && existing.stanceTag === stanceTag
     && (d.aiAssistance === undefined || existing.aiAssistance === d.aiAssistance)
     && (opts.villageId === undefined || existing.villageId === opts.villageId)) {
     if (opts.preview) await db.update(drafts).set({ previewedAt: opts.now ?? new Date() })
@@ -352,6 +360,7 @@ async function updateDraftImplementation(
     .set({
       ...(opts.villageId === undefined ? {} : { villageId: opts.villageId }),
       asksStance,
+      asIntroduction: opts.asIntroduction,
       stanceTag,
       lang: d.lang,
       // Do not store a title in reply drafts.
@@ -564,7 +573,7 @@ async function publishDraftImplementation(
       const resolved = await resolvePostLanguage(draft.body, draft.lang, draft.lang);
       const common = { ...resolved, body: draft.body, aiAssistance: draft.aiAssistance };
       if (draft.kind === "topic") {
-        const res = await createTopic(tx, authorId, { ...common, title: draft.title, asksStance: draft.asksStance, altOf: draft.altOf }, { via, now: opts.now, responseTo: draft.responseTo, translationTerms: draft.translationTerms, carryTranslations: (tx, entry) => carryDraftTranslations(tx, draft, entry), ...(villagesEnabled() ? { villageId: draft.villageId, villageDisplayed: opts.villageDisplayed } : {}) });
+        const res = await createTopic(tx, authorId, { ...common, title: draft.title, asksStance: draft.asksStance, altOf: draft.altOf }, { via, now: opts.now, asIntroduction: draft.asIntroduction, responseTo: draft.responseTo, translationTerms: draft.translationTerms, carryTranslations: (tx, entry) => carryDraftTranslations(tx, draft, entry), ...(villagesEnabled() ? { villageId: draft.villageId, villageDisplayed: opts.villageDisplayed } : {}) });
         if (!res.ok) throw new PublishFailed(res.error, res.village);
         await tx.delete(drafts).where(eq(drafts.id, draftId));
         const now = opts.now ?? new Date();

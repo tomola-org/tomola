@@ -33,6 +33,16 @@ it("saves a private titleless draft and frontmatter through the existing parser 
   expect(await getDraft(h.db, h.ids.drafter, parsed.id)).toMatchObject({ title: "Test title", body: "My note", lang: "en" });
 });
 
+it("keeps the introduction choice on a writing assistant update", async () => {
+  const as = "intro_assisted";
+  const owner = await h.signIn(as);
+  const draft = await createDraft(h.db, owner, { kind: "topic", body: "First version", lang: "en" }, { asIntroduction: true });
+  if (!draft.ok) throw new Error(draft.error);
+  const response = await save({ draftId: String(draft.id), version: "1", body: "Revised version", lang: "en" }, as);
+  expect(response.status).toBe(200);
+  expect(await getDraft(h.db, owner, draft.id)).toMatchObject({ body: "Revised version", asIntroduction: true, version: 2 });
+});
+
 it("updates the same browser topic, rejects stale edits and preserves fixed alternative targets and literal pasted frontmatter", async () => {
   const topic = await createTopic(h.db, h.ids.drafter, { asksStance: true, title: "Question", body: "Question body", lang: "ja" });
   if (!topic.ok) throw new Error(topic.error);

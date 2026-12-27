@@ -9,6 +9,9 @@ import type { Tx } from "~/lib/db/client.server";
 export const publicTopicPlace = (topic: { villageId: AnyPgColumn } = entries): SQL =>
   or(isNull(topic.villageId), sql`exists (select 1 from ${villages} where ${villages.id} = ${topic.villageId} and ${or(eq(villages.kind, "personal"), and(inArray(villages.kind, [...SHARED_VILLAGE_KINDS]), isNotNull(villages.slug)))})`)!;
 
+// Introductions are readable by direct link and through explicit thread follows.
+export const listedAsArticle = (): SQL => eq(entries.asIntroduction, false);
+
 // Shared definition of readable posts for observation, exports, and operator metrics: neither the entry itself nor the root topic is deleted or hidden.
 // Replies become unreadable when their topic is hidden or deleted, even if the replies remain (as in thread views, Markdown, and search), so exclude them from counts.
 // Usage: join entries with `rootTopic` (the thread's topic, or itself for topics) and include `visibleWithTopic` in where.

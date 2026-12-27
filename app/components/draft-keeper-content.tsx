@@ -162,7 +162,7 @@ export default function DraftKeeperContent({ owner, scope, family, startTitle, s
     const schedule = (event: Event) => {
       if (form.dataset.autosave === "ready") return;
       const target = event.target;
-      if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) || !["title", "body", "lang", "stanceTag", "asksStance"].includes(target.name)) return;
+      if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) || !["title", "body", "lang", "stanceTag", "asksStance", "intro"].includes(target.name)) return;
       clearTimeout(timer.current);
       timer.current = setTimeout(write, SAVE_DELAY_MS);
     };

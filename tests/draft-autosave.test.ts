@@ -119,6 +119,48 @@ it("ignores empty forms and keeps one web draft across repeated updates without 
   expect(creation.reduce((sum, row) => sum + row.count, 0)).toBe(1);
 });
 
+it("retains introduction intent across autosave, retries, copies and preview publication", async () => {
+  const as = "intro_autosave";
+  const ownerId = await h.signIn(as, { homeArea: "en" });
+  const first = await saved({ intro: "1" }, as);
+  expect(first).toMatchObject({ asIntroduction: true, version: 1 });
+  const fields = { draftId: String(first.id), version: "1", newTopic: "0" };
+  expect(await saved({ ...fields, intro: "1" }, as)).toMatchObject({ version: 1 });
+  expect(await saved(fields, as)).toMatchObject({ version: 2, asIntroduction: false });
+  const stale = await send({ ...fields, intro: "1", previous: JSON.stringify(Object.entries(payload({ intro: "1" }, as))) }, as);
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({ previousMatches: false, latest: { version: 2, asIntroduction: false } });
+  const copy = await saved({ ...fields, intro: "1", fork: "1" }, as);
+  expect(copy).toMatchObject({ copied: true, asIntroduction: true });
+  const params = { id: String(copy.id) };
+  const editPath = `/drafts/${copy.id}`;
+  const form = { ownerId, intent: "preview", lang: copy.lang, body: copy.body, version: "1", intro: "1" };
+  const path = editPath + "/preview";
+  expect(await h.outcome(() => editDraft(h.args(h.request(editPath, { as, form }), params)))).toMatchObject({ location: path });
+  const { data: preview } = await previewPage(h.args(h.request(path, { as }), params));
+  expect(preview.asIntroduction).toBe(true);
+  const publish = (intro: string) => h.outcome(() => publishPreview(h.args(h.request(path, {
+    as, form: { ...form, intent: "publish", intro, signingView: preview.signingView },
+  }), params)));
+  expect(await publish("")).toMatchObject({ status: 409 });
+  expect(await publish("1")).toMatchObject({ status: 302 });
+  const [post] = await h.db.select().from(entries).where(eq(entries.authorId, ownerId));
+  expect(post.asIntroduction).toBe(true);
+  expect((await h.db.select().from(profiles).where(eq(profiles.userId, ownerId)))[0].introEntryId).toBe(post.id);
+});
+
+it("rejects introduction questions, including pasted question metadata", async () => {
+  const as = "intro_question";
+  await h.signIn(as);
+  const questions: Record<string, string>[] = [{ asksStance: "1" }, { body: "---\ntype: post\ntitle: Question\nasks_stance: true\n---\nChoose" }];
+  for (const input of questions) {
+    const result = await send({ ...input, intro: "1" }, as);
+    expect(result.status).toBe(400);
+    expect(await result.json()).toMatchObject({ error: "invalid_intro" });
+  }
+  expect(await listDrafts(h.db, h.ids[as])).toHaveLength(0);
+});
+
 it("recognizes an acknowledged-content replay and a previous lost update before copying a real conflict", async () => {
   const first = await saved();
   const changed = { draftId: String(first.id), version: "1", body: "A change whose response is lost" };

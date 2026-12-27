@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { verifyAuthenticationResponse, type AuthenticationResponseJSON, type AuthenticatorTransportFuture } from "@simplewebauthn/server";
 import type { Db, Tx } from "~/lib/db/client.server";
 import { drafts, entries, passkey, profiles, user } from "~/lib/db/schema";
-import { applyPastedFrontmatter, formString, readEntryForm, readReplyParent } from "~/lib/entry-form.server";
+import { applyPastedFrontmatter, formString, readDraftForm, readEntryForm, readReplyParent } from "~/lib/entry-form.server";
 import { detectSourceLanguage, resolvePostLanguage } from "~/lib/lang-detect";
 import { defaultPostLang, type Profile } from "~/lib/profiles.server";
 import { authSecret } from "~/lib/auth/secret.server";
@@ -74,12 +74,12 @@ function readView(form: FormData, userId: string, id: number): Viewed | null {
   return view;
 }
 
-function assertDraftPreviewPublication(form: FormData, userId: string, draft: { id: number; version: number; kind: string; title: string | null; body: string; lang: string; asksStance: boolean }) {
+function assertDraftPreviewPublication(form: FormData, userId: string, draft: DraftRow, raw: FormInput) {
   const view = readView(form, userId, draft.id);
-  const raw = readEntryForm(form);
   if (draft.kind !== "topic" || view?.version !== String(draft.version) || formString(form, "version") !== view.version
     || view.body !== draft.body || view.title !== titleOrNull(draft.title) || view.lang !== draft.lang
-    || raw.body !== normalizeNewlines(draft.body) || titleOrNull(raw.title) !== view.title || raw.lang !== view.lang || raw.asksStance !== draft.asksStance) {
+    || raw.body !== normalizeNewlines(draft.body) || titleOrNull(raw.title) !== view.title || raw.lang !== view.lang || raw.asksStance !== draft.asksStance
+    || raw.asIntroduction !== draft.asIntroduction) {
     throw new SigningError("draft_conflict", 409);
   }
 }
@@ -88,7 +88,7 @@ const contentOf = (row: { title: string | null; body: string; lang: string }): S
 const publicTitle = (title: string | null) => title?.trim() || null;
 
 type DraftRow = typeof drafts.$inferSelect;
-type FormInput = ReturnType<typeof readEntryForm>;
+type FormInput = ReturnType<typeof readDraftForm>;
 type DraftPublicationInput = Omit<FormInput, "title" | "altOf"> & { title: string | null };
 
 function lockPublicationDraft(tx: Tx, userId: string, id: number) {
@@ -96,7 +96,7 @@ function lockPublicationDraft(tx: Tx, userId: string, id: number) {
 }
 
 async function assertDraftPreviewForm(db: Db, form: FormData, userId: string, draft: DraftRow, raw: FormInput) {
-  assertDraftPreviewPublication(form, userId, draft);
+  assertDraftPreviewPublication(form, userId, draft, raw);
   if (villagesEnabled()) {
     const village = await villageSlug(db, draft.villageId);
     if (raw.villageExplicit !== Boolean(village) || (raw.village ?? "") !== (village ?? "")) throw new SigningError("draft_conflict", 409);
@@ -119,7 +119,7 @@ async function draftPublication(db: Db, draft: DraftRow, raw: DraftPublicationIn
   if (destination === null) throw new SigningError("village_required", 400);
   const villageId = destination?.id;
   const target = { draftId: draft.id, threadId: draft.threadId, parentId: draft.parentId, altOf: draft.altOf, ...(villageId ? { villageId } : {}) };
-  const input = { ...content, asksStance: draft.kind === "topic" ? raw.asksStance : draft.asksStance, stanceTag, aiAssistance: draft.aiAssistance, via: draft.via, ...(destination ? { village: destination.slug } : {}) };
+  const input = { ...content, asIntroduction: raw.asIntroduction, asksStance: draft.kind === "topic" ? raw.asksStance : draft.asksStance, stanceTag, aiAssistance: draft.aiAssistance, via: draft.via, ...(destination ? { village: destination.slug } : {}) };
   const village: PublicVillage | undefined = destination && {
     slug: destination.slug, kind: destination.kind, name: destination.name, description: destination.description, language: destination.language,
   };
@@ -162,7 +162,7 @@ function assertDraftConfirmation(userId: string, token: string, publication: Dra
 export async function confirmationForDraftPreview(db: Db, draft: DraftRow, posting: { selected: string; explicit: boolean } | null, now?: number) {
   const raw: DraftPublicationInput = {
     title: draft.title === null ? null : normalizeNewlines(draft.title), body: normalizeNewlines(draft.body),
-    lang: draft.lang, asksStance: draft.asksStance, stanceTag: draft.stanceTag,
+    lang: draft.lang, asksStance: draft.asksStance, asIntroduction: draft.asIntroduction, stanceTag: draft.stanceTag,
     ...(posting ? { village: posting.explicit ? posting.selected : "", villageExplicit: posting.explicit, villageDisplayed: posting.selected } : {}),
   };
   try {
@@ -209,8 +209,8 @@ export async function previewDraftPublication(db: Db, userId: string, pathname: 
     if (villagesEnabled()) await lockVillageProfile(tx, userId);
     const [draft] = await lockPublicationDraft(tx, userId, id);
     if (!draft) throw new SigningError("not_found", 404);
-    const raw = readEntryForm(form);
-    if (pathname.endsWith("/preview")) assertDraftPreviewPublication(form, userId, draft);
+    const raw = readDraftForm(form);
+    if (pathname.endsWith("/preview")) assertDraftPreviewPublication(form, userId, draft, raw);
     const confirm = needsDraftConfirmation(draft);
     if (confirm && Number(formString(form, "version")) !== draft.version) throw new SigningError("draft_conflict", 409);
     const publication = await draftPublication(tx, draft, raw, { tx, confirm: true });
@@ -333,7 +333,7 @@ async function prepareEntryRender<T>(db: Db, userId: string, operation: WriteOpe
 type ApprovedEntry = { input: Record<string, unknown>; target: Pick<SigningPreview["target"], "parentId" | "altOf" | "threadId" | "villageId"> };
 
 function assertPublishedEntry(entry: typeof entries.$inferSelect, approved: ApprovedEntry) {
-  for (const field of ["title", "body", "lang", "asksStance", "aiAssistance", "stanceTag"] as const) {
+  for (const field of ["title", "body", "lang", "asksStance", "asIntroduction", "aiAssistance", "stanceTag"] as const) {
     if (field in approved.input && approved.input[field] !== entry[field]) throw new SigningError("published_content_changed", 409);
   }
   if (entry.parentId !== approved.target.parentId || entry.altOf !== approved.target.altOf || (entry.kind === "reply" && entry.threadId !== approved.target.threadId)) throw new SigningError("published_target_changed", 409);
@@ -346,7 +346,7 @@ async function publishReviewedDraft<T extends MutationResult>(
   if (villagesEnabled()) await lockVillageProfile(tx, userId);
   const [draft] = await lockPublicationDraft(tx, userId, id);
   if (!draft) throw new SigningError("not_found", 404);
-  const raw = readEntryForm(form);
+  const raw = readDraftForm(form);
   if (fromPreview) await assertDraftPreviewForm(tx, form, userId, draft, raw);
   let publication: DraftPublication | undefined;
   if (needsDraftConfirmation(draft)) {

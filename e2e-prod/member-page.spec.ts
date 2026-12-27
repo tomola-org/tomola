@@ -63,7 +63,7 @@ test("a member publishes an introduction, reads it on their page, and removes an
   await expect(introduction.locator(".longread")).toContainText(BODY);
   await expect(introduction.locator("a.mention")).toHaveAttribute("href", mentionPath);
   await expect(introduction.getByRole("button")).toHaveCount(0);
-  await expect(page.locator("#posts").getByRole("link", { name: TITLE, exact: true })).toHaveAttribute("href", topicPath);
+  await expect(page.locator("#posts").getByRole("link", { name: TITLE, exact: true })).toHaveCount(0);
   await introduction.getByRole("link", { name: enMessages.card_open, exact: true }).click();
   await expect(page).toHaveURL(new URL(topicPath, state().baseURL).href);
   await (await introButton(enMessages.intro_unset)).click();
@@ -71,7 +71,9 @@ test("a member publishes an introduction, reads it on their page, and removes an
   await myPage();
   await expect(page.getByRole("heading", { name: enMessages.member_page_intro_heading, exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: enMessages.member_page_write_intro, exact: true })).toBeVisible();
-  await expect(page.locator("#posts").getByRole("link", { name: TITLE, exact: true })).toBeVisible();
+  const row = page.locator("#posts").getByRole("link", { name: TITLE, exact: true });
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute("href", topicPath);
 
   await page.goto(topicPath);
   await (await introButton(enMessages.intro_set)).click();

@@ -29,7 +29,7 @@ export function autosaveFields(data: FormData): FormData {
   return form;
 }
 
-export type DraftOptions = { lang: string; asksStance: boolean; stanceTag?: string | null; village?: string | null };
+export type DraftOptions = { lang: string; asksStance: boolean; asIntroduction?: boolean; stanceTag?: string | null; village?: string | null };
 
 // The form may have changed before either lazy helper started. Derive the
 // acknowledged choices from the loaded revision, including unchecked boxes.
@@ -37,6 +37,8 @@ export function applyDraftOptions(form: FormData, options: DraftOptions) {
   form.set("lang", options.lang);
   if (options.asksStance) form.set("asksStance", "1");
   else form.delete("asksStance");
+  if (options.asIntroduction) form.set("intro", "1");
+  else form.delete("intro");
   if (form.has("stanceTag")) form.set("stanceTag", options.stanceTag ?? "");
   if (form.has("village")) {
     form.set("village", options.village ?? "");

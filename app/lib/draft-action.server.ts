@@ -3,7 +3,7 @@ import { MarkdownBusyError } from "~/lib/markdown-budget.server";
 import type { requireWriter } from "~/lib/auth/session.server";
 import { deleteDraft, getDraft, publishDraft, removeDraftAltOf, updateDraft } from "~/lib/drafts.server";
 import { replyLocation } from "~/lib/entries.server";
-import { formString, readEntryForm } from "~/lib/entry-form.server";
+import { formString, readDraftForm } from "~/lib/entry-form.server";
 import { parseId } from "~/lib/params.server";
 import { hitMemberLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
 import { postedLocation } from "~/lib/posted-ui";
@@ -26,10 +26,10 @@ export async function draftAction({ request, params }: { request: Request; param
     // Reply drafts allow tag selection only for question replies. Non-question topics have no selector and no tag. Hide the selector if the topic becomes unreadable (hidden or deleted),
     // and do not interpret an omitted tag as removal: undefined means unchanged.
     // The form carries no ai_assistance: saving keeps the value the draft already has (set by frontmatter or the API), and publishing hands it on to the post.
-    const { title, body, lang, asksStance, stanceTag, village, villageExplicit, villageDisplayed } = readEntryForm(form);
+    const { title, body, lang, asksStance, asIntroduction, stanceTag, village, villageExplicit, villageDisplayed } = readDraftForm(form);
     const draft = await getDraft(db, user.id, id);
     const expectedVersion = Number(formString(form, "version"));
-    const versionOptions = { returnVersion: true, expectedVersion };
+    const versionOptions = { returnVersion: true, expectedVersion, asIntroduction };
     const proof = (version: number) => signingViewToken({ userId: user.id, kind: "draft", id, version: String(version), title: draft?.kind === "topic" ? titleOrNull(title) : null, body, lang });
     async function result(error: string | null, saved = false, version?: number, altRemoved = false, status = error ? 400 : 200, resolvedVillage?: string) {
       const latest = !fromPreview && (error === "draft_conflict" || error === "confirmation_changed") ? await getDraft(db, user.id, id) : null;
@@ -37,7 +37,7 @@ export async function draftAction({ request, params }: { request: Request; param
       const latestView = latest ? signingViewToken({ userId: user.id, kind: "draft", id, version: String(latest.version), title: latest.title, body: latest.body, lang: latest.lang }) : null;
       // Echo unsaved input, using the new basis whenever this request saved before publication was refused.
       const target = resolvedVillage ?? village;
-      const values = error && intent !== "delete" ? { title, body, lang, asksStance, stanceTag: form.has("stanceTag") ? stanceTag : undefined, version: version !== undefined ? String(version) : formString(form, "version"), signingView: version !== undefined ? proof(version) : formString(form, "signingView"), ...(villagesEnabled() ? { village: target } : {}) } : null;
+      const values = error && intent !== "delete" ? { title, body, lang, asksStance, asIntroduction, stanceTag: form.has("stanceTag") ? stanceTag : undefined, version: version !== undefined ? String(version) : formString(form, "version"), signingView: version !== undefined ? proof(version) : formString(form, "signingView"), ...(villagesEnabled() ? { village: target } : {}) } : null;
       return data({ error, saved, altRemoved, previewFailed: intent === "preview", version, signingView: version === undefined ? undefined : proof(version), latest: showLatest ? { draft: latest, signingView: latestView! } : null, values, ...(villagesEnabled() && draft?.kind === "topic" ? { village: target ?? draft.village ?? null } : {}) }, { status, headers: { "Cache-Control": "private, no-store" } });
     }
     if (!draft) {
@@ -101,8 +101,8 @@ export async function draftAction({ request, params }: { request: Request; param
   catch (error) {
     if (!(error instanceof MarkdownBusyError) && !(error instanceof SigningFailureResponse)) throw error;
     const form = await retained.formData();
-    const raw = readEntryForm(form);
-    const values = { title: raw.title, body: raw.body, lang: raw.lang, asksStance: raw.asksStance, stanceTag: form.has("stanceTag") ? raw.stanceTag : undefined, version: formString(form, "version"), signingView: formString(form, "signingView"), ...(villagesEnabled() ? { village: error instanceof SigningFailureResponse ? error.village ?? raw.village : raw.village } : {}) };
+    const raw = readDraftForm(form);
+    const values = { title: raw.title, body: raw.body, lang: raw.lang, asksStance: raw.asksStance, asIntroduction: raw.asIntroduction, stanceTag: form.has("stanceTag") ? raw.stanceTag : undefined, version: formString(form, "version"), signingView: formString(form, "signingView"), ...(villagesEnabled() ? { village: error instanceof SigningFailureResponse ? error.village ?? raw.village : raw.village } : {}) };
     return data({ error: error instanceof SigningFailureResponse ? error.code : "busy", saved: false, altRemoved: false, previewFailed: formString(form, "intent") === "preview", version: undefined, signingView: undefined, latest: null, values }, { status: error instanceof SigningFailureResponse ? error.status : 503, headers: error instanceof SigningFailureResponse ? { "Cache-Control": "private, no-store" } : { "Retry-After": "1" } });
   }
 

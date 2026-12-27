@@ -608,6 +608,8 @@ export const entries = pgTable(
     // only if the action's effect still persists. Not populated by author deletion.
     moderatedAt: timestamp("moderated_at", { withTimezone: true }),
     moderationActionId: bigint("moderation_action_id", { mode: "number" }).references((): AnyPgColumn => moderationActions.id, { onDelete: "set null" }),
+    // Fixed at publication, independently of which post the profile currently features.
+    asIntroduction: boolean("as_introduction").notNull().default(false),
     // Whether the entry asks for a stance (a question). Set only when creating a topic and never change later (checkStanceAttributes in app/lib/stances.ts checks combinations).
     asksStance: boolean("asks_stance").notNull().default(false),
     // Original question referenced by an alternative framing. Set only at question creation and never change later. Entries are soft-deleted, but SET NULL prevents dangling references after physical deletion in tests or manual operations.
@@ -982,6 +984,7 @@ export const drafts = pgTable(
     // Latest API/MCP-supplied text, used only until publication. Browser edits do not replace it.
     aiBaseline: jsonb("ai_baseline").$type<{ title: string | null; body: string }>(),
     aiSource: text("ai_source").$type<"api" | "mcp">(),
+    asIntroduction: boolean("as_introduction").notNull().default(false),
     // Question and reply labels have the same meanings as the corresponding entries columns and transfer on publication. alt_of is set only at draft creation.
     asksStance: boolean("asks_stance").notNull().default(false),
     altOf: bigint("alt_of", { mode: "number" }).references(() => entries.id, { onDelete: "set null" }),

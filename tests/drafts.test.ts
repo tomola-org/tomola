@@ -91,6 +91,20 @@ describe("createDraft, getDraft, listDrafts", () => {
     expect(await getDraft(db, "u1", 99999)).toBeNull();
   });
 
+  it("keeps the editor's introduction choice when a client updates draft content", async () => {
+    const { db } = await setup();
+    const input = { kind: "topic", lang: "en", body: "A draft" };
+    const result = await createDraft(db, "u1", input, { asIntroduction: true });
+    if (!result.ok) throw new Error(result.error);
+    const edit = { ...input, body: "Updated draft", asIntroduction: false };
+    expect((await updateDraft(db, "u1", result.id, edit)).ok).toBe(true);
+    expect(await updateDraft(db, "u1", result.id, { ...edit, asksStance: true })).toEqual({ ok: false, error: "invalid_intro" });
+    expect(await getDraft(db, "u1", result.id)).toMatchObject({ body: edit.body, asIntroduction: true, asksStance: false });
+    const published = await publishDraft(db, "u1", result.id);
+    if (!published.ok) throw new Error(published.error);
+    expect(await db.select().from(entries).where(eq(entries.id, published.id))).toMatchObject([{ asIntroduction: true }]);
+  });
+
   it("accepts unfinished drafts: empty title and body", async () => {
     const { db, topicId } = await setup();
     expect((await createDraft(db, "u1", { kind: "topic", lang: "ja" })).ok).toBe(true);

@@ -41,6 +41,11 @@ export function readEntryForm(form: FormData) {
   };
 }
 
+// A draft's publication choice comes from the editor, never from pasted metadata.
+export function readDraftForm(form: FormData) {
+  return { ...readEntryForm(form), asIntroduction: formString(form, "intro") === "1" };
+}
+
 // Read leading frontmatter in Markdown pasted into new-topic/reply forms at submission.
 // On success, extract title, language, optional ai_assistance, and reply target; remove frontmatter from the body. On failure (not a YAML map, unclosed, etc.),
 // treat the entire text as the body. Maps with none of the entry keys (type, title, lang, reply_to, ai_assistance, id, thread, content_trust)

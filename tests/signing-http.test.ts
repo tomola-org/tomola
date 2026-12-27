@@ -205,6 +205,7 @@ describe("AI draft confirmation through browser routes", () => {
     const changed = { status: 409, value: { data: { error: "confirmation_changed" } } };
     expect(await publish(otherDraft, approved)).toMatchObject(changed);
     expect(await publish(id, { ...approved, body: "Changed proposal." })).toMatchObject(changed);
+    expect(await publish(id, { ...approved, intro: "1" })).toMatchObject(changed);
     expect(await publish(id, { ...approved, version: "2" })).toMatchObject(changed);
     const original = await createTopic(h.db, outsider, { title: "Original question", body, lang: "en", asksStance: true });
     if (!original.ok) throw new Error(original.error);

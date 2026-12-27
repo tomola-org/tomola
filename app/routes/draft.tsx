@@ -121,12 +121,13 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
     if (actionData.altRemoved) setDraft(current => ({ ...current, altOf: null, altTitle: null }));
   }, [actionData]);
   const [asksStance, setAsksStance] = useState(draft.asksStance);
-  const [intro, setIntro] = useState(false);
+  const [intro, setIntro] = useState(submitted?.asIntroduction ?? draft.asIntroduction);
   const store = useEditorDraftStore(loaderData.ownerId, `draft:${draft.id}`);
   const [restoredPosting, setRestoredPosting] = useState<{ village: string; explicit: boolean; reset: number }>();
   const restoreControls = (fields?: FormData) => {
     if (!fields || draft.kind !== "topic") return;
     setAsksStance(draft.altOf !== null || fields.get("asksStance") === "1");
+    setIntro(draft.altOf === null && fields.get("intro") === "1");
     if (fields.has("village")) setRestoredPosting(previous => ({
       village: String(fields.get("village")), explicit: fields.get("villageExplicit") === "1", reset: (previous?.reset ?? 0) + 1,
     }));
@@ -139,7 +140,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
   const unavailable = posting && selected && !posting.choices.some(row => row.slug === selected);
   const guardDraft = editorRound > 0 || draft.id !== loaderData.draft.id ? draft : originalDraft;
   const options = useMemo(() => ({
-    lang: guardDraft.lang, asksStance: guardDraft.asksStance, stanceTag: guardDraft.stanceTag, village: guardDraft.village,
+    lang: guardDraft.lang, asksStance: guardDraft.asksStance, asIntroduction: guardDraft.asIntroduction, stanceTag: guardDraft.stanceTag, village: guardDraft.village,
   }), [guardDraft]);
   const error = feedback?.error ?? undefined;
   const errorText = feedback?.error ? (feedback.error === "draft_conflict" ? m.ai_write_conflict() : feedback.error === "not_found" ? m.ai_write_gone() : entryErrorMessage(feedback.error, draft.kind)) : undefined;
@@ -162,7 +163,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
         const latest = feedback.latest!;
         setRetained(main.current?.querySelector<HTMLTextAreaElement>('textarea[name="body"]')?.value ?? "");
         setDraft(latest.draft); setVersion(latest.draft.version); setSigningView(latest.signingView);
-        setRestoredPosting(undefined); setAsksStance(latest.draft.asksStance); setEditorRound(round => round + 1);
+        setRestoredPosting(undefined); setAsksStance(latest.draft.asksStance); setIntro(latest.draft.asIntroduction); setEditorRound(round => round + 1);
         setResolvedConflict(actionData);
       }}>{m.ai_write_use_latest()}</Button>
     </div>;
@@ -178,7 +179,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
     setResolvedConflict(actionData);
     if (saved.id !== draft.id) {
       setCopied(Boolean(saved.copied));
-      setDraft(current => ({ ...current, id: saved.id, title: saved.title, body: saved.body, lang: saved.lang as typeof current.lang, asksStance: saved.asksStance, via: "web", tokenName: null, rawFrontmatter: null }));
+      setDraft(current => ({ ...current, id: saved.id, title: saved.title, body: saved.body, lang: saved.lang as typeof current.lang, asksStance: saved.asksStance, asIntroduction: saved.asIntroduction, via: "web", tokenName: null, rawFrontmatter: null }));
       window.history.replaceState(window.history.state, "", `/drafts/${saved.id}`);
     }
   }} />;
@@ -210,7 +211,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
           )}
         </p>
       )}
-      <EntryForm action={`/drafts/${draft.id}`} protectUnsaved="edit" unsavedInitialValues={{ title: guardDraft.title, body: guardDraft.body, lang: guardDraft.lang, asksStance: guardDraft.asksStance, stanceTag: guardDraft.stanceTag ?? "", village: guardDraft.village ?? loaderData.posting?.selected ?? "" }} key={editorRound} confirmAiDraft={requiresReview} method="post" className="space-y-3">
+      <EntryForm action={`/drafts/${draft.id}`} protectUnsaved="edit" unsavedInitialValues={{ title: guardDraft.title, body: guardDraft.body, lang: guardDraft.lang, asksStance: guardDraft.asksStance, intro: guardDraft.asIntroduction, stanceTag: guardDraft.stanceTag ?? "", village: guardDraft.village ?? loaderData.posting?.selected ?? "" }} key={editorRound} confirmAiDraft={requiresReview} method="post" className="space-y-3">
         {draft.kind === "topic" && <input type="hidden" name="ownerId" value={loaderData.ownerId} />}
         <input type="hidden" name="signingView" value={signingView} />
         {/* Approval fields must stay stable when lazy autosave connects during review. */}
@@ -230,7 +231,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
           onAsksStanceChange={setAsksStance}
           intro={intro}
           onIntroChange={setIntro}
-          showIntro={false}
+          showIntro={draft.asIntroduction || intro}
           altFixedNote={draft.altOf !== null ? <>
             {/* Alternative framing: the target is immutable and only shown. It must ask for stances, so the kind is fixed and submitted as a hidden field. */}
             <p>{draft.altTitle ? m.alt_of_label({ title: draft.altTitle }) : m.alt_of_origin_unreadable()}</p>
@@ -242,7 +243,7 @@ function DraftForm({ loaderData, actionData }: Route.ComponentProps) {
           <div className="flex flex-wrap items-center gap-3">
             {/* Only alternative framings with unreadable originals may unlink. Save screen contents before removing the link. */}
             {draft.altOf !== null && draft.altTitle === null && <SendButton variant="outline" intent="remove_alt" formNoValidate>{m.draft_alt_remove()}</SendButton>}
-            {ai}
+            {!intro && ai}
           </div>
         </TopicFields> : <>
           <ReplyFields

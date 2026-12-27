@@ -360,6 +360,20 @@ describe("public search pages", () => {
     });
   });
 
+  it("serves an introduction directly without indexing it or publishing sitemap links", async () => {
+    const intro = await createTopic(h.db, h.ids.sitemap_writer, { lang: "ja", title: "自己紹介", body: sourceBody }, { asIntroduction: true });
+    if (!intro.ok) throw new Error(intro.error);
+    const path = `/t/${intro.id}`;
+    for (const suffix of ["", "?lang=ja"]) {
+      const { page, tags, response } = await discussion(path + suffix, intro.id);
+      expect(page.topic.id).toBe(intro.id);
+      noIndex(tags, response);
+    }
+    const xml = await (await loadSitemap()).text();
+    expect(xml).toContain(`${origin}/t/${id}`);
+    expect(xml).not.toContain(origin + path);
+  });
+
   it("keeps public topic pages out of search and returns no sitemap when disabled", async () => {
     vi.stubEnv("SEARCH_INDEXING", "");
     const { tags, response, ui } = await discussion(`/t/${id}?lang=en`, id);

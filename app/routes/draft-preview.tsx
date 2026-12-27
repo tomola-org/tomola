@@ -89,7 +89,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const preview = target ? await draftPreviewTranslationView(db, row, target, query) : null;
   return data({
     langs, preview,
-    id: row.id, version, asksStance, content, headline, html, author, village,
+    id: row.id, version, asksStance, asIntroduction: row.asIntroduction, content, headline, html, author, village,
     reading: readingVersions(html, lang, preview?.display ?? original),
     posting: posting && { selected: posting.selected, explicit: posting.explicit },
     signingView, editor, requiresReview, confirmation,
@@ -190,6 +190,7 @@ export default function DraftPreview({ loaderData, actionData }: Route.Component
       <input type="hidden" name="body" value={content.body} />
       <input type="hidden" name="lang" value={content.lang} />
       {asksStance && <input type="hidden" name="asksStance" value="1" />}
+      {loaderData.asIntroduction && <input type="hidden" name="intro" value="1" />}
       <input type="hidden" name="signingView" value={signingView} />
       {confirmation && <input type="hidden" name={DRAFT_CONFIRMATION_FIELD} value={confirmation} />}
       {posting && <>

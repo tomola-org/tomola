@@ -83,6 +83,8 @@ Usernames are identifiers using lowercase ASCII letters, digits, `_` and `-`. Or
 
 With villages enabled, members can follow people from their member pages. Home remembers each member’s All or Following selection. Following includes the reader’s own public topics and public topics from followed people and shared villages, omitting ended places. Public topics retained without attribution after a member leaves appear only through a followed shared village. The kind filter and sort order apply to both scopes. Membership in a follow list is private, with no public counts, recommendations or notifications. Watched posts at `/following` track replies.
 
+Posts written as introductions stay out of article lists, RSS and the sitemap. Their individual pages carry `noindex` and remain readable through direct links, site search and watched threads. Authors can change the introduction checkbox on a draft until publication. Changing the introduction featured on a member page later leaves article listings unchanged. The member's own lists omit only the introduction currently shown at the top.
+
 `/introductions` is a member-only list of introductions readable under the same conditions as member pages, ordered by post creation time and ID, newest first. Introductions by suspended members remain included; those of departed members do not. Links appear in the welcome notice and member pages. It uses the home topic rows and pagination and offers readers without an introduction a writing link and an explanation of where it appears. The list has no Markdown, MCP, API, feed or sitemap representation.
 
 ### 2.3 Village chat

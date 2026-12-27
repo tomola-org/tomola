@@ -24,6 +24,7 @@ it("keeps village and following-home scopes and both member sections independent
   const personal = (await personalVillage(db, "section-author"))!;
   const own: number[] = [], elsewhere: number[] = [];
   for (let i = 0; i < 31; i++) {
+    if (i === 16) await createTopic(db, "section-author", { lang: "en", title: "My introduction", body: "About me" }, { asIntroduction: true });
     own.push(must(await createTopic(db, "section-author", { lang: "en", title: `Own ${i}`, body: "Own fixture" })).id);
     elsewhere.push(must(await createTopic(db, "section-author", { lang: "en", title: `Elsewhere ${i}`, body: "Elsewhere fixture", village: "en" })).id);
   }
@@ -35,12 +36,15 @@ it("keeps village and following-home scopes and both member sections independent
     const first = await listTopics(db, scope, { order, titledOnly: true, reading: request(order) });
     const second = await listTopics(db, scope, { order, titledOnly: true, reading: request(order, next(first.list!)) });
     const expected = await listTopics(db, scope, { order, titledOnly: true, limit: 100 });
+    expect(first.topics).toHaveLength(30);
+    expect(expected.topics).toHaveLength(scope.kind === "village" ? own.length : own.length + elsewhere.length);
     const third = second.hasNext ? await listTopics(db, scope, { order, titledOnly: true, reading: request(order, next(second.list!)) }) : { topics: [] };
     expect([...first.topics, ...second.topics, ...third.topics].map(topic => topic.id)).toEqual(expected.topics.map(topic => topic.id));
   }
   const member = (await resolveMemberPage(db, "section_author"))!;
   const opts = { page: 1, viewerId: "section-reader", readLangs: ["en"] as const, displayLang: "en" as const };
   const first = await loadMemberPageContent(db, member, { ...opts, reading: request(), personalReading: request("created", "", "vlist") });
+  expect(first.intro).not.toBeNull();
   expect(first.topics.map(topic => topic.id)).toEqual([...elsewhere].reverse().slice(0, 30));
   expect(first.personal!.topics.map(topic => topic.id)).toEqual([...own].reverse().slice(0, 30));
   const second = await loadMemberPageContent(db, member, { ...opts, reading: request("created", next(first.list!)), personalReading: request("created", next(first.personal!.list!), "vlist") });

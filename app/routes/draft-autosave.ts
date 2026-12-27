@@ -3,7 +3,7 @@ import type { Route } from "./+types/draft-autosave";
 import { requireWriter } from "~/lib/auth/session.server";
 import { drafts } from "~/lib/db/schema";
 import { createDraft, getDraft, updateDraft, type Draft } from "~/lib/drafts.server";
-import { applyPastedFrontmatter, formString, readEntryForm } from "~/lib/entry-form.server";
+import { applyPastedFrontmatter, formString, readDraftForm, readEntryForm } from "~/lib/entry-form.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { MarkdownBusyError } from "~/lib/markdown-budget.server";
 import { parseIdOrNull } from "~/lib/params.server";
@@ -59,28 +59,28 @@ export async function action({ request }: Route.ActionArgs) {
     // Clearing a writing surface never erases the saved copy.
     if (!(kind === "topic" && raw.title.trim()) && !raw.body.trim()) return json({ skipped: true });
     const inputOf = async (fields: FormData) => {
-      const values = readEntryForm(fields);
+      const { asIntroduction, ...values } = readDraftForm(fields);
       if (formString(form, "newTopic") === "1") {
         const pasted = await applyPastedFrontmatter(values, "topic", { defaultLang: defaultPostLang(profile), allowComplex: true });
         if (!pasted.ok) return pasted;
-        return { ...pasted, input: { ...pasted.input,
+        return { ...pasted, input: { ...pasted.input, asIntroduction,
           ...(villagesEnabled() && values.villageExplicit === false && pasted.input.village === undefined ? { village: null } : {}),
         } };
       }
       return { ok: true as const, input: {
-        title: values.title, body: values.body, lang: values.lang, asksStance: values.asksStance,
+        title: values.title, body: values.body, lang: values.lang, asksStance: values.asksStance, asIntroduction,
         ...(kind === "reply" ? { stanceTag: recovery || source?.threadAsksStance ? values.stanceTag : undefined } : {}),
         ...(villagesEnabled() ? { village: values.villageExplicit === false ? null : values.village } : {}),
       } };
     };
     const parsed = await inputOf(form);
     if (!parsed.ok) return json({ error: parsed.error }, 400);
-    const input = parsed.input;
-    const resultOf = (draft: Pick<Draft, "id" | "version" | "title" | "body" | "lang" | "asksStance">) => ({ ...draft,
+    const { asIntroduction, ...input } = parsed.input;
+    const resultOf = (draft: Pick<Draft, "id" | "version" | "title" | "body" | "lang" | "asksStance" | "asIntroduction">) => ({ ...draft,
       signingView: signingViewToken({ userId: user.id, kind: "draft", id: draft.id, version: String(draft.version), title: draft.title, body: draft.body, lang: draft.lang }),
     });
-    const matches = (candidate: typeof input, draft: Draft) => titleOrNull(kind === "reply" ? null : candidate.title) === draft.title
-      && candidate.body === draft.body && candidate.lang === draft.lang && candidate.asksStance === draft.asksStance
+    const matches = (candidate: typeof parsed.input, draft: Draft) => titleOrNull(kind === "reply" ? null : candidate.title) === draft.title
+      && candidate.body === draft.body && candidate.lang === draft.lang && candidate.asksStance === draft.asksStance && candidate.asIntroduction === draft.asIntroduction
       && (!("stanceTag" in candidate) || candidate.stanceTag === undefined || candidate.stanceTag === draft.stanceTag)
       && (!("aiAssistance" in candidate) || candidate.aiAssistance === draft.aiAssistance)
       && (!("village" in candidate) || candidate.village === undefined || (candidate.village || null) === (draft.village ?? null));
@@ -90,8 +90,8 @@ export async function action({ request }: Route.ActionArgs) {
       const limit = await hitMemberLimit(db, "draft-autosave", user.id);
       if (!limit.allowed) return json({ error: "rate_limited" }, 429, rateLimitHeaders(limit));
       if (formString(form, "fork") !== "1") {
-        const saved = await updateDraft(db, user.id, source.id, input, { expectedVersion: expected, skipUnchanged: true });
-        if (saved.ok) return json(resultOf({ id: source.id, version: saved.version!, title: kind === "topic" ? titleOrNull(input.title) : null, body: input.body, lang: input.lang as Draft["lang"], asksStance: input.asksStance }));
+        const saved = await updateDraft(db, user.id, source.id, input, { asIntroduction, expectedVersion: expected, skipUnchanged: true });
+        if (saved.ok) return json(resultOf({ id: source.id, version: saved.version!, title: kind === "topic" ? titleOrNull(input.title) : null, body: input.body, lang: input.lang as Draft["lang"], asksStance: input.asksStance, asIntroduction }));
         if (saved.error !== "draft_conflict") return json({ error: saved.error }, saved.error === "not_found" ? 404 : 400);
         const latest = await getDraft(db, user.id, source.id);
         if (!latest) return json({ error: "not_found" }, 404);
@@ -102,7 +102,7 @@ export async function action({ request }: Route.ActionArgs) {
           const prior = await inputOf(previous);
           previousMatches = prior.ok && matches(prior.input, latest);
         } catch { /* An absent or damaged device record is not proof of a previous save. */ }
-        if (matches(input, latest)) return json(resultOf(latest));
+        if (matches(parsed.input, latest)) return json(resultOf(latest));
         return json({ error: "draft_conflict", latest: resultOf(latest), previousMatches }, 409);
       }
     }
@@ -110,7 +110,7 @@ export async function action({ request }: Route.ActionArgs) {
     if (!limit.allowed) return json({ error: "rate_limited" }, 429, rateLimitHeaders(limit));
     const created = recovery ? await db.transaction(async tx => {
       if (recovery.altOf !== null && !input.asksStance) return { ok: false as const, error: "invalid_alt_of" as const };
-      const copy = await createDraft(tx, user.id, { ...input, kind, threadId: recovery.threadId, parentId: recovery.parentId, altOf: null, aiAssistance: recovery.aiAssistance }, { responseTo: recovery.responseTo });
+      const copy = await createDraft(tx, user.id, { ...input, kind, threadId: recovery.threadId, parentId: recovery.parentId, altOf: null, aiAssistance: recovery.aiAssistance }, { asIntroduction, responseTo: recovery.responseTo });
       // As with a conflict copy, preserve the authenticated immutable link even
       // if its question is unreadable. Publication still checks that question.
       if (copy.ok) await tx.update(drafts).set({ altOf: recovery.altOf, clientId: recovery.clientId, clientName: recovery.clientName, clientUri: recovery.clientUri, clientUpdatedAt: recovery.clientUpdatedAt ? new Date(recovery.clientUpdatedAt) : null }).where(eq(drafts.id, copy.id));
@@ -123,7 +123,7 @@ export async function action({ request }: Route.ActionArgs) {
       const copy = await createDraft(tx, user.id, { ...input, kind,
         threadId: row.threadId, parentId: row.parentId, altOf: null, aiAssistance: row.aiAssistance,
         ...(villagesEnabled() && kind === "topic" ? { village: input.village === undefined ? source.village : input.village } : {}),
-      }, { responseTo: row.responseTo });
+      }, { asIntroduction, responseTo: row.responseTo });
       // An existing draft can retain an unreadable original. Copy that immutable link;
       // publication still checks readability and the editor still offers unlinking.
       // The new web copy retains AI review metadata, without granting the API client access to it.
@@ -133,9 +133,9 @@ export async function action({ request }: Route.ActionArgs) {
         clientUpdatedAt: row.clientUpdatedAt ?? (row.via === "api" ? row.updatedAt : null),
       }).where(eq(drafts.id, copy.id));
       return copy;
-    }) : await createDraft(db, user.id, { kind, ...input }, { responseTo: formString(form, "newTopic") === "1" ? responseIdFromForm(form) : null });
+    }) : await createDraft(db, user.id, { kind, ...input }, { asIntroduction, responseTo: formString(form, "newTopic") === "1" ? responseIdFromForm(form) : null });
     if (!created.ok) return json({ error: created.error }, created.error === "not_found" ? 404 : 400);
-    return json({ ...resultOf({ id: created.id, version: 1, title: kind === "topic" ? titleOrNull(input.title) : null, body: input.body, lang: input.lang as Draft["lang"], asksStance: input.asksStance }), copied: source !== null || recovering });
+    return json({ ...resultOf({ id: created.id, version: 1, title: kind === "topic" ? titleOrNull(input.title) : null, body: input.body, lang: input.lang as Draft["lang"], asksStance: input.asksStance, asIntroduction }), copied: source !== null || recovering });
   } catch (error) {
     if (error instanceof MarkdownBusyError) return json({ error: "busy" }, 503, { "Retry-After": "1" });
     throw error;

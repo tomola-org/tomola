@@ -1,4 +1,4 @@
-export type AutosavedDraft = { id: number; version: number; title: string | null; body: string; lang: string; asksStance: boolean; signingView: string; copied?: boolean };
+export type AutosavedDraft = { id: number; version: number; title: string | null; body: string; lang: string; asksStance: boolean; asIntroduction: boolean; signingView: string; copied?: boolean };
 export type AutosaveRequest = { pending?: Promise<AutosavedDraft | null>; leaving?: boolean };
 
 // Writing tools and the departure guard share the writing surface's serialized save.

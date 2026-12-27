@@ -141,12 +141,12 @@ export async function action({ request }: Route.ActionArgs) {
       if (linked) {
         const input = preview && villagesEnabled() && raw.villageExplicit === false && pasted.input.village === undefined
           ? { ...pasted.input, village: null } : pasted.input;
-        const updated = await updateDraft(db, user.id, linked.id, input, { expectedVersion: linked.version, ...(preview ? { preview: true, skipUnchanged: true } : {}) });
+        const updated = await updateDraft(db, user.id, linked.id, input, { asIntroduction: values.intro, expectedVersion: linked.version, ...(preview ? { preview: true, skipUnchanged: true } : {}) });
         if (updated.ok) throw redirect(preview ? `/drafts/${linked.id}/preview` : `/drafts/${linked.id}?saved=1`);
         if (updated.error === "draft_conflict") return data({ error: "draft_conflict", previewFailed: preview, values }, { status: 409 });
         if (preview || updated.error !== "not_found") return fail(updated.error);
       }
-      const draft = await createDraft(db, user.id, { kind: "topic", ...pasted.input }, { responseTo: responsePostId(new URL(request.url).searchParams), preview });
+      const draft = await createDraft(db, user.id, { kind: "topic", ...pasted.input }, { asIntroduction: values.intro, responseTo: responsePostId(new URL(request.url).searchParams), preview });
       if (draft.ok) {
         // The draft screen says it was saved (it is a screen of its own, and a first save is not otherwise told).
         throw redirect(preview ? `/drafts/${draft.id}/preview` : `/drafts/${draft.id}?saved=1`);
@@ -156,7 +156,7 @@ export async function action({ request }: Route.ActionArgs) {
     // Publishing counts against the topic limit; saving a draft does not.
     const rate = await hitMemberLimit(db, "topic", user.id);
     const rateLimited = () => data({ error: "rate_limited", values }, { status: 429, headers: rateLimitHeaders(rate) });
-    if (!rate.allowed && !await hasRecentSubmissionBody(db, user.id, "topic", possiblePastedBodies(raw.body))) return rateLimited();
+    if (!rate.allowed && !await hasRecentSubmissionBody(db, user.id, "topic", possiblePastedBodies(raw.body), values.intro)) return rateLimited();
     const hasSupplement = Boolean(supplement.trim());
     const preparedSupplement = rate.allowed && hasSupplement ? await preparePostAiMaterial(supplement) : null;
     // The draft that "Write with AI" made is removed in the same transaction, so that a failure here cannot leave a post made and the form still sendable.

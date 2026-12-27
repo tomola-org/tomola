@@ -27,7 +27,7 @@ import { inScope, type Viewer } from "~/lib/roles.server";
 import { checkStanceAttributes, STANCE_TAGS, type StanceAttrError, type StanceTag } from "~/lib/stances";
 import { loadStanceAttrFacts, touchAltOriginal, touchQuestion } from "~/lib/questions.server";
 import { checkPagination, pageCount, REPLIES_PER_PAGE } from "~/lib/pagination";
-import { publicTopicPlace, rootTopic, rootTopicOn, undeletedTopic, visibleWithTopic } from "~/lib/visibility.server";
+import { listedAsArticle, publicTopicPlace, rootTopic, rootTopicOn, undeletedTopic, visibleWithTopic } from "~/lib/visibility.server";
 import { cursorTime, readingCondition } from "~/lib/reading-page.server";
 import { readingPage, type ReadingRequest, type ReadingPage } from "~/lib/reading-page";
 import { afterPageBoundary } from "~/lib/page-boundary.server";
@@ -83,7 +83,7 @@ export type EntryView = {
 };
 // replies holds the current page (page starts at 1), retaining deleted replies only when an undeleted child refers to them. replyCount counts all undeleted replies (entries.reply_count).
 // Pagination counts deleted replies too, matching Markdown order and boundaries. replyTotal counts all replies including deleted ones.
-export type Thread = { topic: EntryView; replies: EntryView[]; page: number; pageSize: number; pageCount: number; replyCount: number; replyTotal: number };
+export type Thread = { topic: EntryView; listedAsArticle: boolean; replies: EntryView[]; page: number; pageSize: number; pageCount: number; replyCount: number; replyTotal: number };
 export type TopicSummary = {
   id: number;
   // Hidden topic, included in listings only if this viewer may see it.
@@ -143,27 +143,28 @@ type CreateFailure<E extends string> = { ok: false; error: EntryError | E; villa
 
 const CREATE_DEDUPE_WINDOW_MS = 10 * 60 * 1000;
 
-function recentSubmissionScope(authorId: string, now: Date) {
+function recentSubmissionScope(authorId: string, now: Date, asIntroduction: boolean) {
   return and(
     eq(entries.authorId, authorId),
+    eq(entries.asIntroduction, asIntroduction),
     gte(entries.createdAt, new Date(now.getTime() - CREATE_DEDUPE_WINDOW_MS)),
     isNull(entries.deletedAt),
   );
 }
 
 // The posting limit only needs a candidate. Full matching still runs under the member write lock.
-export async function hasRecentSubmissionBody(db: Db, authorId: string, kind: "topic" | "reply", bodies: string[]) {
+export async function hasRecentSubmissionBody(db: Db, authorId: string, kind: "topic" | "reply", bodies: string[], asIntroduction = false) {
   const candidates = bodies.filter(body => !hasNul(body));
   if (candidates.length === 0) return false;
   const [row] = await db.select({ id: entries.id }).from(entries)
-    .where(and(recentSubmissionScope(authorId, new Date()), eq(entries.kind, kind), inArray(entries.body, candidates)))
+    .where(and(recentSubmissionScope(authorId, new Date(), asIntroduction), eq(entries.kind, kind), inArray(entries.body, candidates)))
     .limit(1);
   return row !== undefined;
 }
 
-function recentSubmission(tx: Tx, authorId: string, hash: string, now: Date, destination: SQL[]) {
+function recentSubmission(tx: Tx, authorId: string, hash: string, now: Date, destination: SQL[], asIntroduction = false) {
   return tx.select({ id: entries.id, createdAt: entries.createdAt }).from(entries)
-    .where(and(recentSubmissionScope(authorId, now), eq(entries.sourceHash, hash), ...destination))
+    .where(and(recentSubmissionScope(authorId, now, asIntroduction), eq(entries.sourceHash, hash), ...destination))
     .orderBy(desc(entries.createdAt), desc(entries.id))
     .limit(1);
 }
@@ -311,7 +312,7 @@ async function createTopicImplementation<E extends string>(
         sameNullable(entries.altOf, altOf),
         eq(entries.asksStance, asksStance),
         sameNullable(entries.langCode, langCode),
-      ]);
+      ], opts.asIntroduction);
       if (recent) {
         const error = await directSubmission.checkRepeat(tx);
         if (error) return { ok: false as const, error };
@@ -341,6 +342,7 @@ async function createTopicImplementation<E extends string>(
         aiAssistance: parsed.data.aiAssistance ?? null,
         via: opts.via ?? "web",
         asksStance,
+        asIntroduction: opts.asIntroduction,
         altOf,
         authorArea: await authorAreaOf(tx, authorId),
         ...(villageId === null ? {} : { villageId }),
@@ -1084,16 +1086,17 @@ export async function getThread(
 ): Promise<Thread | null> {
   const paging = checkPagination(opts, REPLIES_PER_PAGE);
   const [topic] = await db
-    .select({ ...viewColumns, replyCount: entries.replyCount })
+    .select({ ...viewColumns, replyCount: entries.replyCount, listed: listedAsArticle().mapWith(Boolean) })
     .from(entries)
     .leftJoin(profiles, eq(profiles.userId, entries.authorId))
     .where(and(eq(entries.id, threadId), undeletedTopic(), publicTopicPlace()));
   if (!topic) return null;
-  const { replyCount, ...topicRow } = topic;
+  const { replyCount, listed, ...topicRow } = topic;
   const { replies, replyTotal } = await readThreadReplyPage(db, threadId, paging, viewColumns, opts);
   const [topicView, ...replyViews] = await viewsWithHtml(db, [{ ...topicRow, visibility: entryVisibility(topicRow, opts.viewer) }, ...replies], opts.viewer);
   return {
     topic: topicView,
+    listedAsArticle: listed,
     replies: replyViews,
     page: paging.page,
     pageSize: paging.limit,
@@ -1181,6 +1184,7 @@ export async function listTopics(
   const offset = (page - 1) * pagination.limit;
   const created = opts.order === "created";
   const conditions: Array<SQL | undefined> = [eq(entries.kind, "topic"), isNull(entries.deletedAt), visibleTo(opts.viewer), publicTopicPlace()];
+  if (scope.kind !== "followed") conditions.push(listedAsArticle());
   // Questions-only filter (?asks=1).
   if (opts.asksOnly) conditions.push(eq(created ? entries.asksStance : topicListingStats.asksStance, true));
   // Long posts only (a topic with a title; see app/lib/long-post.ts). A topic without a title is a short remark.

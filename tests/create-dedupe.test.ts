@@ -177,6 +177,19 @@ it("keeps response notifications on the first topic", async () => {
   expect(await state()).toEqual(afterFirst);
 });
 
+it.each([true, false])("separates identical posts by publication choice (introduction first: %s)", async introFirst => {
+  const form = { body: `Same writing in two places: ${introFirst}`, lang: "en" };
+  const submit = (intro: boolean) => submitTopic(intro ? { ...form, intro: "1" } : form);
+  const first = postedId(await submit(introFirst));
+  const second = postedId(await submit(!introFirst));
+  expect(second).not.toBe(first);
+  expect(postedId(await submit(introFirst))).toBe(first);
+  expect(postedId(await submit(!introFirst))).toBe(second);
+  expect(await entryRows("topic", form.body)).toHaveLength(2);
+  const [profile] = await h.db.select().from(profiles).where(eq(profiles.userId, writer));
+  expect(profile.introEntryId).toBe(introFirst ? first : second);
+});
+
 it("keeps the original introduction and supplement on a repeat", async () => {
   const form = { title: "Introduction", body: "This is my introduction.", lang: "en" };
   const parseStartingAt: number[] = [];
@@ -186,7 +199,7 @@ it("keeps the original introduction and supplement on a repeat", async () => {
     return parse(...args);
   });
   queries.length = 0;
-  const first = await submitTopic({ ...form, aiMaterial: "Original supplement." });
+  const first = await submitTopic({ ...form, intro: "1", aiMaterial: "Original supplement." });
   const id = postedId(first);
   expect(parseStartingAt).toHaveLength(1);
   expect(queries.slice(0, parseStartingAt[0]).some(query => /^begin\b/i.test(query))).toBe(false);

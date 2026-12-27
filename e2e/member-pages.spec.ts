@@ -4,7 +4,7 @@ import { expect, request, type BrowserContext, type Page } from "@playwright/tes
 import { test } from "./editor-fixture";
 import { useMember, clientHeaders, enMessages as en, openUserMenu, state, messageTitleField as titleField, waitForFormReady } from "./helpers";
 
-// One member's introduction, its ordinary post, current author links, stable mentions, and the seeded member's topic pagination.
+// One member's introduction, its original post, current author links, stable mentions, and the seeded member's topic pagination.
 test.describe.configure({ mode: "serial" });
 const MEMBER = "member_profile";
 const RENAMED = "member_profile_new";
@@ -80,11 +80,11 @@ test("the introduction default and question choice are mutually exclusive, and p
   await expect(owner.getByRole("button", { name: en.intro_unset, exact: true })).toBeVisible();
 });
 
-test("the own page shows the introduction; unset and set preserve its post and original-language row", async () => {
+test("the member page shows the introduction once and returns its original-language row when unset", async () => {
   await ownPage();
   await expect(owner.getByRole("heading", { name: en.member_page_intro_heading, exact: true })).toBeVisible();
   await expect(owner.locator('main section[id^="p-"] .longread')).toContainText(BODY);
-  await expect(owner.locator('#posts span[lang="en"]')).toHaveText(enMessages.language_name_en);
+  await expect(owner.locator("#posts").getByRole("link", { name: TITLE, exact: true })).toHaveCount(0);
   await expectMemberPageOnly(owner);
   await owner.getByRole("link", { name: en.card_open, exact: true }).click();
   await expect(owner).toHaveURL(new RegExp(`${topicPath}(?:\\?sl=[\\w-]+)?$`));
@@ -93,6 +93,7 @@ test("the own page shows the introduction; unset and set preserve its post and o
   await ownPage();
   await expect(owner.getByRole("heading", { name: en.member_page_intro_heading, exact: true })).toHaveCount(0);
   await expect(owner.getByRole("link", { name: en.member_page_write_intro, exact: true })).toBeVisible();
+  await expect(owner.locator('#posts span[lang="en"]')).toHaveText(enMessages.language_name_en);
   await owner.locator("#posts").getByRole("link", { name: TITLE, exact: true }).click();
   await expect(owner.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
   await owner.getByRole("button", { name: en.intro_set, exact: true }).click();

@@ -44,6 +44,9 @@ test("members discover introductions through welcome and member pages while anon
     await expect(writer).toHaveURL(/\/t\/\d+(?:\?.*)?$/);
     const topicPath = new URL(writer.url()).pathname;
     const topicId = topicPath.split("/").at(-1)!;
+    await writer.goto("/?scope=all&order=created");
+    await expect(writer.locator(".topic-row").first()).toBeVisible();
+    await expect(writer.locator(`#q-${topicId}`)).toHaveCount(0);
     for (const page of [writer, other]) {
       await page.goto(`/u/${handle}`);
       await expect(page.getByRole("link", { name: en.introductions_read, exact: true })).toBeVisible();

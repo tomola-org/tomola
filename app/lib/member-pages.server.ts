@@ -78,7 +78,9 @@ export async function loadMemberPageContent(db: Db, member: MemberPageIdentity, 
   const personalPage = pageNumber(opts.personalReading?.page ?? opts.personalPage);
   // Dedicated projection: no reaction counts, distributions or viewer stances are loaded.
   const personal = villagesEnabled() ? await personalVillage(db, member.userId) : null;
-  const condition = and(eq(entries.authorId, member.userId), eq(entries.kind, "topic"), isNull(entries.deletedAt), isNull(entries.hiddenAt), publicTopicPlace());
+  // Only the current, eligible introduction is already shown above both lists.
+  const condition = and(eq(entries.authorId, member.userId), eq(entries.kind, "topic"), isNull(entries.deletedAt), isNull(entries.hiddenAt), publicTopicPlace(),
+    member.introEntryId === null ? undefined : or(ne(entries.id, member.introEntryId), eq(entries.asksStance, true)));
   const readRows = (own: boolean, page: number, reading?: ReadingRequest) => db.select({ cursorTime: cursorTime(entries.createdAt), id: entries.id, lang: entries.lang, title: entries.title, body: entries.body, sourceHash: entries.sourceHash, createdAt: entries.createdAt, village: villages })
     .from(entries).leftJoin(villages, eq(villages.id, entries.villageId))
     .where(and(condition, readingCondition([entries.createdAt, entries.id], reading), personal ? own ? eq(entries.villageId, personal.id) : or(isNull(entries.villageId), ne(entries.villageId, personal.id)) : undefined))

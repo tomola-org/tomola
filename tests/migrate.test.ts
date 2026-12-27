@@ -86,6 +86,37 @@ describe.skipIf(!REAL_PG_URL)("pnpm db:migrate on PostgreSQL (TEST_DATABASE_URL)
     expect(await appliedMigrations(s.url)).toBe(journalCount());
   });
 
+  it("marks only authors' selected introductions and accepts older writes", { timeout: 60_000 }, async () => {
+    const s = await createScratchDb({ migrate: false });
+    scratch.push(s);
+    const client = await s.admin();
+    const old = migrationsBefore("introduction_posts");
+    try { await migrate(drizzle({ client }), { migrationsFolder: old }); }
+    finally { fs.rmSync(old, { recursive: true, force: true }); }
+    const db = await s.open();
+    await addHistoricalMember(db, "writer", "writer");
+    await addHistoricalMember(db, "reader", "reader");
+    const post = (body: string) => client.query("insert into entries (author_id, kind, body, lang) values ('writer', 'topic', $1, 'en') returning id", [body]);
+    const draft = () => client.query("insert into drafts (author_id, kind, body, lang) values ('writer', 'topic', 'Unfinished', 'en')");
+    const selected = await post("Selected");
+    const foreign = await post("Selected by someone else");
+    await post("Unselected");
+    await draft();
+    await client.query("update profiles set intro_entry_id = $1 where user_id = 'writer'", [selected.rows[0].id]);
+    await client.query("update profiles set intro_entry_id = $1 where user_id = 'reader'", [foreign.rows[0].id]);
+
+    await migrateDatabase({ kind: "pg", url: s.url });
+    await post("Older client");
+    await draft();
+    expect((await client.query("select body, as_introduction from entries order by id")).rows).toEqual([
+      { body: "Selected", as_introduction: true },
+      { body: "Selected by someone else", as_introduction: false },
+      { body: "Unselected", as_introduction: false },
+      { body: "Older client", as_introduction: false },
+    ]);
+    expect((await client.query("select as_introduction from drafts")).rows).toEqual([{ as_introduction: false }, { as_introduction: false }]);
+  });
+
   it("adds upload tickets to a populated schema without changing existing credentials", { timeout: 60_000 }, async () => {
     const s = await createScratchDb({ migrate: false });
     scratch.push(s);

@@ -206,7 +206,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   const interactive = !indexingSite || (request.method !== "HEAD" && !isbot(agent) && !isAiCrawler(agent));
   const publicPage = topicVisible && !replies.some(r => r.visibility === "hidden")
     && (thread.page === 1 || replies.some(r => r.visibility === "visible"));
-  const indexVersions = indexingOrigin && publicPage && isTopicIndexQuery(url.searchParams)
+  const indexVersions = indexingOrigin && publicPage && thread.listedAsArticle && isTopicIndexQuery(url.searchParams)
     ? loadTopicIndexVersions(db, [{ ...topic, hasTitle: topic.title !== null }]).then(versions => versions.get(id))
     : null;
   // Return only fields needed by the UI, without raw body.

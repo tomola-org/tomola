@@ -89,6 +89,7 @@ describe("member-page read boundaries", () => {
       expect(loaded).toMatchObject({ name: null, hasDisplayName: false, reported: false });
       expect(loaded.own).toBe(as === "author_member");
       expect(loaded.intro?.id).toBe(introId);
+      expect(loaded.topics.map(topic => topic.id)).not.toContain(introId);
       expect(Object.keys(loaded.intro!).sort()).toEqual(["display", "headline", "html", "id", "lang", "title"]);
       for (const topic of loaded.topics) {
         expect(Object.keys(topic).sort()).toEqual(["createdAtISO", "id", "lang", "title"]);
@@ -101,7 +102,7 @@ describe("member-page read boundaries", () => {
       for (const id of Object.values(h.ids)) expect(serialized).not.toContain(id);
       const html = await renderPage(loaded);
       expect(html).toMatch(/<span\b[^>]*lang="ja"[^>]*>日本語<\/span>/);
-      expect(html).toContain("Introduction secret-free body.");
+      expect(html.replace(/<[^>]*>/g, "").match(/Introduction secret-free body\./g)).toHaveLength(1);
       expect(html).toContain(`href="/t/${plainId}"`);
       expect(html).toContain('href="/introductions"');
       expect(html).not.toMatch(/aria-pressed|data-position|name="position"|\/stance(?:\?|"|<)|\/vote/);

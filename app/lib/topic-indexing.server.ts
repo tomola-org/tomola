@@ -13,9 +13,9 @@ import type { IndexableVersion } from "~/lib/search-indexing.server";
 import { SHARE_LANG_PARAM } from "~/lib/share-language";
 import { STANCE_TAGS } from "~/lib/stances";
 import { translationRank } from "~/lib/translation-rank.server";
-import { publicTopicPlace, undeletedTopic } from "~/lib/visibility.server";
+import { listedAsArticle, publicTopicPlace, undeletedTopic } from "~/lib/visibility.server";
 
-export const publicIndexTopic = () => and(undeletedTopic(), isNull(entries.hiddenAt), publicTopicPlace())!;
+export const publicIndexTopic = () => and(undeletedTopic(), listedAsArticle(), isNull(entries.hiddenAt), publicTopicPlace())!;
 
 // Parameters unrelated to the view (including campaign links) disappear
 // from the canonical URL. A share or reading hint alone is a separate view.

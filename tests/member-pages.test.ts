@@ -150,10 +150,13 @@ describe("member pages", () => {
     expect(page.intro?.html).toContain("続き");
     expect(page.intro?.display).toMatchObject({ shown: "translation", pending: false });
     expect(page.intro?.display.translation?.html).toContain("Rest");
-    expect(page.topics[0]).toMatchObject({ lang: "ja", title: { lang: "en", text: "Introduction complete", fromBody: true } });
+    expect(page.topics).toEqual([]);
     expect((await loadMemberPageContent(db, await member(db), { ...opts, forceOriginal: new Set([id]) })).intro?.display.shown).toBe("original");
     expect((await loadMemberPageContent(db, await member(db), { ...read, forceTranslation: new Set([id]) })).intro?.display.shown).toBe("translation");
     expect((await loadMemberPageContent(db, await member(db), read)).intro?.display.shown).toBe("original");
+    await setIntroduction(db, "owner", null);
+    const unfeatured = await loadMemberPageContent(db, await member(db), opts);
+    expect(unfeatured.topics[0]).toMatchObject({ id, lang: "ja", title: { lang: "en", text: "Introduction complete", fromBody: true } });
   });
 
   it("rebuilds introduction HTML from saved mention destinations after rename and name reuse", async () => {
