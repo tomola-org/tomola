@@ -109,7 +109,7 @@ export function EntryFields({
       <details data-writing-tips hidden={richActive} className="space-y-2 ui-help text-muted-foreground">
         <summary className="cursor-pointer ui-meta">{m.writing_tips()}</summary>
         <FieldDescription>{m.writing_math_help()}</FieldDescription>
-        <FieldDescription className="whitespace-pre-line">{m.writing_details_help()}</FieldDescription>
+        <FieldDescription className="whitespace-pre-line">{m.writing_details_help({ open: "{open}" })}</FieldDescription>
         <FieldDescription>{m.related_link_help()}</FieldDescription>
         {writingHelp}
         <FieldDescription><a href={WRITING_PATH} target="_blank" rel="noreferrer" className="underline">{m.writing_guide_title()}</a></FieldDescription>

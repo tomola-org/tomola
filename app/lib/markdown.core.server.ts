@@ -57,7 +57,8 @@ const sanitizeSchema: SanitizeOptions = {
 // 15: refresh source HTML for motion-aware display decoration.
 // 16: mark standalone YouTube links in saved post bodies and translations.
 // 17: regenerate any saved YouTube card markup as link markers.
-export const RENDER_VERSION = 17;
+// 18: details containers marked {open} start expanded.
+export const RENDER_VERSION = 18;
 
 const DEFAULT_ID_PREFIX = "user-content-";
 
@@ -196,7 +197,7 @@ function remarkDetails(options: { lang?: string }) {
         const label = node.children?.[0]?.data?.directiveLabel ? node.children?.shift() : undefined;
         const children = label && "children" in label ? labelText(label.children as MarkdownNode[]) : [];
         const summary = { type: "paragraph", data: { hName: "summary" }, children: children.length ? children : [{ type: "text", value: m.md_details({}, { locale }) || "Details" }] } as const;
-        node.data = { ...node.data, hName: "details", hProperties: {} };
+        node.data = { ...node.data, hName: "details", hProperties: node.data?.detailsOpen ? { open: true } : {} };
         node.children?.unshift(summary as unknown as MarkdownNode);
       }
       node.children?.forEach(walk);
@@ -262,7 +263,7 @@ export function inspectDraftRendering(markdown: string, lang: string) {
   const inspect = (node: MarkdownNode) => {
     const reason = node.data?.detailsIssue;
     if (reason && issues.length <= MAX_DRAFT_ISSUES) {
-      const messages = { name: "Only details containers are supported.", unclosed: "The container has no explicit closing line.", attributes: "Container attributes are not supported.", depth: "Only two levels of details containers are supported.", summary_footnote: "A footnote reference in a summary is displayed as literal text. Move the reference to the body to show its note." };
+      const messages = { name: "Only details containers are supported.", unclosed: "The container has no explicit closing line.", attributes: "The only supported container attribute is {open}.", depth: "Only two levels of details containers are supported.", summary_footnote: "A footnote reference in a summary is displayed as literal text. Move the reference to the body to show its note." };
       add("details_literal", node as HastNode, reason === "summary_footnote" ? messages[reason] : `${messages[reason]} Only the delimiter lines are displayed as literal text; the body renders normally.`, reason);
     }
     if ("children" in node) (node.children as MarkdownNode[]).forEach(inspect);

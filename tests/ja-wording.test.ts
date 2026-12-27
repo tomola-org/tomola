@@ -62,6 +62,6 @@ describe("versions", () => {
     expect(system({}, "other", "en")).toContain(":::details[");
   });
   it("records the current version of each request kind", () => {
-    expect([PROMPT_VERSION, CHAT_PROMPT_VERSION, VILLAGE_PROMPT_VERSION]).toEqual(["translate-v16", "chat-v4", "village-v2"]);
+    expect([PROMPT_VERSION, CHAT_PROMPT_VERSION, VILLAGE_PROMPT_VERSION]).toEqual(["translate-v17", "chat-v4", "village-v2"]);
   });
 });

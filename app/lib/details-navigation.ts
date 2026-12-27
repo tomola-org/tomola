@@ -25,8 +25,8 @@ function reveal(body: HTMLDivElement, hash: string): number | undefined {
 }
 
 export function useDetailsNavigation(bodyRef: RefObject<HTMLDivElement | null>, html: string, initialized?: Set<number>, entryId = 0) {
-  const available = html.includes("<details>");
-  const [allOpen, setAllOpen] = useState(false);
+  const available = /<details[ >]/.test(html);
+  const [allOpen, setAllOpen] = useState(() => available && !html.includes("<details>"));
   // Initial fragment navigation belongs to mounting, not body replacements.
   useEffect(() => {
     if (initialized?.has(entryId)) return;

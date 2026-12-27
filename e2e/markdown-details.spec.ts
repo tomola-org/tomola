@@ -208,6 +208,27 @@ test("writing warns about literal containers without eagerly fetching the gramma
   await expect(page.getByRole("status").filter({ hasText: "a footnote reference in a summary" })).toContainText("Line 1");
 });
 
+test("a section marked {open} starts expanded and can be closed, with and without JavaScript", async ({ page, browser }) => {
+  await useMember(page, "details_open@example.com");
+  await publish(page, "Before.\n\n:::details[Supplement]{open}\n\nShown first.\n\n:::\n\nAfter.");
+  await page.reload();
+  await waitForClientRoute(page);
+  const article = page.locator("[data-reading-body]").first();
+  await expect(article.locator("details")).toHaveAttribute("open", "");
+  await expect(article.getByText("Shown first.", { exact: true })).toBeVisible();
+  await expect(article).not.toContainText("{open}");
+  await page.getByRole("button", { name: en.details_close_all, exact: true }).click();
+  await expect(article.getByText("Shown first.", { exact: true })).toBeHidden();
+  await page.getByRole("button", { name: en.details_open_all, exact: true }).click();
+  await expect(article.getByText("Shown first.", { exact: true })).toBeVisible();
+  const context = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() });
+  try {
+    const native = await context.newPage();
+    await native.goto(page.url());
+    await expect(native.locator("[data-reading-body]").first().getByText("Shown first.", { exact: true })).toBeVisible();
+  } finally { await context.close(); }
+});
+
 test("native details remain operable without JavaScript", async ({ page, browser }) => {
   await useMember(page, "details_native@example.com");
   await publish(page, source);

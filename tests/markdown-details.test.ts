@@ -46,6 +46,15 @@ describe("bounded Markdown details", () => {
     expect(renderMarkdown(fold("本文", ""), { lang: "ja" })).toContain("<summary>くわしく</summary>");
   });
 
+  it.each([
+    [":::details[Title]{open}\n\nBody\n\n:::", "<details open><summary>Title</summary><p>Body</p></details>"],
+    [":::details{open}\nBody\n:::", "<details open><summary>Details</summary><p>Body</p></details>"],
+    ["::::details[Outer]\n:::details[Inner]{open}\nBody\n:::\n::::", "<details><summary>Outer</summary><details open><summary>Inner</summary><p>Body</p></details></details>"],
+  ])("starts a container marked {open} expanded: %s", (source, expected) => {
+    expect(renderMarkdown(source).replaceAll("\n", "")).toBe(expected);
+    expect(inspectDraftRendering(source, "en").issues).toEqual([]);
+  });
+
   it("uses the standard colon fence lengths for nesting and closing", () => {
     expect(renderMarkdown("::::details[Outer]\n:::details[Inner]\nBody\n:::\n:::::" ).match(/<details>/g)).toHaveLength(2);
     const unclosed = "::::details[Title]\nBody\n:::";
@@ -86,6 +95,8 @@ describe("bounded Markdown details", () => {
     [":::details[Title]\nBody\n\n## Following\n\nVisible", "unclosed"],
     [":::details[Title]{#evil .c open name=n}\nBody\n:::", "attributes"],
     [":::details[Title]{}\nBody\n:::", "attributes"],
+    [":::details[Title]{open=\"x\"}\nBody\n:::", "attributes"],
+    [":::details[Title]{open .c}\nBody\n:::", "attributes"],
   ])("keeps rejected delimiter lines literal and reports why: %s", (source, reason) => {
     const html = renderMarkdown(source + "\n\nAfter");
     expect(html).not.toContain("<details");
@@ -98,7 +109,7 @@ describe("bounded Markdown details", () => {
   });
 
   it.each(["name", "unclosed", "attributes", "depth"])("renders rich body blocks inside rejected containers: %s", reason => {
-    const opening = reason === "name" ? ":::unknown[**Title**]" : reason === "attributes" ? ":::details[Title]{open}" : ":::details[Title]";
+    const opening = reason === "name" ? ":::unknown[**Title**]" : reason === "attributes" ? ":::details[Title]{.wide}" : ":::details[Title]";
     const content = "## Following\n\nVisible *emphasis*.\n\n$$\nx^2\n$$\n\n| A | B |\n| - | - |\n| C | D |\n\n```text\nCode\n```\n\nRef[^n].\n\n[^n]: Note.";
     let source = opening + "\n\n" + content + (reason === "unclosed" ? "" : "\n:::");
     if (reason === "depth") source = fold(fold(source, "Second", 4), "First", 5);
@@ -110,7 +121,7 @@ describe("bounded Markdown details", () => {
   });
 
   it("does not overwrite a retained diagnostic when later issues exceed the limit", () => {
-    const source = Array.from({ length: MAX_DRAFT_ISSUES + 1 }, () => ":::unknown[Title]\nBody\n:::").join("\n\n") + "\n\n:::details[Title]{open}\nBody\n:::";
+    const source = Array.from({ length: MAX_DRAFT_ISSUES + 1 }, () => ":::unknown[Title]\nBody\n:::").join("\n\n") + "\n\n:::details[Title]{.wide}\nBody\n:::";
     const issues = inspectDraftRendering(source, "en").issues;
     // One extra issue lets the draft service report truncation.
     expect(issues).toHaveLength(MAX_DRAFT_ISSUES + 1);
@@ -118,7 +129,7 @@ describe("bounded Markdown details", () => {
   });
 
   it("keeps following blocks outside rejected explicitly closed containers", () => {
-    for (const opening of [":::unknown[Title]", ":::details[Title]{open}"]) {
+    for (const opening of [":::unknown[Title]", ":::details[Title]{.wide}"]) {
       const html = renderMarkdown(opening + "\nBody\n:::\n\n## Following\n\nVisible", { idPrefix: "p-1-" });
       expect(html).toContain('<h2 id="p-1-h-1">Following</h2>\n<p>Visible</p>');
     }
@@ -166,6 +177,7 @@ describe("bounded Markdown details", () => {
   it.each([
     ":::unknown[Title]{open}\nBody\n:::",
     ":::details[Unclosed]\nBody",
+    ":::details[Title]{open}\nBody\n:::",
     "- Item\n\n  :::details[Title]\n  Body\n  :::",
     "> :::details[Title]\n> Body\n> :::",
     "> :::details[Title]\n>Body\n> :::",
@@ -217,7 +229,7 @@ describe("translation details boundaries", () => {
     source.replace(":::details[Inner]\n", "").replace("Nested.\n:::", "Nested."),
     "Before.\n\n" + fold("Inside.", "Outer") + "\n\n" + fold("Nested.", "Inner") + "\n\nAfter.",
     source.replace("\n::::\n", "\n"),
-    source.replace("::::details[Outer]", "::::details[Outer]{open}"),
+    source.replace("::::details[Outer]", "::::details[Outer]{.wide}"),
   ])("hides boundary, count, nesting and validity changes: %s", translated => {
     const result = checkStructure(source, translated);
     expect(result.ok).toBe(false);
@@ -267,6 +279,11 @@ describe("translation details boundaries", () => {
     const a = "A\n\nB\n\n" + fold(block + "\n\nC") + "\n\nD";
     const b = "AB\n\n" + fold(block + "\n\nC1\n\nC2") + "\n\nD";
     expect(checkStructure(a, b).ok).toBe(true);
+  });
+  it("reports a lost or added {open} without hiding the translation", () => {
+    const open = fold("Inside.").replace("]", "]{open}");
+    expect(checkStructure(open, open).ok).toBe(true);
+    for (const [a, b] of [[open, fold("Inside.")], [fold("Inside."), open]]) expect(checkStructure(a, b).flags).toEqual([FLAG_STRUCTURE_MISMATCH]);
   });
   it("retries a moved boundary and withholds an output that still differs", async () => {
     const engine = { ...createFakeEngine(), translate: vi.fn(async () => ({ text: source.replace("\n::::\n", "\n"), model: "fixture", promptVersion: "fixture", inputTokens: 1, outputTokens: 1 })) };

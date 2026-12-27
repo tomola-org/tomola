@@ -21,12 +21,16 @@ export type MarkdownNode = {
   data?: {
     detailsSource?: string;
     detailsIssue?: DetailsIssueReason;
+    detailsOpen?: boolean;
     directiveLabel?: boolean;
     position?: { opening: Position; closing?: Position };
     hName?: string;
     hProperties?: Record<string, unknown>;
   };
 };
+
+// The only accepted attribute: `:::details[Summary]{open}` starts expanded.
+const OPEN_ATTRIBUTE = /\{open\}[ \t]*$/;
 
 // Select the container at the tokenizer boundary. Registering text/leaf
 // directives and undoing them later would lose literal colons and brackets.
@@ -47,11 +51,14 @@ export function registerMarkdownDetails(processor: Processor) {
       parent.children = parent.children?.map(node => {
         if (node.type === "containerDirective") {
           const raw = source.slice(node.position!.start.offset, node.position!.end.offset);
+          const opening = node.data?.position ? source.slice(node.data.position.opening.start.offset, node.data.position.opening.end.offset) : "";
+          // Compare the source as well: `{#id open}` and `{open="x"}` are not the bare form.
+          const open = OPEN_ATTRIBUTE.test(opening) && Object.keys(node.attributes ?? {}).join() === "open";
           const reason: DetailsIssueReason | undefined = node.name !== "details" ? "name"
             : !node.data?.position?.closing ? "unclosed"
-              : Object.keys(node.attributes ?? {}).length > 0 || /\}\s*$/.test(source.slice(node.data.position.opening.start.offset, node.data.position.opening.end.offset)) ? "attributes"
+              : !open && (Object.keys(node.attributes ?? {}).length > 0 || /\}\s*$/.test(opening)) ? "attributes"
                 : depth >= 2 ? "depth" : undefined;
-          node.data = { ...node.data, detailsSource: raw, detailsIssue: reason };
+          node.data = { ...node.data, detailsSource: raw, detailsIssue: reason, detailsOpen: open && !reason };
           if (reason) {
             // Retain the source wrapper for rich editing, but render only the
             // delimiters literally and keep the parsed body blocks intact.
@@ -130,6 +137,15 @@ function detailsShape(tree: MarkdownNode): FlowBlock[] {
   };
   walk(tree);
   return blocks;
+}
+
+// Whether each container starts expanded, in document order.
+export function sameDetailsOpen(source: unknown, translated: unknown): boolean {
+  const states = (node: MarkdownNode): boolean[] => [
+    ...(node.type === "containerDirective" && !node.data?.detailsIssue ? [!!node.data?.detailsOpen] : []),
+    ...(node.children ?? []).flatMap(states),
+  ];
+  return states(source as MarkdownNode).join() === states(translated as MarkdownNode).join();
 }
 
 const flowMarkers = new Set(["open", "close", "list", "/list", "listItem", "/listItem", "blockquote", "/blockquote"]);

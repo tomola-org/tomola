@@ -58,7 +58,7 @@ it("keeps title body context and terminology in their own sections", () => {
 it("versions post prompts together and preserves dedicated prompts", () => {
   for (const field of ["title", "body"] as const) {
     const req = { ...title, field };
-    expect(promptVersionOf(req)).toBe("translate-v16");
+    expect(promptVersionOf(req)).toBe("translate-v17");
     expect(promptVersionOf({ ...req, from: "other" })).toBe("translate-other-v4");
   }
   const modes: [Partial<TranslationRequest>, string][] = [
