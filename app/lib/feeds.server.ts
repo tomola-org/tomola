@@ -70,7 +70,7 @@ export async function loadFeedItems(db: Db, scope: FeedScope, lang: Lang | null,
       title,
       link: `${threadCanonical(topic.id)}${lang ? `?lang=${lang}` : ""}`,
       pubDate: topic.createdAt,
-      description: description ? previewText(await markdownToPlainText(bodyText), bodyLang) : "",
+      description: description ? previewText(await markdownToPlainText(bodyText, { outsideDetails: true }), bodyLang) : "",
       creator: selectDisplayName(names.get(topic.authorHandle), locale) ?? authorLabel(topic.authorHandle),
       ...(row.villageId && categories.get(row.villageId) ? { category: categories.get(row.villageId) } : {}),
     };

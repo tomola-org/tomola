@@ -14,6 +14,7 @@ type MdNode = {
   alt?: string | null;
   position?: { start: { offset?: number }; end: { offset?: number } };
   children?: MdNode[];
+  data?: object;
 };
 
 // An excerpt is a few hundred characters, so only the start of a post is parsed (a long post must not cost a full parse in a list of twenty results).
@@ -26,12 +27,12 @@ const BREAKING_TAG = /^<\/?(?:br|p|div|li|ul|ol|tr|td|th|table|h[1-6]|blockquote
 
 // Containers whose children are blocks (paragraphs, list items, table cells): a space goes between them. Inline containers (emphasis, links, headings)
 // must not get spaces inside, or a Japanese sentence with one bold word would come out split.
-const BLOCK_CONTAINERS = new Set(["root", "blockquote", "list", "listItem", "table", "tableRow"]);
+const BLOCK_CONTAINERS = new Set(["root", "blockquote", "list", "listItem", "table", "tableRow", "containerDirective"]);
 
 const DROPPED = new Set(["math", "definition", "footnoteDefinition", "footnoteReference", "thematicBreak"]);
 
-function collect(node: MdNode, source: string, out: string[]): void {
-  if (DROPPED.has(node.type)) return;
+function collect(node: MdNode, source: string, out: string[], skip?: (node: MdNode) => boolean): void {
+  if (DROPPED.has(node.type) || skip?.(node)) return;
   if (node.type === "html") {
     out.push(BREAKING_TAG.test((node.value ?? "").trimStart()) ? " " : "");
     return;
@@ -54,24 +55,45 @@ function collect(node: MdNode, source: string, out: string[]): void {
   }
   const separate = BLOCK_CONTAINERS.has(node.type);
   for (const child of node.children ?? []) {
-    collect(child, source, out);
+    collect(child, source, out, skip);
     if (separate) out.push(" ");
   }
 }
 
 // The clipped source of an excerpt, parsed (shared by the excerpts and the one-line headline of a topic without a title).
-function parseStart(markdownSource: string): { root: MdNode; source: string } {
-  let source = markdownSource.replace(/\r\n/g, "\n").slice(0, MAX_SOURCE_CHARS);
+function parseStart(markdownSource: string, max = MAX_SOURCE_CHARS): { root: MdNode; source: string } {
+  let source = markdownSource.replace(/\r\n/g, "\n").slice(0, max);
   // do not end in the middle of a surrogate pair
   if (/[\ud800-\udbff]$/.test(source)) source = source.slice(0, -1);
   return { root: markdown.parse(source), source };
 }
 
-export function markdownToPlainText(markdownSource: string): string {
-  const { root, source } = parseStart(markdownSource);
+// Why a container is not a collapsible section (set by the parser), or undefined when it is one.
+const detailsIssue = (node: MdNode) => (node.data as { detailsIssue?: string } | undefined)?.detailsIssue;
+
+function plainText(root: MdNode, source: string, skip?: (node: MdNode) => boolean): string {
   const out: string[] = [];
-  collect(root, source, out);
+  collect(root, source, out, skip);
   return out.join("").replace(/\s+/g, " ").trim();
+}
+
+// `outsideDetails` leaves out the collapsible sections (`:::details`), open ones too: a post may begin with one (a disclosure, a note on the terms), and a shared card or a feed
+// that introduces the post should start where its own text starts. A post with no text outside them keeps the text inside.
+export function markdownToPlainText(markdownSource: string, opts: { outsideDetails?: boolean } = {}): string {
+  const start = parseStart(markdownSource);
+  if (opts.outsideDetails) {
+    const clipped = markdownSource.length > MAX_SOURCE_CHARS;
+    // The cut can take away the closing line of a section, which then looks unclosed.
+    const outside = plainText(start.root, start.source, node => node.type === "containerDirective" && (!detailsIssue(node) || (clipped && detailsIssue(node) === "unclosed")));
+    if (outside !== "") return outside;
+    // A section longer than the parsed start: only then read on.
+    if (clipped) {
+      const whole = parseStart(markdownSource, markdownSource.length);
+      const later = plainText(whole.root, whole.source, node => node.type === "containerDirective" && !detailsIssue(node));
+      if (later !== "") return later;
+    }
+  }
+  return plainText(start.root, start.source);
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });

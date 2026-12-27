@@ -56,6 +56,31 @@ describe("markdownToPlainText", () => {
   });
 });
 
+describe("the text outside the collapsible sections", () => {
+  const note = (body: string, opening = ":::details[Interests]") => `${opening}\n\n${body}\n\n:::`;
+  const outside = (md: string) => markdownToPlainText(md, { outsideDetails: true });
+
+  it("separates the title of a section from its body", async () => {
+    expect(await markdownToPlainText(`${note("The author owns shares.")}\n\nThe post.`)).toBe("Interests The author owns shares. The post.");
+  });
+
+  it("starts at the post's own text, whether the section is closed or open", async () => {
+    for (const opening of [":::details[Interests]", ":::details[Interests]{open}"]) {
+      expect(await outside(`${note("The author owns shares.", opening)}\n\nThe post.\n\n${note("A table.")}\n\nIts end.`)).toBe("The post. Its end.");
+    }
+  });
+
+  it("reads past a section longer than the start that is parsed", async () => {
+    expect(await outside(`${note("word ".repeat(MAX_SOURCE_CHARS))}\n\nThe post.`)).toBe("The post.");
+    expect(await outside(`Before.\n\n${note("word ".repeat(MAX_SOURCE_CHARS))}`)).toBe("Before.");
+  });
+
+  it("keeps the text inside when there is none outside, and a container that is not a section", async () => {
+    expect(await outside(note("The author owns shares."))).toBe("Interests The author owns shares.");
+    expect(await outside(":::details[Never closed]\n\nThe post.")).toContain("The post.");
+  });
+});
+
 describe("plainExcerpt", () => {
   it("cuts the plain text to the limit with an ellipsis, and leaves a text that fits as it is", async () => {
     expect((await plainExcerpt("## " + "あ".repeat(10), 5))).toBe("あああああ…");

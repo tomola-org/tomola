@@ -98,7 +98,7 @@ export async function topicShare(db: Db, topic: { id: number; authorHandle?: str
       lang = requested;
     }
   }
-  const description = previewText(await markdownToPlainText(markdown), lang);
+  const description = previewText(await markdownToPlainText(markdown, { outsideDetails: true }), lang);
   const cardTitle = title ?? await headlineFromBody(markdown);
   const original = firstMediaImage(topic.body, origin);
   const shown = original && markdown !== topic.body ? firstMediaImage(markdown, origin) : null;

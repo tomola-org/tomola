@@ -68,7 +68,7 @@ beforeAll(async () => {
   };
   const figure = await mediaId(h.ids.feed_author, 20);
   const stolen = await mediaId(h.ids.feed_ja, 90);
-  await post("essay", "feed_author", { title: "Alpha & <Omega> essay", lang: "en", body: `# Heading\n\nThis is **bold**, a [link](https://example.com/secret-path) and \`code\`.\n\n![A bar chart of \\[things\\]](${figure})\n\n${"More words follow here. ".repeat(30)}` });
+  await post("essay", "feed_author", { title: "Alpha & <Omega> essay", lang: "en", body: `:::details[Interests]\n\nA disclosed interest.\n\n:::\n\n# Heading\n\nThis is **bold**, a [link](https://example.com/secret-path) and \`code\`.\n\n![A bar chart of \\[things\\]](${figure})\n\n${"More words follow here. ".repeat(30)}` });
   await post("japanese", "feed_ja", { title: "日本語の題", lang: "ja", body: "これは**太字**を含む日本語の本文です。".repeat(30) });
   await post("remark", "feed_author", { lang: "en", body: "A short remark with `inline code`" });
   await post("copied", "feed_author", { title: "Copied image", lang: "en", body: `Text\n\n![theirs](${stolen})` });
@@ -123,6 +123,7 @@ describe("the feeds", () => {
     expect(itemTitles(member)).toContain("Alpha &amp; &lt;Omega&gt; essay");
     const essay = member.split("<item>").find(item => item.includes("Alpha"))!;
     expect(essay).toContain("This is bold, a link and code.");
+    expect(essay).not.toMatch(/Interests|disclosed/);
     expect(essay).not.toContain("**");
     expect(essay).not.toContain("secret-path");
     expect(essay).toContain("<dc:creator>@feed_author</dc:creator>");
