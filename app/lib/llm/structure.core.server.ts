@@ -462,19 +462,26 @@ function mixedWords(script: "Latin" | "Hangul") {
 const LATIN_WORDS = mixedWords("Latin");
 const KOREAN_WORDS = mixedWords("Hangul");
 
+function mixedScriptProse(text: string, skipFootnotes: boolean): string {
+  return inlineProse(markdown.parse(text) as unknown as MdNode, text, skipFootnotes)
+    .normalize("NFKC").replace(/(?:https?:\/\/|www\.)[^\s]+/gi, " ");
+}
+
 // Match a whole connected word before testing its scripts. Searching for a
 // suffix from every possible starting letter would rescan long single-script runs.
 export function* mixedScriptMatches(source: string, translated: string, from: string, to: string) {
   if (from !== "ja" && from !== "zh-Hans" && from !== "zh-Hant") return;
   const scripts = to === "ko" ? KOREAN_WORDS : LATIN_SCRIPT_LANGS.includes(to) ? LATIN_WORDS : null;
-  if (!scripts || !CJK_LETTER.test(translated)) return;
-  const prose = inlineProse(markdown.parse(translated) as unknown as MdNode, translated, true)
-    .replace(/(?:https?:\/\/|www\.)[^\s]+/gi, " ");
+  if (!scripts || !CJK_LETTER.test(translated.normalize("NFKC"))) return;
+  const prose = mixedScriptProse(translated, true);
+  let sourceProse: string | undefined;
   const preserved = new Set<string>();
   for (const { 0: word, index } of prose.matchAll(scripts.words)) {
     const original = word.search(CJK_LETTER), target = word.search(scripts.target);
     if (original < 0 || target < 0 || preserved.has(word)) continue;
-    if (source.includes(word)) {
+    // A name from a source footnote can appear in the translated body.
+    sourceProse ??= mixedScriptProse(source, false);
+    if (sourceProse.includes(word)) {
       preserved.add(word);
       continue;
     }

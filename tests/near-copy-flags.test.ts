@@ -136,6 +136,23 @@ describe("mixed scripts in translated body prose", () => {
     expect(inspectTranslation({ text, from: "ja", to: "en", field: "body" }, output, "fake").flags).not.toContain("mixed_script");
   });
 
+  it.each([
+    ["[NHK](/program)スペシャルを見る。", "Watch NHKスペシャル."],
+    ["**NHK**スペシャルを見る。", "Watch NHKスペシャル."],
+    ["ＮＨＫスペシャルを見る。", "Watch NHKスペシャル."],
+    ["NHKスペシャルを見る。", "Watch ＮＨＫｽﾍﾟｼｬﾙ."],
+    ["番組を見る。[^1]\n\n[^1]: [ＮＨＫ](/show)スペシャル", "Watch NHKスペシャル."],
+  ])("compares normalized prose including names from source notes: %s", (text, output) => {
+    expect(inspectTranslation({ text, from: "ja", to: "en", field: "body" }, output, "fake").flags).not.toContain("mixed_script");
+  });
+
+  it.each(["`by投入ing`", "$by投入ing$", "[資料](/by投入ing)", "https://example.org/by投入ing"])(
+    "does not exempt a word found only outside source prose: %s", text => {
+      const result = inspectTranslation({ text, from: "ja", to: "en", field: "body" }, "Start by投入ing resources.", "fake");
+      expect(result.flags).toContain("mixed_script");
+    },
+  );
+
   it("checks the entire joined word, only for eligible body translations", () => {
     const req = { from: "ja", to: "en", text: "NHKスペシャルを見る。" } as const;
     const output = "Watch NHKスペシャルtoday.";

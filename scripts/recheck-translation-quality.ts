@@ -3,7 +3,7 @@ import { closeDb, getOperatorDb, type Db } from "../app/lib/db/client.server";
 import { entries, translations } from "../app/lib/db/schema";
 import { tryRenderTranslationHtml } from "../app/lib/entries.server";
 import { isLang, isSourceLang } from "../app/lib/languages";
-import { FLAG_MARKDOWN_BUDGET, FLAG_OUTPUT_LEAK, FLAG_QUALITY_MISMATCH, FLAG_STRUCTURE_MISMATCH, HIDDEN_PRIMARY_FLAGS } from "../app/lib/llm/flags";
+import { FLAG_MARKDOWN_BUDGET, FLAG_MIXED_SCRIPT, FLAG_OUTPUT_LEAK, FLAG_QUALITY_MISMATCH, FLAG_STRUCTURE_MISMATCH, HIDDEN_PRIMARY_FLAGS } from "../app/lib/llm/flags";
 import { inspectTranslation } from "../app/lib/llm/translate.server";
 import { withMarkdownPersistedRead } from "../app/lib/markdown-budget.server";
 import { RENDER_VERSION } from "../app/lib/markdown.server";
@@ -65,7 +65,9 @@ async function recheck(db: Db, apply: boolean): Promise<number[]> {
       }
 
       const flags = row.flags.filter(flag => flag !== FLAG_QUALITY_MISMATCH);
-      if (checked.flags.includes(FLAG_STRUCTURE_MISMATCH) && !flags.includes(FLAG_STRUCTURE_MISMATCH)) flags.push(FLAG_STRUCTURE_MISMATCH);
+      for (const flag of [FLAG_STRUCTURE_MISMATCH, FLAG_MIXED_SCRIPT]) {
+        if (checked.flags.includes(flag) && !flags.includes(flag)) flags.push(flag);
+      }
       const saved = await db.transaction(async tx => {
         const current = await lockReviewableEntry(tx, entryId);
         if (!current || current.sourceHash !== sourceHash || current.mentionRevision !== row.entryMentionRevision) return false;

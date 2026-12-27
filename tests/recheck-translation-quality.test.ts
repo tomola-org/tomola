@@ -93,3 +93,20 @@ it("replaces stale quality flags with count warnings and preserves other display
   expect(rows[2]).toMatchObject({ id: emptySection.id, flags: ["quality_mismatch"] });
   expect((await view())?.translation).toMatchObject({ kind: "primary", html: expect.stringContaining("Pommes et poires") });
 });
+
+it("records mixed scripts once when clearing a quality flag, alongside any count warning", async () => {
+  const db = await createTestDb();
+  await addMember(db, "writer", "writer");
+  const topic = await createTopic(db, "writer", { lang: "ja", body: "資源を投入する。\n\n計算が速くなる。" });
+  if (!topic.ok) throw new Error(topic.error);
+  const [entry] = await db.select().from(entries).where(eq(entries.id, topic.id));
+  const input = { entryId: entry.id, sourceHash: entry.sourceHash, field: "body", kind: "primary", engine: "fake" };
+  await db.insert(translations).values([
+    { ...input, lang: "en", text: "Speed up computing by投入ing resources.", flags: ["quality_mismatch"] },
+    { ...input, lang: "ko", text: "자원을投入한다.\n\n계산이 빨라진다.", flags: ["quality_mismatch", "mixed_script"] },
+  ]);
+  const result = await captureCli(output => runTranslationQualityRecheck(["--apply"], async () => db, output));
+  expect(result.status).toBe(0);
+  const rows = await db.select().from(translations).orderBy(asc(translations.lang));
+  expect(rows.map(row => row.flags)).toEqual([["structure_mismatch", "mixed_script"], ["mixed_script"]]);
+});
