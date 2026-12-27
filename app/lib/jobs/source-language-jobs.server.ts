@@ -126,21 +126,29 @@ export async function recordUntranslatable(job: JobRow, ctx: JobContext, content
     if (!targets.length) return;
     if (work.some(w => (w.payload as { untranslatableRevision?: number }).untranslatableRevision === entry.mentionRevision)) return;
     const rows = await tx.select().from(translations).where(and(eq(translations.entryId, entry.id), eq(translations.sourceHash, p.sourceHash), eq(translations.field, "body"), sql`(${translations.mentionRevision} is null or ${translations.mentionRevision} = ${entry.mentionRevision})`));
-    const rejected = (flags: string[]) => !flags.includes(FLAG_MARKDOWN_BUDGET) && flags.some(flag => [FLAG_UNTRANSLATED, FLAG_QUALITY_MISMATCH, FLAG_LINK_MISMATCH].includes(flag));
-    if (rows.some(r => r.kind === "human" || r.kind === "primary" && !rejected(r.flags))) return;
-    const allFailed = targets.every(lang => {
-      const mine = rows.filter(r => r.lang === lang);
+    // Only the checks that actually reject a primary belong in the report.
+    const rejectionFlags = (flags: string[]) => flags.includes(FLAG_MARKDOWN_BUDGET) ? [] :
+      [FLAG_QUALITY_MISMATCH, FLAG_LINK_MISMATCH, FLAG_UNTRANSLATED].filter(flag => flags.includes(flag));
+    if (rows.some(r => r.kind === "human" || r.kind === "primary" && !rejectionFlags(r.flags).length)) return;
+    const untranslatableReasons: Record<string, string[]> = {};
+    for (const lang of targets.sort()) {
       const relevant = work.filter(w => w.kind === TRANSLATE_JOB && (w.payload as { lang?: string }).lang === lang);
       const settled = (w: JobRow) => w.status !== "queued" && (w.payload as { settledRevision?: number }).settledRevision === entry.mentionRevision && (w.payload as { settledAttempt?: number }).settledAttempt === w.attempts;
       const latest = relevant.reduce<JobRow | undefined>((last, w) => !last || w.id > last.id ? w : last, undefined);
-      if (!latest || !settled(latest)) return false;
+      if (!latest || !settled(latest)) return;
       const result = latest.payload as { contentFailure?: boolean; completed?: boolean };
-      return result.contentFailure === true || result.completed === true && mine.some(r => r.kind === "primary" && rejected(r.flags));
-    });
-    if (!allFailed) return;
-    await tx.insert(jobs).values({ kind: "source_language_receipt", status: "done", payload: { entryId: entry.id, sourceHash: p.sourceHash, revision: entry.mentionRevision, untranslatable: true, untranslatableRevision: entry.mentionRevision }, updatedAt: ctx.now });
+      if (result.contentFailure === true) {
+        untranslatableReasons[lang] = ["refusal"];
+      } else {
+        const primary = rows.find(r => r.lang === lang && r.kind === "primary");
+        if (result.completed !== true || !primary) return;
+        untranslatableReasons[lang] = rejectionFlags(primary.flags);
+      }
+    }
+    const breakdown = targets.map(lang => `${lang}: ${untranslatableReasons[lang].join(", ")}`).join("\n");
+    await tx.insert(jobs).values({ kind: "source_language_receipt", status: "done", payload: { entryId: entry.id, sourceHash: p.sourceHash, revision: entry.mentionRevision, untranslatable: true, untranslatableRevision: entry.mentionRevision, untranslatableReasons }, updatedAt: ctx.now });
     await tx.insert(notifications).values({ userId: entry.authorId, entryId: entry.id, threadId: entry.kind === "topic" ? entry.id : entry.threadId, kind: "entry_translation_unavailable", emailedAt: ctx.now, createdAt: ctx.now });
-    await tx.insert(reports).values({ entryId: entry.id, reporterId: null, reason: "other", note: "Automatic check: machine translation was unavailable in every requested target language. The original remains visible.", aiAssessment: { en: m.source_translation_unavailable_assessment({}, { locale: "en" }), ja: m.source_translation_unavailable_assessment({}, { locale: "ja" }) }, aiPriority: "normal", createdAt: ctx.now });
+    await tx.insert(reports).values({ entryId: entry.id, reporterId: null, reason: "other", note: `Automatic check: machine translation was unavailable in every requested target language. The original remains visible.\n${breakdown}`, aiAssessment: { en: m.source_translation_unavailable_assessment({}, { locale: "en" }), ja: m.source_translation_unavailable_assessment({}, { locale: "ja" }) }, aiPriority: "normal", createdAt: ctx.now });
     await tx.update(jobs).set({ payload: sql`${jobs.payload} || ${JSON.stringify({ contentFailure, untranslatable: true, untranslatableRevision: entry.mentionRevision })}::jsonb` }).where(eq(jobs.id, job.id));
   });
 }

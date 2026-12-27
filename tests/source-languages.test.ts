@@ -194,6 +194,34 @@ it("removes the new original-language translation and carries unchanged text to 
   expect(await db.select().from(translations)).toMatchObject([{ lang: "en", sourceHash: after.sourceHash, mentionRevision: after.mentionRevision }]);
 });
 
+it("records refusals and only rejecting body flags per language without either text", async () => {
+  const { db, id } = await fixture();
+  const [entry] = await db.select().from(entries).where(eq(entries.id, id));
+  await db.delete(jobs).where(eq(jobs.kind, "translate_entry"));
+  const [ja, fr] = await db.insert(jobs).values(["ja", "fr"].map(lang => ({
+    kind: "translate_entry", payload: { entryId: id, sourceHash: entry.sourceHash, lang }, status: "running",
+  }))).returning();
+  await db.insert(translations).values({
+    entryId: id, lang: "fr", field: "body", kind: "primary", text: "Private translation",
+    flags: ["structure_mismatch", "quality_mismatch", "link_mismatch", "unknown_flag"],
+    sourceHash: entry.sourceHash, mentionRevision: entry.mentionRevision,
+  });
+  const ctx = { db, now: new Date() };
+  await recordUntranslatable(ja, ctx, true, entry.mentionRevision, false);
+  expect(await db.select().from(reports)).toHaveLength(0);
+  await recordUntranslatable(fr, ctx, false, entry.mentionRevision, true);
+  await recordUntranslatable(fr, ctx, false, entry.mentionRevision, true);
+  const reported = await db.select().from(reports);
+  expect(reported).toHaveLength(1);
+  expect(reported[0].note).toContain("ja: refusal");
+  expect(reported[0].note).toContain("fr: quality_mismatch, link_mismatch");
+  const receipts = await db.select().from(jobs).where(eq(jobs.kind, "source_language_receipt"));
+  expect(receipts).toMatchObject([{ payload: { untranslatableReasons: { ja: ["refusal"], fr: ["quality_mismatch", "link_mismatch"] } } }]);
+  const recorded = JSON.stringify([reported[0].note, receipts[0].payload]);
+  for (const omitted of [greek, "Private translation", "structure_mismatch", "unknown_flag"]) expect(recorded).not.toContain(omitted);
+  expect(await db.select().from(notifications)).toMatchObject([{ kind: "entry_translation_unavailable" }]);
+});
+
 it("settles simultaneous final targets before queue status updates and deduplicates the author notice", async () => {
   const { db, id } = await fixture();
   const [entry] = await db.update(entries).set({ lang: "other", langCode: "el" }).where(eq(entries.id, id)).returning();
