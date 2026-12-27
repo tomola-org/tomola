@@ -21,9 +21,9 @@ function renderedUnits(lang: typeof entries.lang | typeof translations.lang, htm
 // quarter test and the result do not repeat the same regular expressions.
 function estimate(lang: typeof entries.lang | typeof translations.lang, html: SQLWrapper, markdown: SQLWrapper) {
   const mathRemoved = sql`regexp_replace(${html}, ${READING_MATHML.source}, '', 'g')`;
-  // Link titles and image attributes can contain literal opening and closing tags.
+  // Link titles, image text, code languages and math errors can hold literal tags in attributes.
   const markup = sql`case when strpos(${html}, '<details') > 0 or strpos(${html}, '<section data-footnotes') > 0
-    then regexp_replace(${mathRemoved}, '<(?:a|img) (?:[^"<>]|"[^"]*")*>', '', 'g') else ${mathRemoved} end`;
+    then regexp_replace(${mathRemoved}, '<(?:a|img|code|span) (?:[^"<>]|"[^"]*")*>', '', 'g') else ${mathRemoved} end`;
   const outside = sql`regexp_replace(regexp_replace(prose, ${DETAILS}, '', 'g'), ${DETAILS}, '', 'g')`;
   return {
     markdown: sql<string | null>`case when ${html} is null then ${markdown} end`,
@@ -70,9 +70,10 @@ function markdownUnits(markdown: string, lang: string): number {
         footnote = "text";
         continue;
       } else {
-        fence = /^(`{3,}|~{3,})/.exec(marker)?.[0] ?? "";
+        fence = /^(`{3,}(?=[^`]*$)|~{3,})/.exec(marker)?.[0] ?? "";
         const opening = /^(:{3,})details(?:\[.*\])?(?:\{open\})?$/.exec(marker);
-        if (opening) folds.push({ width: opening[1].length, before: outside });
+        // An outer fold of the same or a smaller width always closes first, so skip the inner one.
+        if (opening && opening[1].length < (folds.at(-1)?.width ?? Infinity)) folds.push({ width: opening[1].length, before: outside });
       }
     }
     const source = line.replace(/\]\([^()\n]*\)/g, "]");

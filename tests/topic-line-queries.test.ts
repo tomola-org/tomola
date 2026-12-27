@@ -62,7 +62,9 @@ it("agrees with the article for cached and uncached originals and translations",
     const main = lang === "ja" ? "文".repeat(1200) : "body ".repeat(750);
     const extra = lang === "ja" ? "注".repeat(600) : "aside ".repeat(300);
     const body = [
+      "```x<details>\ncode\n```",
       `[start](https://example.org "<details>") ${main}[^note] [end](https://example.org "</details>")`,
+      "```x</details>\ncode\n```",
       `::::details[Outer]{open}\n:::details[Inner]\n${extra}\n:::\n::::`,
       `> :::details[Quote]\n> ${extra}\n> :::`,
       `- :::details[List]{open}\n  ${extra}\n  :::`,
@@ -117,6 +119,7 @@ it("respects fences, incomplete directives and footnote paragraphs in cold estim
     ["Intro[^1]", "", "[^1]: " + extra, "", "    " + extra, "", main, extra].join("\n"),
     ["Intro[^1]", "", ":::details{open}", main, extra, ":::", "", "[^1]: " + extra].join("\n"),
     [main, ":::details", "```", extra, ":::", ":::details", extra, ":::", extra].join("\n"),
+    [main + extra, "", "```inline``` code", "", ":::details", extra, ":::"].join("\n"),
     // The outer fold takes the first closer it can, so a nested one of the same width stays literal.
     [main, ":::details[Outer]", extra, ":::details[Inner]", extra, ":::", extra].join("\n"),
     [main, "::::details[Outer]", ":::details[Inner]", extra, "::::", extra].join("\n"),
