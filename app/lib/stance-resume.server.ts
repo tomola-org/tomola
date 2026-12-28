@@ -14,6 +14,12 @@ function cookie(request: Request, questionId: number, value: string, maxAge: num
   return `${name(request)}=${value}; Path=/t/${questionId}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(request.url).protocol === "https:" ? "; Secure" : ""}`;
 }
 
+// Also bind a resumed choice to the original member state. Hash the context
+// to keep the existing size bound even for a full translated question.
+export function stanceResumeContext(token: string, source: string | null, view: string): string {
+  return createHash("sha256").update(JSON.stringify([token, source, view])).digest("base64url");
+}
+
 // Created only after consent succeeds. Encrypt the choice and bind it to both
 // the member and their authenticated browser session; it never enters a URL.
 export function stanceResumeCookie(request: Request, userId: string, questionId: number, position: Position, { secret = authSecret(), now = Date.now(), context = "" }: Options & { context?: string } = {}): string | null {

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, asc, between, eq, inArray, ne, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { AiQuestionAnswer } from "./ai-questions";
 import type { Tx } from "./db/client.server";
 import { chatMessages, chatMessageTranslations, chatNushiRequests, chatNushiSources, nushiAnswers, nushiReports, nushiRequests, nushiSources, nushiTranslations } from "./db/schema";
@@ -53,7 +53,7 @@ function hiddenChatCopies(source: SQL) {
     on ${chatNushiSources.requestId} = ${chatNushiRequests.id} where ${source}`;
   const hidden = sql`${chatMessages.id} in (${messages}) and (${chatMessages.hiddenAt} is not null or ${chatMessages.deletedAt} is not null)`;
   return {
-    chatBodies: sql`${hidden} and ${chatMessages.body} <> ''`,
+    chatBodies: sql`${hidden} and (${chatMessages.body} <> '' or ${chatMessages.nushiShape} is not null)`,
     chatTranslations: sql`${chatMessageTranslations.messageId} in (select ${chatMessages.id} from ${chatMessages} where ${hidden})`,
   };
 }
@@ -84,6 +84,39 @@ export function pendingNushiEntryCopies(entryId: SQLWrapper) {
   ];
 }
 
+type AnswerCopy = Pick<typeof nushiAnswers.$inferSelect, "id" | "answer" | "scope" | "hiddenAt"> & { author: string };
+
+async function eraseAnswerCopies(tx: Tx, entryId: number, now: Date, sources: AnswerCopy[]) {
+  const ids = sourceIds(entryId);
+  for (const { id, answer, scope, hiddenAt, author } of sources) {
+    const materialIndex = scope.materialIndex.map(material => ids.includes(material.id) ? { id: material.id, chars: material.chars } : material);
+    const visibility = hiddenAt ? {} : { hiddenAt: now, hiddenReason: "source_changed" };
+    await tx.update(nushiAnswers).set({ answer: eraseSource(answer, entryId, author), scope: { ...scope, materialIndex }, ...visibility }).where(eq(nushiAnswers.id, id));
+    // Keep the provenance link for other cleanup passes and report evidence.
+    await tx.update(nushiSources).set({ author: "", textHash: null, sourceHash: "" }).where(and(eq(nushiSources.answerId, id), eq(nushiSources.entryId, entryId)));
+  }
+}
+
+// Individual withdrawals finish synchronously. Wait for affected answers
+// rather than skipping busy rows as the bounded whole-entry cleanup does.
+export async function eraseRevisionNushiCopies(tx: Tx, entryId: number, first: number, last: number, now: Date) {
+  const source = and(eq(nushiSources.entryId, entryId), between(nushiSources.revision, first, last))!;
+  const sources = await tx.select({ id: nushiAnswers.id, answer: nushiAnswers.answer, scope: nushiAnswers.scope, hiddenAt: nushiAnswers.hiddenAt, author: nushiSources.author })
+    .from(nushiSources).innerJoin(nushiAnswers, eq(nushiAnswers.id, nushiSources.answerId))
+    .where(source).orderBy(asc(nushiAnswers.id)).for("no key update", { of: nushiAnswers });
+  if (sources.length) {
+    await eraseAnswerCopies(tx, entryId, now, sources);
+    await tx.delete(nushiTranslations).where(inArray(nushiTranslations.answerId, sources.map(row => row.id)));
+  }
+  await tx.update(nushiRequests).set({ sourceHash: "" }).where(and(
+    eq(nushiRequests.entryId, entryId), between(nushiRequests.revision, first, last), inArray(nushiRequests.state, ["answered", "cancelled", "failed"])));
+  const chatSource = and(eq(chatNushiSources.entryId, entryId), between(chatNushiSources.revision, first, last))!;
+  const chat = hiddenChatCopies(chatSource);
+  await tx.update(chatNushiSources).set({ sourceHash: "" }).where(chatSource);
+  await tx.update(chatMessages).set({ body: "", nushiShape: null }).where(chat.chatBodies);
+  await tx.delete(chatMessageTranslations).where(chat.chatTranslations);
+}
+
 export async function pruneNushiEntryCopies(tx: Tx, entryId: number, now: Date, limit: number) {
   if (limit <= 0) return 0;
   const copies = entryCopies(sql`${entryId}`);
@@ -95,14 +128,7 @@ export async function pruneNushiEntryCopies(tx: Tx, entryId: number, now: Date, 
       select 1 from ${nushiTranslations} where ${nushiTranslations.answerId} = ${nushiAnswers.id}))`))
     .orderBy(asc(nushiAnswers.id)).limit(Math.floor((limit - changed) / 2))
     .for("no key update", { of: nushiAnswers, skipLocked: true }) : [];
-  const ids = sourceIds(entryId);
-  for (const { id, answer, scope, hiddenAt, author } of sources) {
-    const materialIndex = scope.materialIndex.map(material => ids.includes(material.id) ? { id: material.id, chars: material.chars } : material);
-    const visibility = hiddenAt ? {} : { hiddenAt: now, hiddenReason: "source_changed" };
-    await tx.update(nushiAnswers).set({ answer: eraseSource(answer, entryId, author), scope: { ...scope, materialIndex }, ...visibility }).where(eq(nushiAnswers.id, id));
-    // Keep the provenance link for other cleanup passes and report evidence.
-    await tx.update(nushiSources).set({ author: "", textHash: null, sourceHash: "" }).where(and(eq(nushiSources.answerId, id), eq(nushiSources.entryId, entryId)));
-  }
+  await eraseAnswerCopies(tx, entryId, now, sources);
   changed += sources.length * 2;
   changed += await updateRetentionRows(tx, nushiRequests, copies.requests, sql`source_hash = ''`, limit - changed);
   changed += await updateRetentionRows(tx, chatNushiSources, copies.chatSources, sql`source_hash = ''`, limit - changed);

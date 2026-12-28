@@ -56,7 +56,7 @@ it("labels departed authors in alternative-question and objection panels, lists 
   const [origin] = await db.insert(entries).values({ kind: "topic", asksStance: true, authorId: "quit-origin", title: "Original question", body: "Original question", lang: "en" }).returning();
   await db.insert(entries).values([
     { kind: "topic", asksStance: true, altOf: origin.id, authorId: "quit-objector", title: "Alternative question", body: "Alternative question", lang: "en" },
-    { kind: "reply", threadId: origin.id, parentId: origin.id, stanceTag: "objection", authorId: "quit-objector", body: "Objection", lang: "en" },
+    { kind: "reply", threadId: origin.id, parentId: null, stanceTag: "objection", authorId: "quit-objector", body: "Objection", lang: "en" },
   ]);
   await deleteAccount(db, "quit-objector", { confirmation: "quit_objector" });
   const { loadObjectionPanel, listObjections, listAlternativeRefs, listObjectionRefs } = await import("~/lib/objections.server");

@@ -1,3 +1,4 @@
+import { setLegacyAuthority } from "./helpers/legacy-action";
 import { LANGS } from "~/lib/languages";
 import { quietLogger as quiet } from "./helpers/logger";
 import { and, eq } from "drizzle-orm";
@@ -208,7 +209,7 @@ describe("who may show a hidden post again", () => {
     const undo = { entryId: ja, reason: "other" };
     await createReport(db, "other", { entryId: ja, reason: "spam" });
     await hideEntry(db, mod, { entryId: ja, reason: "spam", note: "legacy" });
-    await db.update(moderationActions).set({ actedAsOperator: null }).where(eq(moderationActions.targetEntryId, ja));
+    await setLegacyAuthority(db, eq(moderationActions.targetEntryId, ja));
     expect((await listReportCards(db, JA_MOD, { handled: true })).cards).toMatchObject([{ hidden: true, canUnhide: false }]);
     expect(await unhideEntry(db, mod, undo)).toEqual({ ok: false, error: "forbidden" });
     expect((await unhideEntry(db, actor("op", OPERATOR), undo)).ok).toBe(true);

@@ -22,7 +22,7 @@ export type StancePanelProps = {
   questionId: number;
   questionSourceHash: string | null;
   questionView: string | null;
-  stance: { position: Position | null; version: number };
+  stance: { position: Position | null; version: number; stanceToken: string };
   distribution: DistributionView | null;
   peekHref: string;
   // The triggering post when opened through "立場を見直す".
@@ -44,7 +44,7 @@ const LABELS: Record<Position, () => string> = {
 };
 
 export function StancePanel({ questionId, questionSourceHash, questionView, stance, distribution, peekHref, triggerEntryId, compact = false, message = null, resumeChoice = null, returnTo, canChoose }: StancePanelProps) {
-  const fetcher = useFetcher<StanceResponse>({ key: `stance-${questionId}` });
+  const fetcher = useFetcher<StanceResponse>({ key: stance.stanceToken });
   const submit = useSubmit();
   const { state: navigationState } = useNavigation();
   const data = fetcher.data;
@@ -75,10 +75,11 @@ export function StancePanel({ questionId, questionSourceHash, questionView, stan
     if (!consent || openedConsent.current === consent) return;
     openedConsent.current = consent;
     if (navigationState !== "idle") return;
-    void submit({ questionId: String(consent.questionId), position: consent.position, questionSourceHash: consent.questionSourceHash, questionView: consent.questionView }, { method: "post", action: consent.consentHref });
+    void submit({ questionId: String(consent.questionId), position: consent.position, stanceToken: consent.stanceToken, questionSourceHash: consent.questionSourceHash, questionView: consent.questionView }, { method: "post", action: consent.consentHref });
   }, [consent, navigationState, submit]);
-  // Prefer this member's response when it includes this question at a version at least as new as the current one; otherwise use loader values.
-  const latest = data && "version" in data && data.questionId === questionId && data.version >= stance.version ? data : null;
+  // The loader token resets the fetcher after a reload, even if deletion
+  // restarted the version at zero. A conflict can return a lower version.
+  const latest = data && "version" in data && data.questionId === questionId ? data : null;
   const asked = fetcher.formData?.get("position");
   const askedPosition: Position | null | undefined = asked === "none" ? null : POSITIONS.find(p => p === asked);
   const position = askedPosition !== undefined ? askedPosition : latest ? latest.position : stance.position;
@@ -106,6 +107,7 @@ export function StancePanel({ questionId, questionSourceHash, questionView, stan
       <input type="hidden" name="questionView" value={questionView ?? ""} />
       <input type="hidden" name="questionSourceHash" value={questionSourceHash ?? ""} />
       <input type="hidden" name="version" value={version} />
+      <input type="hidden" name="stanceToken" value={(latest ?? stance).stanceToken} />
       {triggerEntryId != null && <input type="hidden" name="trigger" value={triggerEntryId} />}
       <input type="hidden" name="returnTo" value={returnTo} />
       <div ref={group} tabIndex={-1} role="group" aria-label={m.stance_title()} className="flex flex-wrap items-center gap-2">
@@ -130,7 +132,7 @@ export function StancePanel({ questionId, questionSourceHash, questionView, stan
   const noticeLine = noticeText && (
     <div className="flex flex-wrap items-baseline gap-x-2 ui-help text-notice-emphasis">
       <p role="status">{noticeText}</p>
-      {failure === "question_changed" && (
+      {(failure === "question_changed" || failure === "reload") && (
         <Button variant="link" type="button" className="h-auto px-0 ui-help" onClick={() => window.location.reload()}>
           {m.offline_reload()}
         </Button>

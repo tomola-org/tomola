@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { entries, entryRevisions, entryMentionSnapshots, handleHolds, notifications, profiles, session, suspendedEmailHashes, user, villageMembers, villages } from "~/lib/db/schema";
 import { deleteAccount } from "~/lib/account-delete.server";
 import { DELETED_MEMBER_ID } from "~/lib/deleted-member";
+import { createTopic, editEntry } from "~/lib/entries.server";
 import { backfillMentionSnapshots } from "~/lib/mentions.server";
 import { changeHandle, createProfile, HANDLE_CHANGE_DAYS } from "~/lib/profiles.server";
 import { createInvitation, markInvitationUsed } from "~/lib/invitations.server";
@@ -26,15 +27,16 @@ it("anonymizes withdrawn mention targets without rebuilding their public snapsho
   await deleteAccount(db, "target", { confirmation: "mention_target" });
   await backfillMentionSnapshots(db);
   expect((await db.select().from(entryRevisions))[0].reviewCopy?.bindings).toMatchObject([{ userId: null }]);
-  expect(await db.select().from(entryMentionSnapshots)).toMatchObject([{ revision: 1, body: "Current" }]);
+  expect(await db.select().from(entryMentionSnapshots)).toMatchObject([{ revision: 1, body: "" }]);
 });
 
 it("preserves frozen mention targets in retained posts and revisions across backfill and name reuse", async () => {
   const db = await createTestDb();
   await addMember(db,"quit-source","quit_source");await addMember(db,"quit-target","quit_target");
-  const [p] = await db.insert(entries).values({kind:"topic",authorId:"quit-source",body:"@quit_target @quit_source",lang:"en"}).returning();
-  await db.insert(entryRevisions).values({entryId:p.id,body:"Earlier @quit_target @quit_source",mentionRevision:1,editorId:"quit-source"});
-  await backfillMentionSnapshots(db);
+  const p = await createTopic(db, "quit-source", { lang: "en", title: "Names", body: "Earlier @quit_target @quit_source" });
+  if (!p.ok) throw new Error(p.error);
+  expect(await editEntry(db, "quit-source", p.id, { title: "Names", body: "@quit_target @quit_source" })).toMatchObject({ ok: true });
+  expect(await backfillMentionSnapshots(db)).toBe(0);
   const before = (await db.select().from(entryMentionSnapshots))[0];
   expect(before.bindings.some(b=>b.userId==="quit-target")).toBe(true);
   const now=new Date();await changeHandle(db,"quit-target","quit_renamed",{now});

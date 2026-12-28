@@ -1,6 +1,6 @@
 import pg from "pg";
 import { recomputeHandleKeys, type RecomputedHandleKeys } from "~/lib/handle-keys.server";
-import { closeDb, openPgDb, openPgliteDb, type DbConfig } from "./client.server";
+import { closeDb, openPgDb, openPgliteDb, type Db, type DbConfig } from "./client.server";
 
 // Apply migrations (`pnpm db:migrate`, scripts/migrate.ts). For PostgreSQL:
 //   1. Acquire an advisory lock (pg_advisory_lock) on a dedicated connection. A concurrent process waits up to 10 seconds for the lock and fails if that wait expires.
@@ -17,6 +17,7 @@ export const MIGRATE_LOCK_KEY = 0x746f6d6f6c61;
 export type MigrateResult = RecomputedHandleKeys & { target: string; waited: boolean };
 
 export type MigrateOptions = {
+  repairMissingMentions?: boolean;
   log?: (message: string) => void;
 };
 
@@ -33,10 +34,18 @@ export function explainMigrationError(message: string): string | null {
 
 export async function migrateDatabase(config: DbConfig, opts: MigrateOptions = {}): Promise<MigrateResult> {
   const log = opts.log ?? (() => {});
+  const finish = async (db: Db) => {
+    const result = await recomputeHandleKeys(db);
+    if (opts.repairMissingMentions) {
+      const { backfillMentionSnapshots } = await import("~/lib/mentions.server");
+      log(`Recorded ${await backfillMentionSnapshots(db)} missing mention snapshots with unresolved destinations.`);
+    }
+    return result;
+  };
   if (config.kind === "pglite") {
     const db = await openPgliteDb(config.dataDir, { migrate: true });
     try {
-      return { ...(await recomputeHandleKeys(db)), target: `PGlite (${config.dataDir ?? "memory"})`, waited: false };
+      return { ...(await finish(db)), target: `PGlite (${config.dataDir ?? "memory"})`, waited: false };
     } finally {
       await closeDb(db);
     }
@@ -55,7 +64,7 @@ export async function migrateDatabase(config: DbConfig, opts: MigrateOptions = {
     }
     const db = await openPgDb(config.url, { migrate: true, max: 2 });
     try {
-      return { ...(await recomputeHandleKeys(db)), target: "PostgreSQL", waited };
+      return { ...(await finish(db)), target: "PostgreSQL", waited };
     } finally {
       await closeDb(db);
     }

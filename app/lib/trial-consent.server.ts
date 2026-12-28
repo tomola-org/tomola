@@ -1,7 +1,9 @@
 import { trialParticipationRequired } from "~/lib/notice-sources.server";
-import { eq } from "drizzle-orm";
+import { and, eq, getTableColumns } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "~/lib/db/client.server";
-import { profiles } from "~/lib/db/schema";
+import { memberConsents, profiles, user } from "~/lib/db/schema";
+import { isDeletedIdentity } from "./deleted-member";
 import * as consent from "~/lib/trial-consent";
 import type { TrialInput, TrialProfile } from "~/lib/trial-consent";
 import { operatorConfig } from "~/lib/operator-config.server";
@@ -11,6 +13,39 @@ export const isExcludedCountry = (country: string | null | undefined) => consent
 export const needsTrialConsent = (profile: TrialProfile) => consent.needsTrialConsent(profile, trialPolicy());
 export const hasStanceConsent = (profile: Parameters<typeof consent.hasStanceConsent>[0]) => consent.hasStanceConsent(profile, trialPolicy());
 export const validateTrialInput = (input: TrialInput) => consent.validateTrialInput(input, trialPolicy());
+
+// During the rolling upgrade, old and new writers update the profile and
+// the database synchronizes the corresponding consent. Neither side alone,
+// nor two different versions or dates, can authorize an action.
+const trial = alias(memberConsents, "trial_consent");
+const stance = alias(memberConsents, "stance_consent");
+const trialOn = and(eq(trial.userId, profiles.userId), eq(trial.purpose, "trial"),
+  eq(trial.version, profiles.trialConsentVersion), eq(trial.acceptedAt, profiles.trialConsentAt));
+const stanceOn = and(eq(stance.userId, profiles.userId), eq(stance.purpose, "stance"),
+  eq(stance.version, profiles.stanceConsentVersion), eq(stance.acceptedAt, profiles.stanceConsentAt));
+
+// The signed-in member's profile and their own export use the same snapshot.
+export async function readOwnProfileRow(db: Db, userId: string) {
+  const [row] = await db.select({
+    ...getTableColumns(profiles),
+    trialConsentVersion: trial.version, trialConsentAt: trial.acceptedAt,
+    stanceConsentVersion: stance.version, stanceConsentAt: stance.acceptedAt,
+    email: user.email,
+  }).from(profiles).innerJoin(user, eq(user.id, profiles.userId))
+    .leftJoin(trial, trialOn).leftJoin(stance, stanceOn)
+    .where(eq(profiles.userId, userId));
+  if (!row) return null;
+  const { email, ...profile } = row;
+  return isDeletedIdentity(userId, email) ? null : profile;
+}
+
+// Read after acquiring the profile lock. A statement that had to wait on
+// that lock could otherwise see the prior consent through a join.
+export async function hasLockedStanceConsent(db: Db, userId: string) {
+  const [record] = await db.select({ stanceConsentVersion: stance.version, stanceConsentAt: stance.acceptedAt })
+    .from(profiles).innerJoin(stance, stanceOn).where(eq(profiles.userId, userId));
+  return !!record && hasStanceConsent(record);
+}
 
 export function trialConsentValues(input: TrialInput, now = new Date()) {
   return { residenceCountry: input.residenceCountry, adultConfirmedAt: trialPolicy().minimumAge > 0 ? now : null, trialConsentVersion: trialPolicy().trialConsentVersion, trialConsentAt: now };

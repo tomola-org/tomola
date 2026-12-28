@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { entries } from "~/lib/db/schema";
 import { createReply, createTopic, getThread, replyLocation, softDeleteEntry } from "~/lib/entries.server";
@@ -78,11 +78,19 @@ it("opens only query-selected folded replies on the server", async () => {
 it("keeps every displayed reply when raw parent topology is missing, cross-topic or cyclic", async () => {
   const id = await topic(), other = await topic(), outside = await reply(other);
   const missing = await reply(id), cross = await reply(id), a = await reply(id), b = await reply(id), downstream = await reply(id);
-  await h.db.update(entries).set({ parentId: outside }).where(eq(entries.id, cross));
-  await h.db.update(entries).set({ parentId: b }).where(eq(entries.id, a));
-  await h.db.update(entries).set({ parentId: a }).where(inArray(entries.id, [b, downstream]));
-  // A topic in a different thread is absent from this thread's reply-only map.
-  await h.db.update(entries).set({ parentId: other }).where(eq(entries.id, missing));
+  // Model legacy corruption in this isolated fixture. New stores reject it.
+  await h.db.transaction(async tx => {
+    await tx.execute(sql`alter table entries drop constraint entries_thread_parent_fk`);
+    await tx.execute(sql`alter table entries disable trigger check_reply`);
+    await tx.update(entries).set({ parentId: outside }).where(eq(entries.id, cross));
+    await tx.update(entries).set({ parentId: b }).where(eq(entries.id, a));
+    await tx.update(entries).set({ parentId: a }).where(inArray(entries.id, [b, downstream]));
+    // A topic in a different thread is absent from this thread's reply-only map.
+    await tx.update(entries).set({ parentId: other }).where(eq(entries.id, missing));
+    await tx.execute(sql`alter table entries enable trigger check_reply`);
+    await tx.execute(sql`alter table entries add constraint entries_thread_parent_fk
+      foreign key (thread_id, parent_id) references entries(thread_id, id) not valid`);
+  });
   const screen = await load(id);
   expect(screen.replyBranches!.map(b => b.replyIds)).toEqual([[missing], [cross], [a], [b], [downstream]]);
   expect(screen.replies.map(r => r.id)).toEqual([missing, cross, a, b, downstream]);

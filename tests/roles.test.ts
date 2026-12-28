@@ -28,7 +28,7 @@ describe("the roles table", () => {
     // An unknown role violates both constraints; which one is reported first is unspecified.
     await bad({ userId: "mod", role: "admin", lang: null }, /roles_(role|lang)_check/);
     await bad({ userId: "mod", role: "moderator", lang: null }, /roles_lang_check/);
-    await bad({ userId: "mod", role: "moderator", lang: "xx" }, /roles_lang_check/);
+    await bad({ userId: "mod", role: "moderator", lang: "xx" }, /roles_lang_fk/);
     await bad({ userId: "op", role: "operator", lang: "ja" }, /roles_lang_check/);
   });
 

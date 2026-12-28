@@ -33,8 +33,9 @@ import type { ModScope } from "~/lib/roles.server";
 import { findSimilar } from "~/lib/search.server";
 import { sourceHash } from "~/lib/source-hash.server";
 import { entryEditVersion } from "~/lib/entry-edit-version.server";
-import { deleteStanceRecord, setStance } from "~/lib/stances.server";
-import { setCurrentStance } from "./helpers/stances";
+import { deleteStanceRecord, loadOwnStances, setStance } from "~/lib/stances.server";
+import { setStanceConsent } from "~/lib/trial-consent.server";
+import { readStanceToken, setCurrentStance } from "./helpers/stances";
 import { createTranslationReport, resolveReportWithHumanTranslation } from "~/lib/translation-reports.server";
 import { SEND_NOTIFICATION_EMAIL_JOB } from "~/lib/notifications.server";
 import { RETRANSLATE_REPORT_JOB } from "~/lib/translations.server";
@@ -383,7 +384,7 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
         .values(Array.from({ length: total }, (_, i) => ({ kind: "topic", authorId: `h${n}`, lang: "ja", title: `t${i}`, body: "b", sourceHash: `h${i}` })))
         .returning({ id: entries.id });
       // One in seven rows uses the new model, 42 rows total; the rest use the old model. One in three new-model rows belongs to a hidden topic.
-      await db.insert(entryEmbeddings).values(rows.map((r, i) => ({ entryId: r.id, model: i % 7 === 0 ? model : oldModel, dim: EMBEDDING_DIM, embedding: point(0.002 * (i + 1)), sourceHash: "x" })));
+      await db.insert(entryEmbeddings).values(rows.map((r, i) => ({ entryId: r.id, model: i % 7 === 0 ? model : oldModel, dim: EMBEDDING_DIM, embedding: point(0.002 * (i + 1)), sourceHash: `h${i}` })));
       const valid = rows.filter((_, i) => i % 7 === 0 && (i / 7) % 3 !== 0);
       await db.update(entries).set({ hiddenAt: new Date() }).where(inArray(entries.id, rows.filter((_, i) => i % 7 === 0 && (i / 7) % 3 === 0).map((r) => r.id)));
       // Precondition: an HNSW scan is used, and without iterative scanning, filtering leaves fewer than 20 results.
@@ -728,7 +729,7 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
         const body = "直した本文です。";
         const fixing = fixEntry(dbFix, op(`op${w.n}`), { entryId: asked.id, title, body, note: "誤字", sourceHash: row.hash }, { now: LATER });
         await waitForLockWait(admin, "fix");
-        const registering = setStance(dbStance, secondMember, { questionId: asked.id, position: "disagree", expectedVersion: 0, questionView: "original", questionSourceHash: sourceHash(title, body, lang) }, { now: LATER });
+        const registering = setStance(dbStance, secondMember, { stanceToken: await readStanceToken(dbStance, secondMember, asked.id), questionId: asked.id, position: "disagree", expectedVersion: 0, questionView: "original", questionSourceHash: sourceHash(title, body, lang) }, { now: LATER });
         await waitForLockWait(admin, "stance");
         const running = runDueJobs(dbWorker, retryOnly(), { now: LATER, limit: 20, logger: quiet });
         await waitForLockWait(admin, "worker");
@@ -742,7 +743,7 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
         expect(fix.ok).toBe(true);
         expect(deletion.ok).toBe(true);
         if (registration.ok) {
-          expect(registration).toEqual({ ok: true, changed: true, position: "disagree", version: 1 });
+          expect(registration).toEqual({ ok: true, changed: true, position: "disagree", version: 1, stanceToken: expect.any(String) });
         } else {
           // Deletion before registration yields not_found. Registration before the correction sees the previous source and yields question_changed.
           expect(["not_found", "question_changed"]).toContain(registration.error);
@@ -782,6 +783,52 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
     const holdProfile = (db: Db, userId: string) => holdTx(db, (tx) => tx.select({ userId: profiles.userId }).from(profiles).where(eq(profiles.userId, userId)).for("update"));
     const holdQuestion = (db: Db, id: number) => holdTx(db, (tx) => tx.select({ id: entries.id }).from(entries).where(eq(entries.id, id)).for("no key update"));
 
+    it("reads the current stance and its history in one snapshot even when a first registration commits during the read", async () => {
+      const [writer, reader] = await Promise.all([scratch.open("writing"), scratch.open("reading")]);
+      try {
+        const w = await stanceWorld(writer);
+        const before = (await loadOwnStances(reader, w.m1, [w.q])).get(w.q)!;
+        const held = holdTx(writer, async tx => {
+          // A split reader can already see the absent stance, but its
+          // history query must wait until the first registration commits.
+          await tx.execute(sql`lock table ${stanceChanges} in access exclusive mode`);
+          return setCurrentStance(tx, w.m1, { questionId: w.q, position: "agree", expectedVersion: 0 });
+        });
+        const saved = await held.ready;
+        const reading = loadOwnStances(reader, w.m1, [w.q]);
+        try {
+          await waitForLockWait(admin, "reading");
+        } finally {
+          await held.commit();
+        }
+        const after = (await loadOwnStances(writer, w.m1, [w.q])).get(w.q)!;
+        expect(saved).toMatchObject({ ok: true, ...after });
+        expect([before, after]).toContainEqual((await reading).get(w.q));
+      } finally {
+        await closing(writer, reader);
+      }
+    }, 60_000);
+
+    it("rechecks stance consent after a concurrent revocation releases the member lock", async () => {
+      const [writer, voter] = await Promise.all([scratch.open("revoking"), scratch.open("voting")]);
+      try {
+        const w = await stanceWorld(writer);
+        const held = holdTx(writer, tx => setStanceConsent(tx, w.m1, false, 0));
+        await held.ready;
+        const pending = setCurrentStance(voter, w.m1, { questionId: w.q, position: "agree", expectedVersion: 0 });
+        try {
+          await waitForLockWait(admin, "voting");
+        } finally {
+          await held.commit();
+        }
+        expect(await pending).toEqual({ ok: false, error: "consent_required" });
+        expect((await loadOwnStances(writer, w.m1, [w.q])).get(w.q)).toMatchObject({ position: null, version: 0 });
+        expect((await questionRow(writer, w.q)).stanceLockedAt).toBeNull();
+      } finally {
+        await closing(writer, voter);
+      }
+    }, 60_000);
+
     it("two sends of one member from the same version with different stances: the first goes through, the second is a conflict, and the history does not fork (one row)", async () => {
       const [dbBlock, dbA, dbB] = await Promise.all([scratch.open("blocker"), scratch.open("send-a"), scratch.open("send-b")]);
       try {
@@ -794,8 +841,8 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
         await waitForLockWait(admin, "send-b");
         await expectPending(first);
         await holder.commit();
-        expect(await expectSettlesWithin(first, 10_000, "the first send")).toEqual({ ok: true, changed: true, position: "agree", version: 1 });
-        expect(await expectSettlesWithin(second, 10_000, "the second send")).toEqual({ ok: false, error: "conflict", position: "agree", version: 1 });
+        expect(await expectSettlesWithin(first, 10_000, "the first send")).toEqual({ ok: true, changed: true, position: "agree", version: 1, stanceToken: expect.any(String) });
+        expect(await expectSettlesWithin(second, 10_000, "the second send")).toEqual({ ok: false, error: "conflict", position: "agree", version: 1, stanceToken: expect.any(String) });
         expect((await dbBlock.select().from(stanceChanges).where(eq(stanceChanges.userId, w.m1))).map((c) => [c.fromPosition, c.toPosition])).toEqual([[null, "agree"]]);
         expect((await dbBlock.select().from(stances).where(eq(stances.userId, w.m1)))[0]).toMatchObject({ position: "agree", version: 1 });
       } finally {
@@ -815,7 +862,7 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
         await waitForLockWait(admin, "send-b");
         await holder.commit();
         expect(await expectSettlesWithin(first, 10_000, "the first send")).toMatchObject({ ok: true, changed: true, version: 1 });
-        expect(await expectSettlesWithin(second, 10_000, "the second send")).toEqual({ ok: true, changed: false, position: "neither", version: 1 });
+        expect(await expectSettlesWithin(second, 10_000, "the second send")).toEqual({ ok: true, changed: false, position: "neither", version: 1, stanceToken: expect.any(String) });
         expect(await dbBlock.select().from(stanceChanges).where(eq(stanceChanges.userId, w.m1))).toHaveLength(1);
       } finally {
         await closing(dbBlock, dbA, dbB);
@@ -856,7 +903,8 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
         const w = await stanceWorld(dbEdit);
         const original = await questionRow(dbStance, w.q);
         const edit = (db: Db) => editEntry(db, w.a, w.q, { title: `直した題${w.n}`, body: "直した本文です。" }, { kind: "topic", now: at(10) });
-        const stance = (db: Db) => setStance(db, w.m1, { questionId: w.q, position: "agree", expectedVersion: 0, questionView: "original", questionSourceHash: original.sourceHash }, { now: at(11) });
+        const stanceToken = await readStanceToken(dbStance, w.m1, w.q);
+        const stance = (db: Db) => setStance(db, w.m1, { stanceToken, questionId: w.q, position: "agree", expectedVersion: 0, questionView: "original", questionSourceHash: original.sourceHash }, { now: at(11) });
         const holder = first === "edit" ? holdTx(dbEdit, edit) : holdTx(dbStance, stance);
         const winner = await holder.ready;
         const second = first === "edit" ? "stance" : "edit";
@@ -929,30 +977,32 @@ describe.skipIf(!REAL_PG_URL)("two connections on PostgreSQL (TEST_DATABASE_URL)
       }
     }, 60_000);
 
-    it.each([["the registration first"], ["the deletion first"]] as const)("a member's deletion of the record and a registration are serialized: the end state is one of the two orders (%s)", async (order) => {
+    it.each([["the registration first"], ["the deletion first"]] as const)("a concurrent deletion and a new answer invalidate the slower form (%s)", async (order) => {
       const [dbBlock, dbSet, dbDelete] = await Promise.all([scratch.open("blocker"), scratch.open("stance"), scratch.open("delete")]);
       try {
         const w = await stanceWorld(dbBlock);
+        const initial = await setCurrentStance(dbBlock, w.m1, { questionId: w.q, position: "disagree", expectedVersion: 0 }, { now: at(30) });
+        if (!initial.ok) throw new Error("initial answer failed");
         const holder = holdProfile(dbBlock, w.m1);
         await holder.ready;
-        const register = () => setCurrentStance(dbSet, w.m1, { questionId: w.q, position: "agree", expectedVersion: 0 }, { now: at(31) });
-        const remove = () => deleteStanceRecord(dbDelete, w.m1, w.q);
+        const register = () => setCurrentStance(dbSet, w.m1, { questionId: w.q, position: "agree", expectedVersion: 1 }, { now: at(31) });
+        const remove = () => deleteStanceRecord(dbDelete, w.m1, w.q, initial.stanceToken);
         const [firstName, firstRun, secondName, secondRun] = order === "the registration first" ? (["stance", register, "delete", remove] as const) : (["delete", remove, "stance", register] as const);
         const p1 = firstRun();
         await waitForLockWait(admin, firstName);
         const p2 = secondRun();
         await waitForLockWait(admin, secondName);
         await holder.commit();
-        await expectSettlesWithin(Promise.all([p1, p2]), 15_000, "the registration and the deletion");
+        const [, second] = await expectSettlesWithin(Promise.all([p1, p2]), 15_000, "the registration and the deletion");
         const rows = await dbBlock.select().from(stances).where(eq(stances.userId, w.m1));
         const changes = await dbBlock.select().from(stanceChanges).where(eq(stanceChanges.userId, w.m1));
-        if (order === "the registration first") {
-          // Registration → deletion leaves neither a row nor history.
+        if (order === "the deletion first") {
+          expect(second).toMatchObject({ ok: false, error: "conflict", version: 0 });
           expect([rows.length, changes.length]).toEqual([0, 0]);
         } else {
-          // Deletion with nothing to remove → registration creates a version-1 row.
-          expect(rows).toMatchObject([{ position: "agree", version: 1 }]);
-          expect(changes).toHaveLength(1);
+          expect(second).toBeNull();
+          expect(rows).toMatchObject([{ position: "agree", version: 2 }]);
+          expect(changes).toHaveLength(2);
         }
       } finally {
         await closing(dbBlock, dbSet, dbDelete);

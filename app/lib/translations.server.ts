@@ -1,7 +1,7 @@
 import { completeTranslationReports } from "./translation-report-results.server";
 import type { JobPayload } from "./jobs/definitions.server";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { divergences, entries, glossaryEntries, jobs, segments, translationReports, translations } from "~/lib/db/schema";
 import { cancelEmbeddingJobs, purgeEmbeddings } from "~/lib/embeddings.server";
@@ -169,6 +169,12 @@ export async function loadSentences(db: Db, entryId: number, body: string, lang:
   return rows.map((r) => body.slice(r.start, r.end));
 }
 
+// A matching hash identifies an unnumbered translation only before any edits.
+// After A -> B -> A its original recipient may differ from the current one.
+export function canCarryTranslationFrom(revision: number) {
+  return or(eq(translations.mentionRevision, revision), revision === 0 ? isNull(translations.mentionRevision) : undefined);
+}
+
 // Carry translations of an unchanged field across source edits (title-only or body-only edits): update source_hash for all kinds of translations of that field that belonged to the immediately preceding version
 // (oldHash). An unchanged field's translations remain correct, so no retranslation is needed
 // and human translations remain non-stale. Do not carry translations already stale from an earlier edit (versions other than oldHash).
@@ -191,7 +197,7 @@ export async function carryOverUnchangedFields(
     await db
       .update(translations)
       .set({ sourceHash: newHash, mentionRevision: current.mentionRevision, firstSeenAt: null })
-      .where(and(eq(translations.entryId, entryId), eq(translations.sourceHash, oldHash), inArray(translations.field, fields), sql`(${translations.mentionRevision} is null or ${translations.mentionRevision} = ${previousRevision})`));
+      .where(and(eq(translations.entryId, entryId), eq(translations.sourceHash, oldHash), inArray(translations.field, fields), canCarryTranslationFrom(previousRevision)));
   }
   if (fields.length > 0) {
     await db

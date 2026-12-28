@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { accountDeletions, chatMessages, chatReportSnapshots, entries, entryRevisions, invitations, invitationNoteTranslations, jobs, profiles, reports, session, user, verification, villageMembers, villages } from "~/lib/db/schema";
+import { accountDeletions, chatMessages, chatReportSnapshots, entries, entryRevisions, invitations, invitationNoteTranslations, jobs, memberConsents, profiles, reports, session, user, verification, villageMembers, villages } from "~/lib/db/schema";
 import { readInvitationNote, saveInvitationNoteTranslation } from "~/lib/invitation-note.server";
 import { rememberSignupInvitation } from "~/lib/signup-village.server";
 import { deleteAccount, completeAccountDeletion, cancelAccountDeletion, requestAccountDeletion } from "~/lib/account-delete.server";
@@ -66,6 +66,8 @@ it("keeps posts under one shared identity, removes credentials and private membe
   expect(result.ok).toBe(true);
   expect(await w.db.select().from(user).where(eq(user.id, "quit-a"))).toEqual([]);
   expect(await w.db.select().from(profiles).where(eq(profiles.userId, "quit-a"))).toEqual([]);
+  expect(await w.db.select().from(memberConsents).where(eq(memberConsents.userId, "quit-a"))).toEqual([]);
+  expect(await w.db.select().from(memberConsents).where(eq(memberConsents.userId, "quit-b"))).toHaveLength(2);
   expect(await w.db.select().from(session)).toEqual([]);
   expect((await w.db.select().from(entries))[0]).toMatchObject({ authorId: DELETED_MEMBER_ID, body: "Keep the discussion", deletedAt: null, authorArea: null });
   expect((await w.db.select().from(entryRevisions))[0].editorId).toBe(DELETED_MEMBER_ID);

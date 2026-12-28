@@ -28,6 +28,7 @@ export function EntryReactions({
   anchor,
   loadedAt,
   reviewHref = null,
+  stanceToken,
   compact = false,
 }: {
   entryId: number;
@@ -36,12 +37,14 @@ export function EntryReactions({
   anchor: string;
   loadedAt?: string;
   reviewHref?: string | null;
+  stanceToken?: string;
   compact?: boolean;
 }) {
   const fetcher = useFetcher<VoteResponse>({ key: `vote-${entryId}` });
   const location = useLocation();
   const questionId = /^\/t\/([1-9]\d*)$/.exec(location.pathname)?.[1];
-  const stance = useFetcher<StanceResponse>({ key: `stance-${questionId}` }).data;
+  // Subscribe to the same question and loader state as StancePanel.
+  const stance = useFetcher<StanceResponse>({ key: stanceToken }).data;
   const currentStance = stance && "version" in stance && String(stance.questionId) === questionId && (!loadedAt || stance.at >= loadedAt) ? stance : null;
   const shownReviewHref = currentStance ? currentStance.position === null ? null : reviewHrefFor(location.pathname, location.search, entryId) : reviewHref;
   const returnTo = pathWithoutNoticeParams(location.pathname, location.search, anchor);

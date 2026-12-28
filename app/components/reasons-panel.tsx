@@ -46,6 +46,7 @@ const HEADINGS: Record<Position, () => string> = {
 export function ReasonsPanel({
   questionId,
   reasons,
+  stanceToken,
   loadedAt,
   langParam,
   readingLang,
@@ -54,6 +55,7 @@ export function ReasonsPanel({
   reader?: boolean;
   questionId: number;
   reasons: Record<Position, ReasonView[]>;
+  stanceToken?: string;
   loadedAt?: string;
   langParam: string | null;
   readingLang: Lang;
@@ -121,7 +123,7 @@ export function ReasonsPanel({
                         </Link>
                       </p>
                     )}
-                    <EntryReactions entryId={r.id} reactions={r.reactions} canVote={!reader && !r.own} anchor={`#reason-${r.id}`} loadedAt={loadedAt} reviewHref={r.reviewHref} />
+                    <EntryReactions entryId={r.id} reactions={r.reactions} canVote={!reader && !r.own} anchor={`#reason-${r.id}`} loadedAt={loadedAt} stanceToken={stanceToken} reviewHref={r.reviewHref} />
                   </li>
                 ))}
               </ul>

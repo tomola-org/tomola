@@ -43,7 +43,7 @@ import { bindMentionSpellings, readMentionBindings, resolveSavedMentionsFor, sto
 import { autoFollow, unreadFollowedTopicCondition } from "~/lib/follows.server";
 import { notifyForNewEntry, notifyMentions } from "~/lib/notifications.server";
 import { setCarriedLang } from "~/lib/reading-lang";
-import { enqueueEmbedding } from "~/lib/embeddings.server";
+import { cancelEmbeddingJobs, enqueueEmbedding, purgeEmbeddings } from "~/lib/embeddings.server";
 import { lockReferenceTopics, syncEntryReferences, touchReferenceTopics } from "~/lib/related-discussions.server";
 import { cancelEntryJobs, carryOverUnchangedFields, enqueueTranslations, markHumanTranslationsStale, previousBodyTranslationLangs, purgeEntryDerivatives, replaceSegments, resolveTitleReports } from "~/lib/translations.server";
 
@@ -351,7 +351,7 @@ async function createTopicImplementation<E extends string>(
         lastActivityAt: now,
       })
       .returning({ id: entries.id });
-    const mentions = await storeMentionSnapshot(tx, { entryId: row.id, revision: 0, sourceHash: hash, body: parsed.data.body, bindings });
+    const mentions = await storeMentionSnapshot(tx, { entryId: row.id, revision: 0, sourceHash: hash, bindings });
     const rendered = await renderEntryForWrite(prepared, { ...renderInput, id: row.id }, bindings, mentions);
     if (rendered.cacheable !== false) {
       await tx.update(entries).set({ html: rendered.html, cardHtml: rendered.cardHtml, htmlVersion: RENDER_VERSION }).where(eq(entries.id, row.id));
@@ -485,7 +485,7 @@ async function createReplyImplementation<E extends string>(
         lastActivityAt: now,
       })
       .returning({ id: entries.id });
-    const mentions = await storeMentionSnapshot(tx, { entryId: row.id, revision: 0, sourceHash: hash, body: parsed.data.body, bindings });
+    const mentions = await storeMentionSnapshot(tx, { entryId: row.id, revision: 0, sourceHash: hash, bindings });
     const rendered = await renderEntryForWrite(prepared, { ...renderInput, id: row.id }, bindings, mentions);
     if (rendered.cacheable !== false) {
       await tx.update(entries).set({ html: rendered.html, cardHtml: rendered.cardHtml, htmlVersion: RENDER_VERSION }).where(eq(entries.id, row.id));
@@ -719,12 +719,12 @@ export async function applyEntryEdit(
   const lang = after.lang ?? before.lang;
   const languageChanged = lang !== before.lang;
   const [entry] = await tx.select({ kind: entries.kind, mentionRevision: entries.mentionRevision, langCode: entries.langCode, langSource: entries.langSource }).from(entries).where(eq(entries.id, entryId));
-  const previous = await readMentionBindings(tx, entryId, entry.mentionRevision);
+  const previous = await readMentionBindings(tx, entryId, entry.mentionRevision, before.body);
   const bindings = after.bindings ?? await bindMentionSpellings(tx, after.body, previous);
   const bodyUnchanged = before.body === after.body && JSON.stringify(previous) === JSON.stringify(bindings);
   const hash = sourceHash(after.title, after.body, lang);
   const previousBodyLangs = await previousBodyTranslationLangs(tx, entryId);
-  const mentions = await storeMentionSnapshot(tx, { entryId, revision: entry.mentionRevision + 1, sourceHash: hash, body: after.body, bindings });
+  const mentions = await storeMentionSnapshot(tx, { entryId, revision: entry.mentionRevision + 1, sourceHash: hash, bindings });
   const rendered = after.preparedRender
     ? await renderEntryForWrite(after.preparedRender, { id: entryId, kind: entry.kind as "topic" | "reply", body: after.body, lang }, bindings, mentions)
     : await renderEntryHtml(entry.kind as "topic" | "reply", entryId, after.body, lang, mentions);
@@ -735,6 +735,9 @@ export async function applyEntryEdit(
   if (languageChanged) {
     await cancelEntryJobs(tx, entryId);
     await purgeEntryDerivatives(tx, entryId, now);
+  } else {
+    await cancelEmbeddingJobs(tx, entryId);
+    await purgeEmbeddings(tx, entryId);
   }
   await tx
     .update(entries)
@@ -769,8 +772,9 @@ export async function applyEntryEdit(
   if (!bodyUnchanged) {
     await tx.delete(divergences).where(eq(divergences.entryId, entryId));
     // A stale human text remains tied to its own source revision's saved mention bindings.
+    // An unnumbered machine translation may also lose a unique destination.
     await tx.update(translations).set({ html: null, cardHtml: null, htmlVersion: 0 }).where(and(
-      eq(translations.entryId, entryId), eq(translations.kind, "human"), eq(translations.field, "body"),
+      eq(translations.entryId, entryId), or(eq(translations.kind, "human"), isNull(translations.mentionRevision)), eq(translations.field, "body"),
     ));
   }
   await markHumanTranslationsStale(tx, entryId, hash, now);
@@ -832,7 +836,7 @@ async function editEntryImplementation(
   const now = opts.now ?? new Date();
 
   const [source] = await db.select({ revision: entries.mentionRevision }).from(entries).where(eq(entries.id, entryId));
-  const previous = source ? await readMentionBindings(db, entryId, source.revision) : [];
+  const previous = source ? await readMentionBindings(db, entryId, source.revision, found.entry.body) : [];
   const renderInput = { kind, id: entryId, body, lang: attributes.lang ?? found.entry.lang, previous };
   const preparedRender = activeEntryRender(renderInput) ?? await prepareEntryRender(db, renderInput);
 

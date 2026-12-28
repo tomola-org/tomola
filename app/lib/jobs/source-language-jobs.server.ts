@@ -1,12 +1,13 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { entries, entryMentionSnapshots, jobs, notifications, reports, translations } from "../db/schema";
+import { entries, jobs, notifications, reports, translations } from "../db/schema";
 import type { Db } from "../db/client.server";
 import { isLang } from "../languages";
+import { readMentionBindings, storeMentionSnapshot } from "../mentions.server";
 import { m } from "~/paraglide/messages.js";
 import { detectSourceLanguage } from "../lang-detect";
 import { sourceHash } from "../source-hash.server";
-import { enqueueTranslations, replaceSegments, TRANSLATE_JOB, TRANSLATE_MAX_ATTEMPTS } from "../translations.server";
+import { canCarryTranslationFrom, enqueueTranslations, replaceSegments, TRANSLATE_JOB, TRANSLATE_MAX_ATTEMPTS } from "../translations.server";
 import { createJsonCompleter, type JsonCompleter } from "../llm/completion.server";
 import { sourceLanguageConfig } from "../llm/config.server";
 import { meteredEngine } from "../llm/metering.server";
@@ -17,6 +18,7 @@ import { jobDefinitions } from "./definitions.server";
 import { enqueue, DeferJob, defineJobHandlers, type JobContext, type JobRow } from "./queue.server";
 import { markdownTask } from "../markdown-budget.server";
 import { LlmError } from "../llm/errors.server";
+import { carryLanguageEmbedding } from "../embeddings.server";
 import { lockReviewableEntry } from "../visibility.server";
 
 export const SOURCE_LANGUAGE_JOB = "check_source_language";
@@ -91,13 +93,15 @@ export function createSourceLanguageHandlers(deps: { completer?: JsonCompleter }
       if (mismatch) await tx.insert(notifications).values({ userId: current.authorId, entryId: current.id, threadId: current.kind === "topic" ? current.id : current.threadId, kind: "source_language_mismatch", emailedAt: ctx.now, createdAt: ctx.now });
       if (differs && automatic) {
         const nextRevision = p.revision + 1;
-        const [snapshot] = await tx.select().from(entryMentionSnapshots).where(and(eq(entryMentionSnapshots.entryId, current.id), eq(entryMentionSnapshots.revision, p.revision)));
+        const bindings = await readMentionBindings(tx, current.id, p.revision, current.body);
         const hash = sourceHash(current.title, current.body, lang);
         // Only the language changed: existing translations remain valid except the new original language.
         await tx.delete(translations).where(and(eq(translations.entryId, current.id), eq(translations.lang, lang)));
-        await tx.update(translations).set({ sourceHash: hash, mentionRevision: nextRevision }).where(and(eq(translations.entryId, current.id), eq(translations.sourceHash, p.sourceHash)));
-        if (snapshot) await tx.insert(entryMentionSnapshots).values({ ...snapshot, revision: nextRevision, sourceHash: hash });
+        await tx.update(translations).set({ sourceHash: hash, mentionRevision: nextRevision }).where(and(eq(translations.entryId, current.id), eq(translations.sourceHash, p.sourceHash),
+          canCarryTranslationFrom(p.revision)));
+        await storeMentionSnapshot(tx, { entryId: current.id, revision: nextRevision, sourceHash: hash, bindings });
         await tx.update(entries).set({ lang, langCode, langSource: "checked", mentionRevision: nextRevision, sourceHash: hash, html: null, cardHtml: null, htmlVersion: 0, metaChangedAt: ctx.now }).where(eq(entries.id, current.id));
+        await carryLanguageEmbedding(tx, current, hash, nextRevision);
         await replaceSegments(tx, current.id, current.body, lang);
         // The correction checks the new language-only revision too. Later text edits get a new key.
         await tx.insert(jobs).values({ kind: "source_language_receipt", status: "done", dedupeKey: keyFor(current.id, hash, nextRevision), payload: { entryId: current.id, sourceHash: hash, revision: nextRevision, checked: true, promptVersion: SOURCE_LANGUAGE_PROMPT_VERSION }, updatedAt: ctx.now });

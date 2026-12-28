@@ -122,7 +122,7 @@ import { isTopicIndexQuery, loadTopicIndexVersions, shownTopicIndexing } from "~
 import { isbot } from "isbot";
 import { sharePreviewMeta } from "~/lib/share-meta";
 import { readerLoginHref, readingRobotsMeta } from "~/lib/public-reading";
-import { consumeStanceResume, stanceResumeMiddleware } from "~/lib/stance-resume.server";
+import { consumeStanceResume, stanceResumeContext, stanceResumeMiddleware } from "~/lib/stance-resume.server";
 import { hasStanceConsent } from "~/lib/trial-consent.server";
 import { collectSessionCookies } from "~/lib/auth/session-cookies.server";
 import { postAskAiEnabled } from "~/lib/ai-question-config.server";
@@ -298,9 +298,10 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   })) : null;
   const alternateLang = url.searchParams.get("lang");
   const articleDisplay = displayOf(topic.id);
+  const own = ownStances?.get(topic.id);
   const resumeChanged = resume.position !== null && ![true, false].some(titleOnly => {
     const view = questionView(initialReportedTranslation(articleDisplay), titleOnly);
-    return view && resume.context === `${topic.sourceHash}:${view}`;
+    return view && own && resume.context === stanceResumeContext(own.stanceToken, topic.sourceHash, view);
   });
   const indexing = indexingOrigin && versions
     ? setDocumentIndexing(context, await shownTopicIndexing(db, indexingOrigin, thread, url.searchParams, versions, displayOf))
@@ -317,8 +318,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
   // Question stance panel: viewer's own stance and version. Include distribution totals and language count only after stance selection or with ?peek=1; readDistributions excludes hidden questions.
   // Never include other members' stances. ?stance_msg= carries the previous submission result without JavaScript.
   const stancePromise = (async () => {
-    if (!user || !profile || !asksStance) return null;
-    const own = ownStances?.get(topic.id) ?? { position: null, version: 0 };
+    if (!user || !profile || !own) return null;
     const peeked = readPeekParam(url) !== null;
     const sent = readStanceMessage(url);
     const reviewParam = readReviewParam(url);
@@ -680,6 +680,7 @@ function ReportResult({ entryId, result }: { entryId: number; result: Route.Comp
 
 export default function Topic({ loaderData, actionData }: Route.ComponentProps) {
   const { topic, replies, defaultLang, page, hasNextPage, aiOpen, siteOrigin, operator, question, stanceTag, writeTag, langParam, loadedAt, follow, canReply } = loaderData;
+  const stanceToken = question.stance?.stance.stanceToken;
   const location = useLocation();
   const enabled = useEnabledLangs();
   const motionHistory = useMemo(() => ({ topicId: topic.id, entries: new Map<number, Set<string>>() }), [topic.id]);
@@ -837,7 +838,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
               return (
                 <>
                   <div data-reply-actions="" className="reply-actions flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <EntryReactions compact entryId={r.id} reactions={r.reactions} canVote={!loaderData.reader && !r.own && !r.hidden} anchor={`#c-${r.id}`} loadedAt={loadedAt} reviewHref={r.reviewHref} />
+                    <EntryReactions compact entryId={r.id} reactions={r.reactions} canVote={!loaderData.reader && !r.own && !r.hidden} anchor={`#c-${r.id}`} loadedAt={loadedAt} stanceToken={stanceToken} reviewHref={r.reviewHref} />
                     {canReply && !r.hidden && <Link
                       to={replyTargetHref(location.pathname, location.search, r.id)}
                       className={cn(buttonVariants({ variant: "link" }), "touch-action h-auto px-0 font-medium ui-meta")}
@@ -866,7 +867,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
   const inlineActions = (readingLang: SourceLang) => full && <InlineTopicActions topicId={full.id} originalLang={full.lang}
     readingLang={readingLang} siteOrigin={siteOrigin} {...aiOpen} reader={loaderData.reader} />;
   const asksQuestion = full !== null && question.asksStance;
-  const reactions = full && <EntryReactions entryId={full.id} reactions={full.reactions} canVote={!loaderData.reader && !full.own && !full.hidden} anchor={`#p-${full.id}`} loadedAt={loadedAt} reviewHref={full.reviewHref} />;
+  const reactions = full && <EntryReactions entryId={full.id} reactions={full.reactions} canVote={!loaderData.reader && !full.own && !full.hidden} anchor={`#p-${full.id}`} loadedAt={loadedAt} stanceToken={stanceToken} reviewHref={full.reviewHref} />;
   // In-page switches leave the address untouched. Resume consent on the wording actually chosen.
   const stanceShown = topicReported ? "translation" : "original";
   const stanceSearch = full && full.display.shown !== stanceShown ? toggleSearch(location.search, full.id, stanceShown) : location.search;
@@ -1032,7 +1033,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
           {topic.own && !question.locked && <p className="ui-meta text-muted-foreground">{m.stance_author_note()}</p>}
         </section>
       )}
-      {question.reasons && <ReasonsPanel reader={loaderData.reader} questionId={topic.id} reasons={question.reasons} loadedAt={loadedAt} langParam={langParam} readingLang={loaderData.displayLang} />}
+      {question.reasons && <ReasonsPanel reader={loaderData.reader} questionId={topic.id} reasons={question.reasons} loadedAt={loadedAt} stanceToken={stanceToken} langParam={langParam} readingLang={loaderData.displayLang} />}
       {question.objections && <ObjectionsPanel reader={loaderData.reader} questionId={topic.id} panel={question.objections} langParam={langParam} />}
       {asksQuestion && articleEnd}
       <div className="reading-discussion space-y-6" data-reading-discussion="">

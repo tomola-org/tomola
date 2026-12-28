@@ -5,7 +5,7 @@ import { buildMemberExport, buildObservationExport } from "~/lib/exports.server"
 import { createReply, createTopic } from "~/lib/entries.server";
 import { grantModerator } from "~/lib/roles.server";
 import { signOpenInAiToken } from "~/lib/open-in-ai.server";
-import { setCurrentStance } from "./helpers/stances";
+import { deleteCurrentStance, setCurrentStance } from "./helpers/stances";
 import { createApiToken } from "~/lib/tokens.server";
 import { setVote } from "~/lib/votes.server";
 import { getMd } from "./helpers/md";
@@ -162,9 +162,9 @@ describe("nobody but the member sees who chose which stance", () => {
 
   it("is in the page data of the member only: the page of A shows A's stance, never B's, and the page of C shows none", async () => {
     const page = async (as: string) => JSON.parse(await load("topic", as, `/t/${q}`, { id: String(q) })) as { question: { stance: { stance: { position: string | null; version: number } } } };
-    expect((await page("alpha_priv")).question.stance.stance).toEqual({ position: "agree", version: 1 });
-    expect((await page("beta_priv")).question.stance.stance).toEqual({ position: "disagree", version: 1 });
-    for (const as of WATCHERS) expect((await page(as)).question.stance.stance, as).toEqual({ position: null, version: 0 });
+    expect((await page("alpha_priv")).question.stance.stance).toEqual({ position: "agree", version: 1, stanceToken: expect.any(String) });
+    expect((await page("beta_priv")).question.stance.stance).toEqual({ position: "disagree", version: 1, stanceToken: expect.any(String) });
+    for (const as of WATCHERS) expect((await page(as)).question.stance.stance, as).toEqual({ position: null, version: 0, stanceToken: expect.any(String) });
     // The same applies to lists.
     const list = async (as: string) => (JSON.parse(await load("latest", as, "/latest")) as { topics: Array<{ id: number; stance?: { position: string | null } }> }).topics.find((x) => x.id === q);
     expect((await list("alpha_priv"))?.stance?.position).toBe("agree");
@@ -268,8 +268,8 @@ describe("a stance leaves no trace in the times or the order", () => {
     ];
     for (const step of steps) await step();
     // The same holds after adding and withdrawing a stance and deleting one's history; remove beta's stance last.
-    await (await import("~/lib/stances.server")).deleteStanceRecord(h.db, beta, other.id);
-    await (await import("~/lib/stances.server")).deleteStanceRecord(h.db, alpha, other.id);
+    await deleteCurrentStance(h.db, beta, other.id);
+    await deleteCurrentStance(h.db, alpha, other.id);
     const after = await snapshot();
     // Distributions are a separate resource and absent here, so stance additions/removals do not change these outputs.
     expect(after).toEqual(before);

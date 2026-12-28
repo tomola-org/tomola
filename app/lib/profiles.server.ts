@@ -3,8 +3,7 @@ import { isColorScheme, type ColorScheme } from "~/lib/theme-colors";
 import { ensurePersonalVillage } from "./personal-villages.server";
 import { isDeletedIdentity } from "./deleted-member";
 import { trialParticipationRequired } from "~/lib/notice-sources.server";
-import { trialConsentValues } from "~/lib/trial-consent.server";
-import { validateTrialInput } from "~/lib/trial-consent.server";
+import { readOwnProfileRow, trialConsentValues, validateTrialInput } from "~/lib/trial-consent.server";
 import type { TrialInput, TrialError } from "~/lib/trial-consent";
 import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
@@ -157,8 +156,8 @@ function toProfile(row: typeof profiles.$inferSelect): Profile {
 }
 
 export async function getProfile(db: Db, userId: string): Promise<Profile | null> {
-  const [row] = await db.select({ profile: profiles, email: user.email }).from(profiles).innerJoin(user, eq(user.id, profiles.userId)).where(eq(profiles.userId, userId)).limit(1);
-  return row && !isDeletedIdentity(userId, row.email) ? toProfile(row.profile) : null;
+  const row = await readOwnProfileRow(db, userId);
+  return row ? toProfile(row) : null;
 }
 
 // Save notification-mail preference: immediate | daily | none.
@@ -228,7 +227,7 @@ export async function createProfile(db: Db, userId: string, input: unknown, opts
       if (!names) return { ok: false as const, error: "invalid_display_name" as const };
       if (hold) await tx.delete(handleHolds).where(eq(handleHolds.handleKey, key));
       const signupInvitation = await lockSignupInvitationOwner(tx, userId);
-      const [row] = await tx.insert(profiles).values({ ...(trial ? trialConsentValues(trial, now) : {}), ...names, userId, handle: data.handle, handleKey: key, homeArea: data.homeArea, readLangs, uiLocale: opts.uiLocale && isEnabledLang(opts.uiLocale) ? opts.uiLocale : null }).returning();
+      await tx.insert(profiles).values({ ...(trial ? trialConsentValues(trial, now) : {}), ...names, userId, handle: data.handle, handleKey: key, homeArea: data.homeArea, readLangs, uiLocale: opts.uiLocale && isEnabledLang(opts.uiLocale) ? opts.uiLocale : null });
       const personal = await ensurePersonalVillage(tx, userId);
       await tx.update(profiles).set({ defaultVillageId: personal.id }).where(eq(profiles.userId, userId));
       if (villagesEnabled() && data.homeArea !== "other") {
@@ -236,7 +235,9 @@ export async function createProfile(db: Db, userId: string, input: unknown, opts
         if (village) await enrollInVillage(tx, userId, village.id);
       }
       await enrollFromSignupInvitation(tx, userId, signupInvitation);
-      return { ok: true as const, profile: toProfile(row) };
+      const profile = await getProfile(tx, userId);
+      if (!profile) throw new Error("New profile unavailable");
+      return { ok: true as const, profile };
     });
   } catch (err) {
     if (isHandleTakenViolation(err)) return { ok: false, error: "handle_taken" };
@@ -304,10 +305,10 @@ export async function changeHomeArea(
   if (!isSelectableArea(area)) return { ok: false, error: "invalid_area" };
   const now = opts.now ?? new Date();
   return db.transaction(async (tx) => {
-    const [row] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for("update");
+    const [row] = await tx.select({ homeArea: profiles.homeArea, homeAreaChangedAt: profiles.homeAreaChangedAt }).from(profiles).where(eq(profiles.userId, userId)).for("update");
     if (!row) return { ok: false as const, error: "not_found" as const };
     if (row.homeArea === area) return { ok: true as const, changed: false };
-    const nextChangeAt = nextHomeAreaChangeAt(toProfile(row));
+    const nextChangeAt = nextHomeAreaChangeAt(row);
     if (nextChangeAt !== null && now < nextChangeAt) return { ok: false as const, error: "too_soon" as const, nextChangeAt };
     await tx.update(profiles).set({ homeArea: area, homeAreaChangedAt: now }).where(eq(profiles.userId, userId));
     await rewriteStanceAreas(tx, userId, area);

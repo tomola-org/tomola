@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { profiles, entries, stances, stanceChanges, appeals } from "~/lib/db/schema";
 import { createTopic } from "~/lib/entries.server";
 import { hideEntry } from "~/lib/moderation.server";
-import { setCurrentStance } from "./helpers/stances";
+import { readStanceToken, setCurrentStance } from "./helpers/stances";
 import { requireMember, requireWriter } from "~/lib/auth/session.server";
 import { setupRouteHarness } from "./helpers/route-harness";
 
@@ -39,7 +39,8 @@ it("keeps personal deletion, export, appeals and their pages available before pa
     expect(await h.outcome(() => appeal.action(h.args(h.request(`/appeal/${hidden.actionId}`, { as: "rights_owner", form: { text: "Please review this decision." } }), { actionId: String(hidden.actionId) })))).toMatchObject({ status: 302, location: `/appeal/${hidden.actionId}?sent=1` });
     expect(await h.db.select().from(appeals)).toHaveLength(1);
     const records = await import("~/routes/settings-stances");
-    expect(await h.outcome(() => records.action(h.args(h.request("/settings/stances", { as: "rights_owner", form: { intent: "delete", questionId: String(topic.id), confirm: "1" } }))))).toMatchObject({ status: 302 });
+    const stanceToken = await readStanceToken(h.db, owner, topic.id);
+    expect(await h.outcome(() => records.action(h.args(h.request("/settings/stances", { as: "rights_owner", form: { intent: "delete", stanceToken, questionId: String(topic.id), confirm: "1" } }))))).toMatchObject({ status: 302 });
     expect(await h.db.select().from(stances)).toHaveLength(0);
     expect(await h.db.select().from(stanceChanges)).toHaveLength(0);
     const route = await import("~/routes/topic");

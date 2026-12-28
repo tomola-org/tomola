@@ -11,7 +11,7 @@ import { AREAS } from "~/lib/languages";
 import { getMetrics } from "~/lib/metrics.server";
 import { readReadingMark } from "~/lib/reading-mark.server";
 import { grantModerator } from "~/lib/roles.server";
-import { readQuestionSourceHash, setCurrentStance } from "./helpers/stances";
+import { readStanceToken, readQuestionSourceHash, setCurrentStance } from "./helpers/stances";
 import { setVote } from "~/lib/votes.server";
 import { getMd, parseBlocks } from "./helpers/md";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
@@ -152,8 +152,9 @@ describe("a question's stances, by every route a member can read", () => {
   it("/stance answers with the totals and the number of languages only (success and conflict)", async () => {
     const mod = await import("~/routes/stance");
     const questionSourceHash = await readQuestionSourceHash(h.db, q) ?? "";
+    const stanceToken = await readStanceToken(h.db, h.ids.ja1, q);
     const send = (version: string, position: string) =>
-      h.outcome(() => mod.action(h.args(h.request("/stance", { as: "ja1", form: { questionId: String(q), questionView: "original", questionSourceHash, position, version }, headers: { "sec-fetch-dest": "empty" } }))));
+      h.outcome(() => mod.action(h.args(h.request("/stance", { as: "ja1", form: { questionId: String(q), questionView: "original", stanceToken, questionSourceHash, position, version }, headers: { "sec-fetch-dest": "empty" } }))));
     const ok = await send("1", "agree");
     expect((ok.value as { data: unknown }).data).toMatchObject({ ok: true, distribution: { total: 10, counts: { agree: 5, disagree: 3, neither: 2 }, langs: 4 } });
     const stale = await send("0", "disagree");
@@ -302,7 +303,7 @@ describe("Insightful, by every route a member can read", () => {
 // the two worlds is the per-language composition.) The question has 6 presses from 3 languages in both: world A is ja 3, en 2, fr 1; world B is ja 1, en 1, fr 4. The reply has 2 presses
 // from 2 languages: A is ja and en, B is ja and fr. Members who pressed the same things in both worlds (ja1) and members who pressed nothing read the pages. The only fields left out
 // of the comparison are the times at which a page or an answer was made (`loadedAt`, `at`, `asOf`, `as_of`) and the signed read token of the "open in AI" link (`?k=`, which holds the member's
-// random id), and the expiration and signature of the browser reading mark.
+// random id), the expiration and signature of the browser reading mark, and the viewer’s own verified stance token.
 describe("Insightful: the same totals and the same number of languages from a different composition give the same bytes", () => {
   const MEMBERS: Array<[handle: string, area: "ja" | "en" | "fr" | "vi"]> = [
     ["ja1", "ja"],
@@ -361,13 +362,17 @@ describe("Insightful: the same totals and the same number of languages from a di
         const page = await (await import("~/routes/topic")).loader(w.args(w.request(`/t/${id}`, { as }), { id: String(id) }));
         // Account UUIDs differ between worlds; independently verify the account binding before normalizing that identity.
         expect(page.ownerId).toBe(w.ids[as]);
+        const token = await readStanceToken(w.db, w.ids[as], id);
+        expect(page.question.stance?.stance.stanceToken).toBe(token);
+        const loaderBytes = (value: unknown) =>
+          withoutClock(JSON.stringify(value).replaceAll(`"stanceToken":"${token}"`, '"stanceToken":"<mine>"'));
         const display = page.readingMark === null ? null : readReadingMark(id, page.readingMark);
         if (page.readingMark !== null) expect(display).not.toBeNull();
         const readingMark = display && { sourceLang: display.sourceLang, readLang: display.readLang, isTranslated: display.isTranslated };
-        out[`${as} loader /t/${id}`] = withoutClock(JSON.stringify({ ...page, ownerId: as, readingMark }));
+        out[`${as} loader /t/${id}`] = loaderBytes({ ...page, ownerId: as, readingMark });
         for (const [route, path, params] of [["latest", "/latest", {}], ["home", "/", {}], ["area", "/a/ja", { lang: "ja" }]] as const) {
           const data = await ((await import(`../app/routes/${route}.tsx`)) as { loader: (a: never) => unknown }).loader(w.args(w.request(path, { as }), params));
-          out[`${as} loader ${path}`] = withoutClock(JSON.stringify(data));
+          out[`${as} loader ${path}`] = loaderBytes(data);
         }
         for (const path of [`/t/${id}.md`, "/latest.md", "/home.md", "/a/ja.md", "/latest.md?asks=1"]) out[`${as} ${path}`] = withoutClock(await (await getMd(w, path, { as })).text());
       }

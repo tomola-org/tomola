@@ -101,7 +101,7 @@ export async function carryDraftTranslationReports(tx: Tx, draft: TranslationDra
     const correctedAt = before && before.generation === row.generation ? report.resolvedAt : null;
     if (before && correctedAt) {
       await tx.insert(translationRevisions).values({
-        ...base, kind: "primary", text: before.text, engine: before.engine, model: before.model,
+        ...base, mentionRevision: 0, kind: "primary", text: before.text, engine: before.engine, model: before.model,
         promptVersion: before.promptVersion, glossaryVersion: before.glossaryVersion, flags: before.flags, fallback: before.fallback,
         createdAt: new Date(before.updatedAt), replacedAt: correctedAt, reason: "report_retry",
       });

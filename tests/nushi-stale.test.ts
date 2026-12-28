@@ -2,7 +2,8 @@ import { deleteEntryRevision } from "~/lib/entry-history.server";
 import { reportNushi } from "~/lib/nushi-reports.server";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { and, eq, isNull } from "drizzle-orm";
+import { migrateWithdrawnNushiCopies } from "~/lib/db/migrate-nushi.server";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterEach, expect, it, vi } from "vitest";
 import { PG_MODE } from "./helpers/pg-test";
 import { nushiFixture } from "./helpers/nushi";
@@ -377,9 +378,32 @@ it("marks stale answers in MCP and excludes their content after history deletion
   expect(await deleteEntryRevision(f.db, "nushi-owner", f.source, old.id)).toEqual({ ok: true });
   await f.db.update(entries).set({ hiddenAt: null }).where(eq(entries.id, f.source));
   expect((await f.db.select().from(entryRevisions).where(eq(entryRevisions.id, old.id)))[0].reviewCopy?.body).toBe(old.body);
+  const [erased] = await f.db.select().from(nushiAnswers).where(eq(nushiAnswers.id, f.answer.id));
+  expect(JSON.stringify(erased.answer)).not.toContain(quote);
+  expect(await f.db.select().from(nushiSources).where(eq(nushiSources.entryId, f.source))).toMatchObject([{ sourceHash: "", textHash: null }]);
   const hidden = JSON.stringify(await read());
   expect(hidden).not.toContain(quote);
   expect(hidden).toContain("hidden: true");
+});
+
+it("resumes interrupted cleanup of copies retained by older withdrawals", async () => {
+  const f = await fixture();
+  const quote = f.answer.answer.citations[0].original.quote;
+  await edit(f);
+  const [old] = await f.db.select().from(entryRevisions).where(eq(entryRevisions.entryId, f.source));
+  await f.db.update(entryRevisions).set({ title: null, body: "", deletedAt: new Date() }).where(eq(entryRevisions.id, old.id));
+  await f.db.execute(sql`insert into revision_control.nushi_repairs
+    select * from revision_control.erased_mentions where entry_id = ${f.source} and last_revision = ${old.mentionRevision}`);
+  const answer = async () => (await f.db.select().from(nushiAnswers).where(eq(nushiAnswers.id, f.answer.id)))[0];
+  await expect(f.db.transaction(async tx => {
+    expect(await migrateWithdrawnNushiCopies(tx)).toBe(1);
+    throw new Error("Interrupted migration");
+  })).rejects.toThrow("Interrupted migration");
+  expect(JSON.stringify((await answer()).answer)).toContain(quote);
+  expect(await migrateWithdrawnNushiCopies(f.db)).toBe(1);
+  expect(JSON.stringify((await answer()).answer)).not.toContain(quote);
+  expect((await answer()).hiddenAt).not.toBeNull();
+  expect(await migrateWithdrawnNushiCopies(f.db)).toBe(0);
 });
 
 it("keeps identical current text readable after language metadata changes and history deletion", async () => {

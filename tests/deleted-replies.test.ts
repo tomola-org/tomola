@@ -81,12 +81,14 @@ describe("deleted reply placeholders", () => {
 
   it("keeps page boundaries and destinations while finding a child on another page", async () => {
     const t = await topic(), base = Date.parse("2026-10-01T00:00:00Z");
-    const rows = await db.insert(entries).values(Array.from({ length: 105 }, (_, i) => ({
+    const batch = (start: number, n: number, parentId: number | null) => db.insert(entries).values(Array.from({ length: n }, (_, index) => index + start).map(i => ({
+      parentId,
       kind: "reply", threadId: t, authorId: "writer", lang: "ja", body: `返信${i}`, html: `<p>返信${i}</p>`, htmlVersion: RENDER_VERSION,
       createdAt: new Date(base + i * 1000), updatedAt: new Date(base + i * 1000),
     }))).returning({ id: entries.id });
+    const rows = await batch(0, 100, null);
+    rows.push(...await batch(100, 1, rows[0].id), ...await batch(101, 4, null));
     const ids = rows.map(row => row.id), last = ids[104];
-    await db.update(entries).set({ parentId: ids[0] }).where(eq(entries.id, ids[100]));
     await db.update(entries).set({ replyCount: 105 }).where(eq(entries.id, t));
     const destinations = async () => ({
       latest: (await loadLatestReplyLocations(db, [t])).get(t),

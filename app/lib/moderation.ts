@@ -1,5 +1,4 @@
-// Report/action enums shared by UI/server and DB CHECK generation (app/lib/db/schema.ts).
-// Adding values requires updating these enums and constraints together and a migration rebuilding constraints.
+// Server and UI vocabulary. Generate additive catalog SQL with scripts/catalog-migration.ts.
 export const REPORT_REASONS = ["spam", "harassment", "infohazard", "other"] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 export const REPORT_STATUSES = ["open", "resolved", "dismissed"] as const;
@@ -8,7 +7,7 @@ export const REPORT_STATUSES = ["open", "resolved", "dismissed"] as const;
 // fix_entry corrects typos on questions locked by a non-author stance, by scoped moderators/operators. unfix_entry restores the previous version after a successful appeal.
 export const MODERATION_ACTIONS = ["hide", "unhide", "suspend", "unsuspend", "dismiss_report", "delete", "restore", "exclude_reactions", "include_reactions", "fix_entry", "unfix_entry", "fix_village", "end_village", "unfix_village", "reopen_village", "dismiss_village_report", "clear_village_icon", "restore_village_icon", "clear_nushi_voice", "hide_chat", "unhide_chat", "dismiss_chat_report", "delete_media", "clear_display_name", "restore_display_name", "dismiss_display_name_report", "clear_avatar", "restore_avatar", "dismiss_avatar_report"] as const;
 export type ModerationAction = (typeof MODERATION_ACTIONS)[number];
-// Post actions require target_entry_id; member actions require target_user_id. Used to generate DB CHECK constraints too.
+// Post actions require target_entry_id; member actions require target_user_id. Used to populate the permitted action and target pairs.
 export const ENTRY_ACTIONS = ["hide", "unhide", "delete", "restore", "dismiss_report", "fix_entry", "unfix_entry"] as const;
 export const MEMBER_ACTIONS = ["suspend", "unsuspend", "exclude_reactions", "include_reactions", "clear_display_name", "restore_display_name", "dismiss_display_name_report", "clear_avatar", "restore_avatar", "dismiss_avatar_report"] as const;
 

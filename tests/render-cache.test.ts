@@ -37,7 +37,7 @@ const makeStale = (db: Db, ids: number[]) =>
   db.update(entries).set({ html: "<p>old</p>", cardHtml: null, htmlVersion: RENDER_VERSION - 1 }).where(inArray(entries.id, ids));
 // A row of the second system (kind secondary: only for measuring, never shown) at another version.
 const addSecondary = (db: Db, entryId: number) =>
-  db.insert(translations).values({ entryId, field: "body", lang: "fr", kind: "secondary", text: "texte", html: "<p>old</p>", htmlVersion: RENDER_VERSION - 1 });
+  db.insert(translations).values({ entryId, field: "body", lang: "fr", kind: "secondary", text: "texte", mentionRevision: 0, html: "<p>old</p>", htmlVersion: RENDER_VERSION - 1 });
 const getEntry = async (db: Db, id: number) => (await db.select().from(entries).where(eq(entries.id, id)))[0];
 
 async function setup() {

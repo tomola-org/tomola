@@ -26,8 +26,8 @@ import {
 import { AI_ASSISTANCE } from "../ai-assistance";
 import type { AiQuestionContent } from "../ai-questions";
 import { GLOSSARY_VIAS, type GlossaryContent } from "../glossary";
-import { AREAS, LANGS, SOURCE_LANGS, type SourceLang, type Lang } from "../languages";
-import { APPEAL_STATUSES, CHAT_ACTIONS, ENTRY_ACTIONS, MEMBER_ACTIONS, MODERATION_ACTIONS, REPORT_REASONS, REPORT_STATUSES, VILLAGE_ACTIONS } from "../moderation";
+import type { SourceLang, Lang } from "../languages";
+import { APPEAL_STATUSES, REPORT_REASONS, REPORT_STATUSES } from "../moderation";
 import { FOLLOW_STATES } from "../follows";
 import { DEFAULT_EMAIL_PREF, EMAIL_PREFS, NOTIFICATION_KINDS } from "../notifications";
 import { COLOR_SCHEMES } from "../theme-colors";
@@ -38,6 +38,8 @@ import { VILLAGE_INVITE_KINDS, VILLAGE_INVITE_STATES } from "../villages";
 
 import { READING_METHODS, READING_SOURCES, type ReadingMethod } from "../reading-sources.server";
 
+import { languageTags, sourceLanguages, interfaceLanguages, translationLanguages, moderatorLanguages, languageAreas, actionTargets } from "./catalog";
+export * from "./catalog";
 export * from "./auth-schema";
 export * from "./oauth-schema";
 
@@ -177,7 +179,7 @@ export const figureTranslations = pgTable("figure_translations", {
 }, t => [
   primaryKey({ columns: [t.mediaId, t.readingKey, t.lang] }),
   foreignKey({ name: "figure_translations_source_fk", columns: [t.mediaId, t.readingKey], foreignColumns: [figureMedia.mediaId, figureMedia.readingKey] }).onDelete("cascade"),
-  check("figure_translations_lang_check", oneOf(t.lang, LANGS)),
+  foreignKey({ name: "figure_translations_lang_fk", columns: [t.lang], foreignColumns: [translationLanguages.tag] }),
   check("figure_translations_state_check", oneOf(t.state, ["ready", "skipped"])),
   check("figure_translations_content_check", sql`(${t.state} = 'ready' and ${t.bytes} is not null and octet_length(${t.bytes}) between 1 and 2097152 and ${t.labels} is not null) or (${t.state} = 'skipped' and ${t.bytes} is null)`),
   check("figure_translations_results_check", sql`${t.labelResults} is null or jsonb_typeof(${t.labelResults}) = 'array'`),
@@ -216,8 +218,8 @@ export const villages = pgTable("villages", {
   check("villages_slug_check", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
   check("villages_kind_check", oneOf(t.kind, VILLAGE_KINDS)),
   check("villages_personal_check", sql`(${t.kind} = 'personal' AND ${t.ownerId} IS NOT NULL AND ${t.slug} IS NULL AND ${t.language} IS NULL AND ${t.sourceLang} IS NULL AND ${t.name} = '' AND ${t.description} = '' AND NOT ${t.system}) OR (${t.kind} <> 'personal' AND ${t.ownerId} IS NULL)`),
-  check("villages_language_check", oneOf(t.language, LANGS)),
-  check("villages_source_lang_check", oneOf(t.sourceLang, LANGS)),
+  foreignKey({ name: "villages_language_fk", columns: [t.language], foreignColumns: [languageTags.tag] }),
+  foreignKey({ name: "villages_source_lang_fk", columns: [t.sourceLang], foreignColumns: [languageTags.tag] }),
   check("villages_language_active_check", sql`${t.language} IS NULL OR (${t.system} AND ${t.kind} = 'open' AND ${t.slug} = lower(${t.language}) AND ${t.endedAt} IS NULL)`),
 ]);
 
@@ -237,7 +239,7 @@ export const villageTranslations = pgTable("village_translations", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   primaryKey({ columns: [t.villageId, t.lang] }),
-  check("village_translations_lang_check", oneOf(t.lang, LANGS)),
+  foreignKey({ name: "village_translations_lang_fk", columns: [t.lang], foreignColumns: [translationLanguages.tag] }),
   check("village_translations_state_check", oneOf(t.state, ["pending", "ready", "failed"])),
   check("village_translations_hash_check", sql`${t.sourceHash} ~ '^[a-f0-9]{64}$'`),
   check("village_translations_ready_check", sql`${t.state} <> 'ready' OR ${t.name} IS NOT NULL OR ${t.description} IS NOT NULL`),
@@ -307,7 +309,7 @@ export const chatMessages = pgTable("chat_messages", {
 }, t => [
   check("chat_messages_author_check", sql`(${t.authorKind} = 'human' AND ${t.authorId} IS NOT NULL) OR (${t.authorKind} = 'nushi' AND ${t.authorId} IS NULL)`),
   check("chat_messages_id_check", sql`${t.id} ~ '^[a-f0-9]{32}$'`),
-  check("chat_messages_lang_check", oneOf(t.lang, LANGS)),
+  foreignKey({ name: "chat_messages_lang_fk", columns: [t.lang], foreignColumns: [languageTags.tag] }),
   check("chat_messages_deleted_body_check", sql`${t.deletedAt} IS NULL OR ${t.body} = ''`),
   check("chat_messages_seq_check", sql`${t.createdSeq} > 0 AND ${t.changedSeq} >= ${t.createdSeq}`),
   uniqueIndex("chat_messages_created_idx").on(t.villageId, t.createdSeq),
@@ -339,7 +341,7 @@ export const chatMessageTranslations = pgTable("chat_message_translations", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   primaryKey({ columns: [t.messageId, t.lang] }),
-  check("chat_message_translations_lang_check", oneOf(t.lang, LANGS)),
+  foreignKey({ name: "chat_message_translations_lang_fk", columns: [t.lang], foreignColumns: [translationLanguages.tag] }),
   check("chat_message_translations_state_check", oneOf(t.state, ["pending", "ready", "failed", "paused"])),
   check("chat_message_translations_hash_check", sql`${t.sourceHash} ~ '^[a-f0-9]{64}$'`),
   check("chat_message_translations_ready_check", sql`${t.state} <> 'ready' OR ${t.text} IS NOT NULL`),
@@ -421,8 +423,8 @@ export const invitations = pgTable(
   },
   (t) => [index("invitations_email_idx").on(t.email),
     check("invitations_delivery_status_check", oneOf(t.deliveryStatus, DELIVERY_STATES)),
-    check("invitations_delivery_locale_check", oneOf(t.deliveryLocale, LANGS)),
-    check("invitations_note_lang_check", oneOf(t.noteLang, LANGS)),
+    foreignKey({ name: "invitations_delivery_locale_fk", columns: [t.deliveryLocale], foreignColumns: [interfaceLanguages.tag] }),
+    foreignKey({ name: "invitations_note_lang_fk", columns: [t.noteLang], foreignColumns: [languageTags.tag] }),
     check("invitations_note_check", sql`(${t.note} IS NULL AND ${t.noteLang} IS NULL) OR (${t.note} IS NOT NULL AND ${t.noteLang} IS NOT NULL AND char_length(${t.note}) BETWEEN 1 AND 300)`)],
 );
 
@@ -465,7 +467,7 @@ export const invitationNoteTranslations = pgTable("invitation_note_translations"
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   primaryKey({ columns: [t.invitationId, t.lang] }),
-  check("invitation_note_translations_lang_check", oneOf(t.lang, LANGS)),
+  foreignKey({ name: "invitation_note_translations_lang_fk", columns: [t.lang], foreignColumns: [translationLanguages.tag] }),
   check("invitation_note_translations_state_check", oneOf(t.state, ["pending", "ready", "failed"])),
   check("invitation_note_translations_ready_check", sql`${t.state} <> 'ready' OR (${t.text} IS NOT NULL AND char_length(${t.text}) BETWEEN 1 AND 600)`),
 ]);
@@ -531,13 +533,14 @@ export const profiles = pgTable(
     adultConfirmedAt: timestamp("adult_confirmed_at", { withTimezone: true }),
     trialConsentVersion: integer("trial_consent_version"),
     trialConsentAt: timestamp("trial_consent_at", { withTimezone: true }),
+    stanceGeneration: text("stance_generation").notNull().default(sql`gen_random_uuid()::text`),
     stanceConsentVersion: integer("stance_consent_version"),
     stanceConsentAt: timestamp("stance_consent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check("profiles_handle_check", sql`${t.handle} ~ '^[a-z0-9][a-z0-9_-]{1,29}$'`),
-    check("profiles_home_area_check", oneOf(t.homeArea, AREAS)),
+    foreignKey({ name: "profiles_home_area_fk", columns: [t.homeArea], foreignColumns: [languageAreas.area] }),
     check("profiles_home_scope_check", oneOf(t.homeScope, ["all", "following"])),
     uniqueIndex("profiles_handle_key_unique").on(t.handleKey),
     index("profiles_avatar_media_idx").on(t.avatarMediaId).where(sql`${t.avatarMediaId} IS NOT NULL`),
@@ -547,6 +550,18 @@ export const profiles = pgTable(
     check("profiles_color_scheme_check", oneOf(t.colorScheme, COLOR_SCHEMES)),
   ],
 );
+
+// A missing row never grants consent. Keep village-specific chat consent separate.
+export const memberConsents = pgTable("member_consents", {
+  userId: text("user_id").notNull().references(() => profiles.userId, { onDelete: "cascade" }),
+  purpose: text("purpose").$type<"trial" | "stance">().notNull(),
+  version: integer("version").notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull(),
+}, t => [
+  primaryKey({ columns: [t.userId, t.purpose] }),
+  check("member_consents_version", sql`${t.version} > 0`),
+  check("member_consents_purpose", oneOf(t.purpose, ["trial", "stance"])),
+]);
 
 // Reserve previous usernames through the same namespace lock used by registration and renames.
 export const handleHolds = pgTable("handle_holds", {
@@ -671,14 +686,18 @@ export const entries = pgTable(
     index("entries_thread_stance_tag_idx")
       .on(t.threadId, t.stanceTag, t.createdAt, t.id)
       .where(sql`${t.stanceTag} is not null`),
+    unique("entries_thread_entry_key").on(t.threadId, t.id),
+    foreignKey({ columns: [t.threadId, t.parentId], foreignColumns: [t.threadId, t.id], name: "entries_thread_parent_fk" }),
+    check("entries_thread_shape", sql`(${t.kind} = 'topic' and ${t.threadId} is null and ${t.parentId} is null and ${t.nushiParentId} is null)
+      or (${t.kind} = 'reply' and ${t.threadId} is not null and ${t.threadId} <> ${t.id} and ${t.parentId} is distinct from ${t.id})`),
     check("entries_kind_check", oneOf(t.kind, ENTRY_KINDS)),
     check("entries_lang_code_check", sql`${t.langCode} is null or (${t.lang} = 'other' and ${t.langCode} ~ '^[a-z]{2,3}$')`),
     check("entries_lang_source_check", sql`${t.langSource} is null or ${oneOf(t.langSource, ["explicit", "detected", "default", "checked"])}`),
-    check("entries_lang_check", oneOf(t.lang, SOURCE_LANGS)),
+    foreignKey({ name: "entries_lang_fk", columns: [t.lang], foreignColumns: [sourceLanguages.tag] }),
     check("entries_ai_assistance_check", oneOf(t.aiAssistance, AI_ASSISTANCE)),
     check("entries_via_check", oneOf(t.via, ENTRY_VIAS)),
     // Null passes CHECK, representing an author without a profile.
-    check("entries_author_area_check", oneOf(t.authorArea, AREAS)),
+    foreignKey({ name: "entries_author_area_fk", columns: [t.authorArea], foreignColumns: [languageAreas.area] }),
     // Only topics can be questions. Only questions can be alternative framings, without self-reference. Reply labels require replies (the app checks that they reply to questions). Only questions can be pinned.
     check("entries_asks_stance_kind_check", sql`not ${t.asksStance} or ${t.kind} = 'topic'`),
     check("entries_alt_of_check", sql`${t.altOf} is null or (${t.asksStance} and ${t.altOf} <> ${t.id})`),
@@ -745,7 +764,7 @@ export const entryMedia = pgTable("entry_media", {
 export const EMBEDDING_DIM = 768;
 
 // Entry embeddings (semantic search; app/lib/embeddings.server.ts). One row per entry × model, generated from source title/body.
-// source_hash identifies that source version (entries.source_hash). Exclude stale rows from search and observations; embed_entry rebuilds them.
+// Match both source_hash and mention_revision, including when an edit restores the same text.
 // dim is the model's output dimension (matching EMBEDDING_DIM), checked to avoid mixing models with other dimensions.
 // Keep no rows for deleted or hidden entries. Remove on deletion/hiding; embed_entry rebuilds on unhide/restoration.
 // Index: HNSW cosine distance (pgvector; search takes the top N ordered by embedding <=> query). The index scan picks the candidates first and the
@@ -759,6 +778,7 @@ export const entryEmbeddings = pgTable(
     model: text("model").notNull(),
     dim: integer("dim").notNull(),
     embedding: vector("embedding", { dimensions: EMBEDDING_DIM }).notNull(),
+    mentionRevision: integer("mention_revision").notNull().default(0),
     sourceHash: text("source_hash").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -803,7 +823,7 @@ export const villageAiMaterials = pgTable("village_ai_materials", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   hiddenAt: timestamp("hidden_at", { withTimezone: true }),
   operatorHidden: boolean("operator_hidden").notNull().default(false),
-}, t => [check("village_ai_materials_lang_check", oneOf(t.lang, SOURCE_LANGS)), check("village_ai_materials_lang_code_check", sql`${t.langCode} is null or (${t.lang} = 'other' and ${t.langCode} ~ '^[a-z]{2,3}$')`), check("village_ai_materials_version_check", sql`${t.version} > 0`)]);
+}, t => [foreignKey({ name: "village_ai_materials_lang_fk", columns: [t.lang], foreignColumns: [sourceLanguages.tag] }), check("village_ai_materials_lang_code_check", sql`${t.langCode} is null or (${t.lang} = 'other' and ${t.langCode} ~ '^[a-z]{2,3}$')`), check("village_ai_materials_version_check", sql`${t.version} > 0`)]);
 
 export const villageAiMaterialVersions = pgTable("village_ai_material_versions", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
@@ -1252,7 +1272,7 @@ export const draftTranslations = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.draftId, t.lang, t.field] }),
-    check("draft_translations_lang_check", oneOf(t.lang, LANGS)),
+    foreignKey({ name: "draft_translations_lang_fk", columns: [t.lang], foreignColumns: [translationLanguages.tag] }),
     check("draft_translations_field_check", oneOf(t.field, ["title", "body"])),
   ],
 );
@@ -1281,7 +1301,7 @@ export const draftTranslationReports = pgTable(
   },
   (t) => [
     uniqueIndex("draft_translation_reports_fingerprint_idx").on(t.draftId, t.lang, t.field, t.sourceHash, t.termsHash),
-    check("draft_translation_reports_lang_check", oneOf(t.lang, LANGS)),
+    foreignKey({ name: "draft_translation_reports_lang_fk", columns: [t.lang], foreignColumns: [translationLanguages.tag] }),
     check("draft_translation_reports_field_check", oneOf(t.field, ["title", "body"])),
     check("draft_translation_reports_state_check", oneOf(t.state, ["pending", "open", "resolved", "withdrawn"])),
   ],
@@ -1308,6 +1328,8 @@ export const translations = pgTable(
   "translations",
   {
     id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    // The slot ID survives corrections. The version changes with the translated content.
+    versionId: text("version_id").notNull().default(sql`gen_random_uuid()::text`),
     entryId: bigint("entry_id", { mode: "number" })
       .notNull()
       .references(() => entries.id),
@@ -1341,7 +1363,7 @@ export const translations = pgTable(
   (t) => [
     uniqueIndex("translations_entry_field_lang_kind_idx").on(t.entryId, t.field, t.lang, t.kind),
     check("translations_field_check", oneOf(t.field, ["title", "body"])),
-    check("translations_lang_check", oneOf(t.lang, LANGS)),
+    foreignKey({ name: "translations_lang_fk", columns: [t.lang], foreignColumns: [translationLanguages.tag] }),
     check("translations_kind_check", oneOf(t.kind, ["primary", "secondary", "human"])),
   ],
 );
@@ -1356,6 +1378,8 @@ export const translationRevisions = pgTable(
   "translation_revisions",
   {
     id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    versionId: text("version_id"),
+    mentionRevision: integer("mention_revision"),
     entryId: bigint("entry_id", { mode: "number" })
       .notNull()
       .references(() => entries.id),
@@ -1437,6 +1461,9 @@ export const translationReports = pgTable(
   "translation_reports",
   {
     id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    // Keep the reported version distinct from the current retry target.
+    reportedVersionId: text("reported_version_id"),
+    reportedRevision: integer("reported_revision"),
     entryId: bigint("entry_id", { mode: "number" })
       .notNull()
       .references(() => entries.id),
@@ -1550,7 +1577,7 @@ export const votes = pgTable(
     primaryKey({ columns: [t.entryId, t.voterId] }),
     // Votes by voter, for viewer vote state and member-deletion cascade. The primary key (entry_id, voter_id) cannot serve searches by voter_id alone.
     index("votes_voter_idx").on(t.voterId),
-    check("votes_voter_area_check", oneOf(t.voterArea, AREAS)),
+    foreignKey({ name: "votes_voter_area_fk", columns: [t.voterArea], foreignColumns: [languageAreas.area] }),
   ],
 );
 
@@ -1578,7 +1605,7 @@ export const stances = pgTable(
     // Member's own listing, language-area updates, and the member-deletion foreign key.
     index("stances_user_idx").on(t.userId),
     check("stances_position_check", oneOf(t.position, POSITIONS)),
-    check("stances_area_check", oneOf(t.area, AREAS)),
+    foreignKey({ name: "stances_area_fk", columns: [t.area], foreignColumns: [languageAreas.area] }),
     check("stances_version_check", sql`${t.version} >= 1`),
   ],
 );
@@ -1615,8 +1642,8 @@ export const stanceChanges = pgTable(
     check("stance_changes_to_check", oneOf(t.toPosition, POSITIONS)),
     // Append only on change; reject equal values or rows with both values null.
     check("stance_changes_moves_check", sql`${t.fromPosition} is distinct from ${t.toPosition}`),
-    check("stance_changes_trigger_area_check", oneOf(t.triggerArea, AREAS)),
-    check("stance_changes_area_check", oneOf(t.area, AREAS)),
+    foreignKey({ name: "stance_changes_trigger_area_fk", columns: [t.triggerArea], foreignColumns: [languageAreas.area] }),
+    foreignKey({ name: "stance_changes_area_fk", columns: [t.area], foreignColumns: [languageAreas.area] }),
   ],
 );
 
@@ -1641,7 +1668,8 @@ export const roles = pgTable(
     uniqueIndex("roles_user_role_lang_unique").on(t.userId, t.role, sql`coalesce(${t.lang}, '')`),
     index("roles_role_lang_idx").on(t.role, t.lang),
     check("roles_role_check", oneOf(t.role, ROLE_NAMES)),
-    check("roles_lang_check", sql`(${t.role} = 'operator' and ${t.lang} is null) or (${t.role} = 'moderator' and ${t.lang} is not null and ${oneOf(t.lang, LANGS)})`),
+    foreignKey({ name: "roles_lang_fk", columns: [t.lang], foreignColumns: [moderatorLanguages.tag] }),
+    check("roles_lang_check", sql`(${t.role} = 'operator' and ${t.lang} is null) or (${t.role} = 'moderator' and ${t.lang} is not null)`),
   ],
 );
 
@@ -1697,7 +1725,8 @@ export const reports = pgTable(
     index("reports_avatar_media_idx").on(t.avatarMediaId).where(sql`${t.avatarMediaId} IS NOT NULL`),
     check("reports_target_check", sql`(${t.entryId} IS NOT NULL)::int + (${t.villageId} IS NOT NULL)::int + (${t.chatMessageId} IS NOT NULL)::int + (${t.displayNameUserId} IS NOT NULL)::int + (${t.avatarUserId} IS NOT NULL)::int = 1`),
     check("reports_village_target_check", oneOf(t.villageTarget, ["information", "icon", "nushi_voice"])),
-    check("reports_chat_lang_check", sql`(${t.chatMessageId} IS NULL AND ${t.chatLang} IS NULL AND ${t.chatAuthorId} IS NULL) OR (${t.chatMessageId} IS NOT NULL AND ${t.chatLang} IS NOT NULL AND ${oneOf(t.chatLang, LANGS)})`),
+    foreignKey({ name: "reports_chat_lang_fk", columns: [t.chatLang], foreignColumns: [languageTags.tag] }),
+    check("reports_chat_lang_check", sql`(${t.chatMessageId} IS NULL AND ${t.chatLang} IS NULL AND ${t.chatAuthorId} IS NULL) OR (${t.chatMessageId} IS NOT NULL AND ${t.chatLang} IS NOT NULL)`),
     check("reports_ai_priority_check", sql`${t.aiPriority} is null or ${oneOf(t.aiPriority, ["urgent", "normal", "low"])}`),
     check("reports_reason_check", oneOf(t.reason, REPORT_REASONS)),
     check("reports_status_check", oneOf(t.status, REPORT_STATUSES)),
@@ -1726,7 +1755,7 @@ export const chatReportSnapshots = pgTable("chat_report_snapshots", {
   changedSeq: bigint("changed_seq", { mode: "number" }).notNull(),
   capturedAt: timestamp("captured_at", { withTimezone: true }).notNull().defaultNow(),
   prunedAt: timestamp("pruned_at", { withTimezone: true }),
-}, t => [check("chat_report_snapshots_lang_check", oneOf(t.lang, LANGS))]);
+}, t => [foreignKey({ name: "chat_report_snapshots_lang_fk", columns: [t.lang], foreignColumns: [languageTags.tag] })]);
 
 export const chatTranslationReports = pgTable("chat_translation_reports", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
@@ -1752,8 +1781,8 @@ export const chatTranslationReports = pgTable("chat_translation_reports", {
   uniqueIndex("chat_translation_reports_reporter_unique").on(t.messageId, t.lang, t.reporterId, t.translationHash),
   index("chat_translation_reports_target_idx").on(t.messageId, t.lang),
   index("chat_translation_reports_queue_idx").on(t.status, t.lang, t.createdAt),
-  check("chat_translation_reports_lang_check", oneOf(t.lang, LANGS)),
-  check("chat_translation_reports_source_lang_check", oneOf(t.sourceLang, LANGS)),
+  foreignKey({ name: "chat_translation_reports_lang_fk", columns: [t.lang], foreignColumns: [translationLanguages.tag] }),
+  foreignKey({ name: "chat_translation_reports_source_lang_fk", columns: [t.sourceLang], foreignColumns: [languageTags.tag] }),
   check("chat_translation_reports_status_check", oneOf(t.status, ["retry", "open", "resolved", "dismissed"])),
 ]);
 
@@ -1794,6 +1823,14 @@ export const moderationActions = pgTable(
   {
     id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
     action: text("action").notNull(),
+    targetKind: text("target_kind").generatedAlwaysAs(sql`case
+      when target_entry_id is not null then 'entry'
+      when target_user_id is not null then 'member'
+      when target_village_id is not null then 'village'
+      when target_chat_message_id is not null then 'chat'
+      when target_media_id is not null then 'media'
+      when target_nushi_answer_id is not null then 'nushi'
+    end`),
     targetEntryId: bigint("target_entry_id", { mode: "number" }).references((): AnyPgColumn => entries.id),
     targetNushiAnswerId: bigint("target_nushi_answer_id", { mode: "number" }).references((): AnyPgColumn => nushiAnswers.id),
     targetUserId: text("target_user_id").references(() => user.id),
@@ -1825,18 +1862,14 @@ export const moderationActions = pgTable(
     index("moderation_actions_avatar_media_idx").on(t.avatarMediaIdBefore).where(sql`${t.avatarMediaIdBefore} IS NOT NULL`),
     index("moderation_actions_chat_idx").on(t.targetChatMessageId, t.id.desc()).where(sql`${t.targetChatMessageId} IS NOT NULL`),
     check("moderation_actions_actor_check", sql`(${t.automatic} = false AND ${t.actorId} IS NOT NULL) OR (${t.automatic} = true AND ${t.actorId} IS NULL AND ${t.action} IN ('hide', 'hide_chat') AND ${t.reason} = 'spam')`),
-    check("moderation_actions_action_check", oneOf(t.action, MODERATION_ACTIONS)),
+    foreignKey({ name: "moderation_actions_allowed_fk", columns: [t.action, t.targetKind], foreignColumns: [actionTargets.action, actionTargets.kind] }),
     check("moderation_actions_reason_check", oneOf(t.reason, REPORT_REASONS)),
     // Suspensions have deadlines.
     check("moderation_actions_suspend_until_check", sql`${t.action} <> 'suspend' or ${t.until} is not null`),
     // Editing a pinned question requires a revision to restore.
     check("moderation_actions_fix_village_event_check", sql`${t.action} <> 'fix_village' or ${t.villageEventId} is not null`),
     check("moderation_actions_fix_revision_check", sql`${t.action} <> 'fix_entry' or ${t.revisionId} is not null`),
-    // Entry actions require an entry; member actions require a member. An action without either subject cannot be handled in public records or reversals.
-    check(
-      "moderation_actions_target_check",
-      sql`(${t.targetNushiAnswerId} is null and ((((((${oneOf(t.action, ENTRY_ACTIONS)} and ${t.targetEntryId} is not null) or (${oneOf(t.action, MEMBER_ACTIONS)} and ${t.targetUserId} is not null)) and ${t.targetVillageId} is null and ${t.targetChatMessageId} is null) or (${oneOf(t.action, VILLAGE_ACTIONS)} and ${t.targetVillageId} is not null and ${t.targetEntryId} is null and ${t.targetUserId} is null and ${t.targetChatMessageId} is null) or (${oneOf(t.action, CHAT_ACTIONS)} and ${t.targetChatMessageId} is not null and ${t.targetEntryId} is null and ${t.targetUserId} is null and ${t.targetVillageId} is null)) and ${t.targetMediaId} is null) or (${t.action} = 'delete_media' and ${t.targetMediaId} is not null and ${t.targetEntryId} is null and ${t.targetUserId} is null and ${t.targetVillageId} is null and ${t.targetChatMessageId} is null))) or (${t.action} = 'hide' and ${t.targetNushiAnswerId} is not null and ${t.targetEntryId} is null and ${t.targetUserId} is null and ${t.targetVillageId} is null and ${t.targetChatMessageId} is null and ${t.targetMediaId} is null)`,
-    ),
+    check("moderation_actions_target_check", sql`num_nonnulls(${t.targetEntryId}, ${t.targetUserId}, ${t.targetVillageId}, ${t.targetChatMessageId}, ${t.targetMediaId}, ${t.targetNushiAnswerId}) = 1`),
   ],
 );
 
@@ -2136,8 +2169,8 @@ export const readingCounts = pgTable("reading_counts", {
   primaryKey({ columns: [t.day, t.method, t.sourceLang, t.readLang, t.source] }),
   check("reading_counts_method_check", oneOf(t.method, READING_METHODS)),
   check("reading_counts_source_check", oneOf(t.source, READING_SOURCES)),
-  check("reading_counts_source_lang_check", oneOf(t.sourceLang, SOURCE_LANGS)),
-  check("reading_counts_read_lang_check", oneOf(t.readLang, SOURCE_LANGS)),
+  foreignKey({ name: "reading_counts_source_lang_fk", columns: [t.sourceLang], foreignColumns: [sourceLanguages.tag] }),
+  foreignKey({ name: "reading_counts_read_lang_fk", columns: [t.readLang], foreignColumns: [sourceLanguages.tag] }),
   check("reading_counts_count_check", sql`${t.count} >= 0`),
   check("reading_counts_machine_source_check", sql`${t.method} = 'browser' or ${t.source} = 'none'`),
 ]);

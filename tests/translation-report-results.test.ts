@@ -146,7 +146,7 @@ describe("translation report outcomes", () => {
 
   it("preserves the target translation language, reply page and anchor independently of UI language", async () => {
     const { db, topic } = await world();
-    const replies = await db.insert(entries).values(Array.from({ length: REPLIES_PER_PAGE + 1 }, (_, i) => ({ kind: "reply", threadId: topic.id, parentId: topic.id, authorId: "result_author", lang: "ja", body: `Reply ${i}`, sourceHash: `reply-${i}`, createdAt: new Date(now.getTime() + i) }))).returning();
+    const replies = await db.insert(entries).values(Array.from({ length: REPLIES_PER_PAGE + 1 }, (_, i) => ({ kind: "reply", threadId: topic.id, parentId: null, authorId: "result_author", lang: "ja", body: `Reply ${i}`, sourceHash: `reply-${i}`, createdAt: new Date(now.getTime() + i) }))).returning();
     const target = replies[REPLIES_PER_PAGE];
     const id = await report(db, target.id);
     await dismissReport(db, "result_mod", id, { now });
@@ -162,7 +162,7 @@ describe("translation report outcomes", () => {
   it.each(["entry_hidden", "topic_hidden", "entry_deleted", "topic_deleted", "village"])("withholds content and suppresses mail when the %s becomes unreadable", async change => {
     if (change === "village") vi.stubEnv("VILLAGES", "1");
     const { db, topic } = await world();
-    const [reply] = await db.insert(entries).values({ kind: "reply", threadId: topic.id, parentId: topic.id, authorId: "result_author", lang: "ja", body: "Private reply", sourceHash: "reply" }).returning();
+    const [reply] = await db.insert(entries).values({ kind: "reply", threadId: topic.id, parentId: null, authorId: "result_author", lang: "ja", body: "Private reply", sourceHash: "reply" }).returning();
     await db.update(profiles).set({ emailPref: "immediate" }).where(eq(profiles.userId, "result_reader"));
     const id = await report(db, reply.id);
     await dismissReport(db, "result_mod", id, { now });

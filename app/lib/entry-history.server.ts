@@ -1,11 +1,14 @@
 import type { SessionEvidence } from "~/lib/auth/login-reauthentication.server";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, between, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { isSharedVillageKind } from "./villages";
 import { villagesEnabled } from "./villages-enabled.server";
 import type { Db } from "./db/client.server";
-import { entries, entryMentionSnapshots, entryRevisions, memberSignatures, translationRevisions, translations, user, topicMoves, villages } from "./db/schema";
-import { hasOpenEntryAppeal, protectedRevision } from "./revision-protection.server";
+import { entries, entryEmbeddings, entryMentionSnapshots, entryRevisions, jobs, memberSignatures, translationReports, translationRevisions, translations, user, topicMoves, villages } from "./db/schema";
+import { hasOpenEntryAppeal, hasReviewCopy, isolatedReviewCopies, protectedRevision, reviewContents } from "./revision-protection.server";
+import { discardPaidTranslationCalls } from "./jobs/paid-translation.server";
+import { eraseRevisionNushiCopies } from "./nushi-retention.server";
+import { SOURCE_LANGS } from "./languages";
 import { sourceHash } from "./source-hash.server";
 import { canSeeHidden, getViewer } from "./roles.server";
 import { publicTopicPlace, rootTopic, rootTopicOn } from "./visibility.server";
@@ -60,7 +63,7 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
   const { entry, topic } = row;
   const owner = entry.authorId === viewerId;
   const hidden = entry.hiddenAt || topic.hiddenAt;
-  let canReview = false;
+  let canReview = false, operator = false;
   if (hidden && (!screen || !viewerId)) return null;
   if (screen && viewerId && (hidden || (!owner && row.openAppeal))) {
     const [account] = await db.select({ id: user.id, email: user.email }).from(user).where(eq(user.id, viewerId));
@@ -69,10 +72,11 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
     if (entry.hiddenAt && !canSeeHidden(viewer, entry) || topic.hiddenAt && !canSeeHidden(viewer, topic)) return null;
     // Access to a hidden topic alone does not grant review of its replies.
     canReview = !owner && canSeeHidden(viewer, entry);
+    operator = viewer.scope.operator;
   }
   const revisions = await db.select({ id: entryRevisions.id,
     editedAt: entryRevisions.editedAt, deletedAt: entryRevisions.deletedAt, protected: protectedRevision,
-    reviewCopy: canReview ? sql<boolean>`${entryRevisions.reviewCopy} is not null` : sql<boolean>`false` })
+    reviewCopy: canReview ? hasReviewCopy() : sql<boolean>`false` })
     .from(entryRevisions).where(eq(entryRevisions.entryId, id)).orderBy(asc(entryRevisions.id));
   const versions: HistoryVersion[] = revisions.map((r, i) => ({ id: String(r.id), at: (i ? revisions[i - 1].editedAt : entry.createdAt).toISOString(),
     current: false, deleted: !!r.deletedAt, protected: !r.deletedAt && owner && r.protected, reviewCopy: !!r.deletedAt && r.reviewCopy && r.protected }));
@@ -81,12 +85,13 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
   if (version !== undefined) {
     const i = versions.findIndex(v => v.id === version);
     if (i < 0) return null;
-    if (versions[i].reviewCopy) {
+    if (versions[i].reviewCopy && viewerId && canReview) {
+      const copy = reviewContents(viewerId, operator, { purpose: "history" });
       const [text] = await db.select({
-        title: sql<string | null>`${entryRevisions.reviewCopy}->>'title'`,
-        body: sql<string>`${entryRevisions.reviewCopy}->>'body'`,
+        title: sql<string | null>`${copy}->>'title'`,
+        body: sql<string | null>`${copy}->>'body'`,
       }).from(entryRevisions).where(and(eq(entryRevisions.entryId, id), eq(entryRevisions.id, revisions[i].id)));
-      selected = { ...versions[i], ...text, previous: null };
+      if (text && text.body !== null) selected = { ...versions[i], title: text.title, body: text.body, previous: null };
     } else if (!versions[i].deleted) {
       let previous = i - 1;
       while (previous >= 0 && versions[previous].deleted) previous--;
@@ -116,35 +121,83 @@ export async function deleteEntryRevision(db: Db, userId: string, entryId: numbe
     const [target] = await tx.select({ threadId: entries.threadId }).from(entries).where(eq(entries.id, entryId));
     if (!target) return { ok: false, error: "not_found" } as const;
     if (target.threadId !== null) await tx.select({ id: entries.id }).from(entries).where(eq(entries.id, target.threadId)).for("no key update");
-    const [entry] = await tx.select({ kind: entries.kind, authorId: entries.authorId, deletedAt: entries.deletedAt, sourceHash: entries.sourceHash }).from(entries).where(eq(entries.id, entryId)).for("no key update");
+    const [entry] = await tx.select({ kind: entries.kind, authorId: entries.authorId, deletedAt: entries.deletedAt, sourceHash: entries.sourceHash, mentionRevision: entries.mentionRevision }).from(entries).where(eq(entries.id, entryId)).for("no key update");
     if (!entry || entry.deletedAt || expectedKind && entry.kind !== expectedKind) return { ok: false, error: "not_found" } as const;
     if (entry.authorId !== userId) return { ok: false, error: "forbidden" } as const;
     const [revision] = await tx.select({ mentionRevision: entryRevisions.mentionRevision, title: entryRevisions.title, body: entryRevisions.body, protected: protectedRevision }).from(entryRevisions)
       .where(and(eq(entryRevisions.id, revisionId), eq(entryRevisions.entryId, entryId), isNull(entryRevisions.deletedAt))).for("update");
     if (!revision) return { ok: false, error: "not_found" } as const;
-    const [snapshot] = await tx.select({ hash: entryMentionSnapshots.sourceHash, bindings: entryMentionSnapshots.bindings }).from(entryMentionSnapshots)
-      .where(and(eq(entryMentionSnapshots.entryId, entryId), eq(entryMentionSnapshots.revision, revision.mentionRevision)));
-    const hash = snapshot?.hash ?? sourceHash(revision.title, revision.body);
-    if (hash !== entry.sourceHash) {
-      // Signed payloads also contain the source. Keep them only when an extant
-      // version still uses that same source, including repeated A → B → A edits.
-      const [survivor] = await tx.select({ id: entryRevisions.id }).from(entryRevisions)
-        .leftJoin(entryMentionSnapshots, and(eq(entryMentionSnapshots.entryId, entryRevisions.entryId), eq(entryMentionSnapshots.revision, entryRevisions.mentionRevision)))
-        .where(and(eq(entryRevisions.entryId, entryId), isNull(entryRevisions.deletedAt), sql`${entryRevisions.id} <> ${revisionId}`,
-          sql`(${entryMentionSnapshots.sourceHash} = ${hash} or (${entryMentionSnapshots.sourceHash} is null and ${entryRevisions.title} is not distinct from ${revision.title} and ${entryRevisions.body} = ${revision.body}))`)).limit(1);
-      if (!survivor) {
-        await tx.delete(memberSignatures).where(and(eq(memberSignatures.entryId, entryId), eq(memberSignatures.sourceHash, hash)));
-        await tx.delete(translations).where(and(eq(translations.entryId, entryId), eq(translations.sourceHash, hash)));
-        await tx.delete(translationRevisions).where(and(eq(translationRevisions.entryId, entryId), eq(translationRevisions.sourceHash, hash)));
-      }
+    // Language-only corrections advance the source number but create no
+    // history row. The previous edit boundary includes erased revisions too.
+    const last = revision.mentionRevision;
+    const [{ first }] = await tx.select({ first: sql<number>`coalesce(max(${entryRevisions.mentionRevision}), -1) + 1` }).from(entryRevisions)
+      .where(and(eq(entryRevisions.entryId, entryId), lt(entryRevisions.mentionRevision, last)));
+    const numbered = last < entry.mentionRevision;
+    const snapshots = numbered ? await tx.select({ revision: entryMentionSnapshots.revision, hash: entryMentionSnapshots.sourceHash, bindings: entryMentionSnapshots.bindings })
+      .from(entryMentionSnapshots).where(and(eq(entryMentionSnapshots.entryId, entryId), between(entryMentionSnapshots.revision, first, last))) : [];
+    const snapshot = snapshots.find(row => row.revision === last);
+    const hashes = new Set(snapshots.flatMap(row => row.hash ? [row.hash] : []));
+    const legacyHash = sourceHash(revision.title, revision.body);
+    hashes.add(legacyHash);
+    if (snapshots.length !== last - first + 1 || snapshots.some(row => !row.hash)) {
+      // Old imports can lack a language marker; never infer a recipient from a hash.
+      for (const lang of SOURCE_LANGS) hashes.add(sourceHash(revision.title, revision.body, lang));
     }
     // Older readers see an ordinary deletion. Keep the frozen mention targets
     // with the private text so a reversal cannot redirect reused handles.
-    const reviewCopy = revision.protected
+    // In isolated mode the withdrawal trigger captures the previous row
+    // directly. No private text is ever submitted to the legacy column.
+    const isolated = isolatedReviewCopies();
+    if (isolated) await tx.execute(sql`set local tomola.review_evidence = 'isolated'`);
+    const reviewCopy = revision.protected && !isolated
       ? { title: revision.title, body: revision.body, bindings: snapshot?.bindings ?? [] }
       : null;
     await tx.update(entryRevisions).set({ title: null, body: "", deletedAt: now, reviewCopy }).where(eq(entryRevisions.id, revisionId));
-    await tx.delete(entryMentionSnapshots).where(and(eq(entryMentionSnapshots.entryId, entryId), eq(entryMentionSnapshots.revision, revision.mentionRevision)));
+    // The deletion trigger removes every snapshot in this interval and
+    // fences delayed legacy writes. A separate A -> B -> A occurrence can
+    // still own the same signed bytes or an unnumbered translation.
+    if (entry.sourceHash) hashes.delete(entry.sourceHash);
+    const survivors = await tx.select({ hash: entryMentionSnapshots.sourceHash }).from(entryMentionSnapshots)
+      .where(and(eq(entryMentionSnapshots.entryId, entryId), inArray(entryMentionSnapshots.sourceHash, [...hashes])));
+    for (const survivor of survivors) if (survivor.hash) hashes.delete(survivor.hash);
+    const [legacy] = await tx.select({ id: entryRevisions.id }).from(entryRevisions)
+      .leftJoin(entryMentionSnapshots, and(eq(entryMentionSnapshots.entryId, entryRevisions.entryId), eq(entryMentionSnapshots.revision, entryRevisions.mentionRevision)))
+      .where(and(eq(entryRevisions.entryId, entryId), isNull(entryRevisions.deletedAt), isNull(entryMentionSnapshots.sourceHash),
+        sql`${entryRevisions.title} is not distinct from ${revision.title}`, eq(entryRevisions.body, revision.body))).limit(1);
+    // Without the survivor's historical language, every candidate hash of
+    // this exact title and body may still be in use. The last withdrawal
+    // generates the same candidates before deleting any shared artifacts.
+    if (legacy) hashes.clear();
+
+    const unused = [...hashes];
+    await tx.delete(translations).where(and(eq(translations.entryId, entryId), or(
+      numbered ? between(translations.mentionRevision, first, last) : undefined,
+      and(isNull(translations.mentionRevision), inArray(translations.sourceHash, unused)),
+    )));
+    await tx.delete(translationRevisions).where(and(eq(translationRevisions.entryId, entryId), or(
+      numbered ? between(translationRevisions.mentionRevision, first, last) : undefined,
+      and(isNull(translationRevisions.mentionRevision), inArray(translationRevisions.sourceHash, unused)),
+    )));
+    // A cached legacy translation can contain a link to the erased recipient.
+    // Re-render unnumbered translations without reconstructing that link.
+    await tx.update(translations).set({ html: null, cardHtml: null, htmlVersion: 0 })
+      .where(and(eq(translations.entryId, entryId), isNull(translations.mentionRevision)));
+    if (unused.length) {
+      await tx.delete(memberSignatures).where(and(eq(memberSignatures.entryId, entryId), inArray(memberSignatures.sourceHash, unused)));
+      // Removing the owning job also fences a response arriving after erasure.
+      // Recovery markers carry a lifetime allowance across repeated edits.
+      await tx.delete(jobs).where(and(
+        inArray(jobs.kind, ["check_source_language", "source_language_receipt", "moderation_spam", "translate_title", "translate_entry", "measure_divergence", "embed_entry"]),
+        sql`${jobs.payload}->>'entryId' = ${String(entryId)}`, inArray(sql<string>`${jobs.payload}->>'sourceHash'`, unused),
+      ));
+      // A retry references the report, not its source hash. Preserve the spent
+      // retry slot and report lifecycle while discarding any paid text.
+      await discardPaidTranslationCalls(tx, and(eq(jobs.kind, "retranslate_after_report"), sql`${jobs.payload}->>'entryId' = ${String(entryId)}`,
+        inArray(sql<string>`${jobs.payload}->>'reportId'`, tx.select({ id: sql<string>`${translationReports.id}::text` }).from(translationReports)
+          .where(and(eq(translationReports.entryId, entryId), inArray(translationReports.sourceHash, unused)))))!);
+    }
+    await tx.delete(entryEmbeddings).where(and(eq(entryEmbeddings.entryId, entryId), sql`${entryEmbeddings.sourceHash} is distinct from ${entry.sourceHash}`));
+    if (numbered) await eraseRevisionNushiCopies(tx, entryId, first, last, now);
     return { ok: true } as const;
   });
 }

@@ -9,8 +9,8 @@ import { changeHomeArea } from "~/lib/profiles.server";
 import { addressHasher } from "~/lib/auth/email-address.server";
 import { authSecret } from "~/lib/auth/secret.server";
 import { hitMemberLimit, hitStanceQuestionLimit, MEMBER_RATE_LIMITS, STANCE_PER_QUESTION_LIMIT, stanceQuestionLimitKey } from "~/lib/rate-limit.server";
-import { deleteAllStanceRecords, deleteStanceRecord, listOwnStanceRecords, loadOwnStances, rewriteStanceAreas, setStance } from "~/lib/stances.server";
-import { setCurrentStance } from "./helpers/stances";
+import { deleteAllStanceRecords, listOwnStanceRecords, loadOwnStances, rewriteStanceAreas, setStance } from "~/lib/stances.server";
+import { readStanceToken, deleteCurrentStance, setCurrentStance } from "./helpers/stances";
 import { setVote } from "~/lib/votes.server";
 import { addMember, createTestDb } from "./helpers/db";
 
@@ -48,9 +48,9 @@ const questionRow = async (db: Db, id: number) => (await db.select().from(entrie
 describe("setStance: one tap, with a history that is never overwritten", () => {
   it("registers, changes and withdraws a stance, and appends one change per move", async () => {
     const { db, q } = await world();
-    expect(await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 0 }, { now: t(1) })).toEqual({ ok: true, changed: true, position: "agree", version: 1 });
-    expect(await setCurrentStance(db, "ann", { questionId: q, position: "disagree", expectedVersion: 1 }, { now: t(2) })).toEqual({ ok: true, changed: true, position: "disagree", version: 2 });
-    expect(await setCurrentStance(db, "ann", { questionId: q, position: null, expectedVersion: 2 }, { now: t(3) })).toEqual({ ok: true, changed: true, position: null, version: 3 });
+    expect(await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 0 }, { now: t(1) })).toEqual({ ok: true, changed: true, position: "agree", version: 1, stanceToken: expect.any(String) });
+    expect(await setCurrentStance(db, "ann", { questionId: q, position: "disagree", expectedVersion: 1 }, { now: t(2) })).toEqual({ ok: true, changed: true, position: "disagree", version: 2, stanceToken: expect.any(String) });
+    expect(await setCurrentStance(db, "ann", { questionId: q, position: null, expectedVersion: 2 }, { now: t(3) })).toEqual({ ok: true, changed: true, position: null, version: 3, stanceToken: expect.any(String) });
     // Withdrawal deletes the current stance row and records a history change with to=null.
     expect(await stanceRows(db, "ann")).toEqual([]);
     expect((await changeRows(db, "ann")).map((c) => [c.fromPosition, c.toPosition, c.area, c.createdAt.toISOString()])).toEqual([
@@ -59,21 +59,56 @@ describe("setStance: one tap, with a history that is never overwritten", () => {
       ["disagree", null, "ja", t(3).toISOString()],
     ]);
     // Reselecting after withdrawal continues version numbering rather than resetting it.
-    expect(await setCurrentStance(db, "ann", { questionId: q, position: "neither", expectedVersion: 3 }, { now: t(4) })).toEqual({ ok: true, changed: true, position: "neither", version: 4 });
+    expect(await setCurrentStance(db, "ann", { questionId: q, position: "neither", expectedVersion: 3 }, { now: t(4) })).toEqual({ ok: true, changed: true, position: "neither", version: 4, stanceToken: expect.any(String) });
     expect(await stanceRows(db, "ann")).toMatchObject([{ questionId: q, userId: "ann", position: "neither", area: "ja", version: 4 }]);
     expect(await changeRows(db, "ann")).toHaveLength(4);
-    expect(await loadOwnStances(db, "ann", [q])).toEqual(new Map([[q, { position: "neither", version: 4 }]]));
+    expect(await loadOwnStances(db, "ann", [q])).toEqual(new Map([[q, { position: "neither", version: 4, stanceToken: expect.any(String) }]]));
+  });
+
+  it("invalidates old forms on erasure, even across identical version numbers and unanswered questions", async () => {
+    const { db, q } = await world();
+    const second = await createTopic(db, "author", { lang: "ja", title: "Second", body: "Another question", asksStance: true });
+    if (!second.ok) throw new Error("question failed");
+    const empty = await loadOwnStances(db, "ann", [q, second.id, q]);
+    const first = empty.get(q)!;
+    expect(empty.size).toBe(2);
+    const otherMember = await readStanceToken(db, "bob", q);
+    const choice = { questionId: q, questionSourceHash: (await questionRow(db, q)).sourceHash, questionView: "original", position: "agree", expectedVersion: 0 } as const;
+    for (const token of [otherMember, empty.get(second.id)!.stanceToken]) {
+      expect(await setStance(db, "ann", { ...choice, stanceToken: token })).toMatchObject({ ok: false, error: "conflict" });
+    }
+    const saved = await setStance(db, "ann", { ...choice, stanceToken: first.stanceToken });
+    if (!saved.ok) throw new Error("register failed");
+    expect(saved.stanceToken).toBe(await readStanceToken(db, "ann", q));
+    await deleteCurrentStance(db, "ann", q);
+    expect(await readStanceToken(db, "bob", q)).toBe(otherMember);
+    expect(await readStanceToken(db, "ann", second.id)).not.toBe(empty.get(second.id)!.stanceToken);
+    expect(await setStance(db, "ann", { ...choice, stanceToken: first.stanceToken })).toMatchObject({ ok: false, error: "conflict", version: 0 });
+    const fresh = await setCurrentStance(db, "ann", { questionId: q, position: "disagree", expectedVersion: 0 });
+    expect(fresh).toMatchObject({ ok: true, version: saved.version });
+    expect(await setStance(db, "ann", { ...choice, position: "disagree", stanceToken: first.stanceToken }))
+      .toMatchObject({ ok: false, error: "conflict" });
+    for (const position of ["neither", "disagree", null] as const) {
+      expect(await setStance(db, "ann", { ...choice, position, expectedVersion: saved.version, stanceToken: saved.stanceToken }))
+        .toMatchObject({ ok: false, error: "conflict", position: "disagree", version: 1 });
+    }
+    expect(await changeRows(db, "ann")).toHaveLength(1);
+    const beforeAll = await readStanceToken(db, "ann", second.id);
+    await deleteAllStanceRecords(db, "ann");
+    expect(await readStanceToken(db, "ann", second.id)).not.toBe(beforeAll);
+    expect(await changeRows(db, "ann")).toHaveLength(0);
   });
 
   it("does not record a resend of the same value, and a double tap shows no conflict", async () => {
     const { db, q } = await world();
-    await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 0 }, { now: t(1) });
-    // Resubmitting the same value records nothing and is not a conflict even with an old version, covering double clicks.
-    expect(await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 0 }, { now: t(2) })).toEqual({ ok: true, changed: false, position: "agree", version: 1 });
+    const input = { questionId: q, position: "agree", expectedVersion: 0, stanceToken: await readStanceToken(db, "ann", q),
+      questionSourceHash: (await questionRow(db, q)).sourceHash, questionView: "original" } as const;
+    await setStance(db, "ann", input, { now: t(1) });
+    expect(await setStance(db, "ann", input, { now: t(2) })).toEqual({ ok: true, changed: false, position: "agree", version: 1, stanceToken: expect.any(String) });
     expect(await changeRows(db, "ann")).toHaveLength(1);
     expect((await stanceRows(db, "ann"))[0].updatedAt.toISOString()).toBe(t(1).toISOString());
     // Withdrawal with no current selection is also a no-op.
-    expect(await setCurrentStance(db, "bob", { questionId: q, position: null, expectedVersion: 0 })).toEqual({ ok: true, changed: false, position: null, version: 0 });
+    expect(await setCurrentStance(db, "bob", { questionId: q, position: null, expectedVersion: 0 })).toEqual({ ok: true, changed: false, position: null, version: 0, stanceToken: expect.any(String) });
     expect(await changeRows(db, "bob")).toEqual([]);
   });
 
@@ -82,16 +117,16 @@ describe("setStance: one tap, with a history that is never overwritten", () => {
     await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 0 }, { now: t(1) });
     await setCurrentStance(db, "ann", { questionId: q, position: "disagree", expectedVersion: 1 }, { now: t(2) });
     // Submit from an old version-1 page after another tab advances to version 2.
-    expect(await setCurrentStance(db, "ann", { questionId: q, position: "neither", expectedVersion: 1 }, { now: t(3) })).toEqual({ ok: false, error: "conflict", position: "disagree", version: 2 });
+    expect(await setCurrentStance(db, "ann", { questionId: q, position: "neither", expectedVersion: 1 }, { now: t(3) })).toEqual({ ok: false, error: "conflict", position: "disagree", version: 2, stanceToken: expect.any(String) });
     expect(await changeRows(db, "ann")).toHaveLength(2);
     // After withdrawal and reselection, a pre-withdrawal page still has a mismatched version and is detected. Versions count history rows, so they never go backward.
     await setCurrentStance(db, "ann", { questionId: q, position: null, expectedVersion: 2 }, { now: t(4) });
     await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 3 }, { now: t(5) });
-    expect(await setCurrentStance(db, "ann", { questionId: q, position: "neither", expectedVersion: 1 }, { now: t(6) })).toEqual({ ok: false, error: "conflict", position: "agree", version: 4 });
+    expect(await setCurrentStance(db, "ann", { questionId: q, position: "neither", expectedVersion: 1 }, { now: t(6) })).toEqual({ ok: false, error: "conflict", position: "agree", version: 4, stanceToken: expect.any(String) });
     // While withdrawn, a non-withdrawal submission from a stale page returns the current version, the count at withdrawal.
     await setCurrentStance(db, "bob", { questionId: q, position: "agree", expectedVersion: 0 }, { now: t(7) });
     await setCurrentStance(db, "bob", { questionId: q, position: null, expectedVersion: 1 }, { now: t(8) });
-    expect(await setCurrentStance(db, "bob", { questionId: q, position: "disagree", expectedVersion: 1 }, { now: t(9) })).toEqual({ ok: false, error: "conflict", position: null, version: 2 });
+    expect(await setCurrentStance(db, "bob", { questionId: q, position: "disagree", expectedVersion: 1 }, { now: t(9) })).toEqual({ ok: false, error: "conflict", position: null, version: 2, stanceToken: expect.any(String) });
   });
 
   it("answers not_found, not_a_question, hidden and no_profile; a hidden question can be withdrawn from but not chosen", async () => {
@@ -110,7 +145,7 @@ describe("setStance: one tap, with a history that is never overwritten", () => {
     expect((await hideEntry(db, OP, { entryId: q, reason: "spam", note: "hidden" }, { now: t(2) })).ok).toBe(true);
     expect(await setCurrentStance(db, "bob", { questionId: q, position: "agree", expectedVersion: 0 })).toEqual({ ok: false, error: "hidden" });
     expect(await setCurrentStance(db, "ann", { questionId: q, position: "disagree", expectedVersion: 1 })).toEqual({ ok: false, error: "hidden" });
-    expect(await setCurrentStance(db, "ann", { questionId: q, position: null, expectedVersion: 1 }, { now: t(3) })).toEqual({ ok: true, changed: true, position: null, version: 2 });
+    expect(await setCurrentStance(db, "ann", { questionId: q, position: null, expectedVersion: 1 }, { now: t(3) })).toEqual({ ok: true, changed: true, position: null, version: 2, stanceToken: expect.any(String) });
     // Unhiding permits selection again.
     expect((await unhideEntry(db, OP, { entryId: q, reason: "other" }, { now: t(4) })).ok).toBe(true);
     expect((await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 2 })).ok).toBe(true);
@@ -145,7 +180,7 @@ describe("the lock: the first stance of a member other than the author", () => {
     await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 0 }, { now: t(1) });
     await setCurrentStance(db, "ann", { questionId: q, position: null, expectedVersion: 1 }, { now: t(2) });
     expect((await questionRow(db, q)).stanceLockedAt?.toISOString()).toBe(t(1).toISOString());
-    await deleteStanceRecord(db, "ann", q);
+    await deleteCurrentStance(db, "ann", q);
     expect((await questionRow(db, q)).stanceLockedAt?.toISOString()).toBe(t(1).toISOString());
     expect(await stanceRows(db)).toEqual([]);
     // Locking persists through moderation hiding and unhiding.
@@ -189,7 +224,7 @@ describe("question source versions", () => {
     expect(await editEntry(db, "author", q, { title: "問いの改訂", body: "命題を改訂しました。" }, { kind: "topic" })).toMatchObject({ ok: true, changed: true });
     const current = await questionRow(db, q);
     expect(current.sourceHash).not.toEqual(original.sourceHash);
-    const choice = { questionId: q, questionView: "original", position: "agree", expectedVersion: 0 } as const;
+    const choice = { questionId: q, questionView: "original", position: "agree", expectedVersion: 0, stanceToken: await readStanceToken(db, "ann", q) } as const;
     for (const questionSourceHash of [original.sourceHash, null, "malformed"]) {
       expect(await setStance(db, "ann", { ...choice, questionSourceHash })).toEqual({ ok: false, error: "question_changed" });
     }
@@ -197,7 +232,7 @@ describe("question source versions", () => {
     expect(await changeRows(db, "ann")).toEqual([]);
     expect((await questionRow(db, q)).stanceLockedAt).toBeNull();
 
-    expect(await setStance(db, "ann", { ...choice, questionSourceHash: current.sourceHash }, { now: t(5) })).toEqual({ ok: true, changed: true, position: "agree", version: 1 });
+    expect(await setStance(db, "ann", { ...choice, questionSourceHash: current.sourceHash }, { now: t(5) })).toEqual({ ok: true, changed: true, position: "agree", version: 1, stanceToken: expect.any(String) });
     expect((await questionRow(db, q)).stanceLockedAt).toEqual(t(5));
     expect(await stanceRows(db, "ann")).toMatchObject([{ position: "agree" }]);
     expect(await changeRows(db, "ann")).toHaveLength(1);
@@ -206,11 +241,11 @@ describe("question source versions", () => {
   it("prioritizes the source version for changes and keeps same-choice resubmissions idempotent", async () => {
     const { db, q } = await world();
     const { sourceHash: questionSourceHash } = await questionRow(db, q);
-    const choice = { questionId: q, questionView: "original", position: "agree", expectedVersion: 0, questionSourceHash } as const;
+    const choice = { questionId: q, questionView: "original", position: "agree", expectedVersion: 0, questionSourceHash, stanceToken: await readStanceToken(db, "author", q) } as const;
     expect(await setStance(db, "author", choice)).toMatchObject({ ok: true, changed: true });
     expect(await editEntry(db, "author", q, { title: "問いの改訂", body: "命題を改訂しました。" }, { kind: "topic" })).toMatchObject({ ok: true, changed: true });
     expect(await setStance(db, "author", { ...choice, position: "disagree" })).toEqual({ ok: false, error: "question_changed" });
-    expect(await setStance(db, "author", choice)).toEqual({ ok: true, changed: false, position: "agree", version: 1 });
+    expect(await setStance(db, "author", choice)).toEqual({ ok: true, changed: false, position: "agree", version: 1, stanceToken: expect.any(String) });
     expect(await stanceRows(db, "author")).toMatchObject([{ position: "agree", version: 1 }]);
     expect(await changeRows(db, "author")).toHaveLength(1);
   });
@@ -221,7 +256,7 @@ describe("question source versions", () => {
     expect(await editEntry(db, "author", q, { title: "問いの改訂", body: "命題を改訂しました。" }, { kind: "topic" })).toMatchObject({ ok: true, changed: true });
     expect(await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 0 })).toMatchObject({ ok: true, changed: true });
     const questionSourceHash = submitted === "earlier version" ? original.sourceHash : null;
-    expect(await setStance(db, "ann", { questionId: q, position: null, expectedVersion: 1, questionSourceHash, questionView: null })).toEqual({ ok: true, changed: true, position: null, version: 2 });
+    expect(await setStance(db, "ann", { questionId: q, position: null, expectedVersion: 1, questionSourceHash, questionView: null, stanceToken: await readStanceToken(db, "ann", q) })).toEqual({ ok: true, changed: true, position: null, version: 2, stanceToken: expect.any(String) });
     expect(await stanceRows(db, "ann")).toEqual([]);
     expect(await changeRows(db, "ann")).toMatchObject([{ toPosition: "agree" }, { toPosition: null }]);
   });
@@ -296,24 +331,24 @@ describe("deleting one's own records (the right to delete comes before append-on
     for (const [id, position] of [[q, "agree"], [second.id, "disagree"], [third.id, "neither"]] as const) await setCurrentStance(db, "ann", { questionId: id, position, expectedVersion: 0 }, { now: t(1) });
     await setCurrentStance(db, "bob", { questionId: q, position: "agree", expectedVersion: 0 }, { now: t(2) });
     expect((await readDistributions(db, [q], { kind: "observation" })).get(q)).toMatchObject({ total: 2, counts: { agree: 2, disagree: 0, neither: 0 }, langs: 2 });
-    expect(await deleteStanceRecord(db, "ann", q)).toEqual({ stances: 1, changes: 1 });
+    expect(await deleteCurrentStance(db, "ann", q)).toEqual({ stances: 1, changes: 1 });
     expect((await readDistributions(db, [q], { kind: "observation" })).get(q)).toMatchObject({ total: 1, langs: 1 });
     expect(await loadOwnStances(db, "ann", [q, second.id])).toEqual(
       new Map([
-        [q, { position: null, version: 0 }],
-        [second.id, { position: "disagree", version: 1 }],
+        [q, { position: null, version: 0, stanceToken: expect.any(String) }],
+        [second.id, { position: "disagree", version: 1, stanceToken: expect.any(String) }],
       ]),
     );
     // History for hidden and deleted questions can also be deleted without a rate limit.
     await hideEntry(db, OP, { entryId: second.id, reason: "spam", note: "hidden" }, { now: t(3) });
     await softDeleteEntry(db, third.id, { now: t(4) });
-    expect(await deleteStanceRecord(db, "ann", second.id)).toEqual({ stances: 1, changes: 1 });
-    expect(await deleteStanceRecord(db, "ann", third.id)).toEqual({ stances: 1, changes: 1 });
-    expect(await deleteStanceRecord(db, "ann", third.id)).toEqual({ stances: 0, changes: 0 });
+    expect(await deleteCurrentStance(db, "ann", second.id)).toEqual({ stances: 1, changes: 1 });
+    expect(await deleteCurrentStance(db, "ann", third.id)).toEqual({ stances: 1, changes: 1 });
+    expect(await deleteCurrentStance(db, "ann", third.id)).toEqual({ stances: 0, changes: 0 });
     expect(await changeRows(db, "ann")).toEqual([]);
     // bob's history remains.
     expect(await stanceRows(db, "bob")).toHaveLength(1);
-    // Deletion resets the version to 0. A pre-deletion page can coincidentally match a later version; allow this because the owner explicitly deleted the history.
+    // Deletion resets the displayed version to 0. A new form allows registration again.
     expect(await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 0 }, { now: t(5) })).toMatchObject({ ok: true, version: 1 });
   });
 
@@ -336,7 +371,7 @@ describe("deleting one's own records (the right to delete comes before append-on
     await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 0 }, { now: t(1) });
     await db.update(profiles).set({ suspendedUntil: new Date(Date.UTC(2031, 0, 1)), suspendedReason: "spam" }).where(eq(profiles.userId, "ann"));
     expect((await readDistributions(db, [q], { kind: "observation" })).get(q)).toMatchObject({ total: 1 });
-    expect(await deleteStanceRecord(db, "ann", q)).toEqual({ stances: 1, changes: 1 });
+    expect(await deleteCurrentStance(db, "ann", q)).toEqual({ stances: 1, changes: 1 });
   });
 });
 
@@ -417,7 +452,7 @@ describe("the limits on sending a stance", () => {
     // a send, then the member deletes the whole record: nothing in rate_limits names the member or the question
     expect((await setCurrentStance(db, "ann", { questionId: q, position: "agree", expectedVersion: 0 })).ok).toBe(true);
     expect((await hitStanceQuestionLimit(db, "ann", q)).allowed).toBe(true);
-    expect(await deleteStanceRecord(db, "ann", q)).toMatchObject({ stances: 1 });
+    expect(await deleteCurrentStance(db, "ann", q)).toMatchObject({ stances: 1 });
     const rows = (await db.select({ key: rateLimits.key }).from(rateLimits)).map((r) => r.key).filter((k) => k.startsWith("member:stance-question:"));
     expect(rows).toEqual([key]);
     expect(rows[0]).not.toContain("ann");

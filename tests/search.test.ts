@@ -334,6 +334,20 @@ describe("findSimilar when many rows near the query are filtered out", () => {
   // Vectors on axis e0 with an e1 component t; smaller t is closer to query e0. Their continuous ordering lets the HNSW graph reach every row.
   const point = (t: number) => Array.from({ length: EMBEDDING_DIM }, (_, k) => (k === 0 ? 1 : k === 1 ? t : 0));
 
+  it("drops stale hashes and same-text older revisions before applying the limit", async () => {
+    const db = await createTestDb();
+    await addMember(db, "u1", "hana");
+    const rows = await db.insert(entries).values([0, 1, 2, 3].map(i => ({
+      kind: "topic", authorId: "u1", lang: "en", title: `Topic ${i}`, body: "Body", sourceHash: "current", mentionRevision: 2,
+    }))).returning();
+    await db.insert(entryEmbeddings).values(rows.map((row, i) => ({
+      entryId: row.id, model: "model", dim: EMBEDDING_DIM, embedding: point(i / 10),
+      sourceHash: i === 0 ? "other" : "current", mentionRevision: i === 1 ? 0 : 2,
+    })));
+    const found = await findSimilar(db, point(0), "model", 1);
+    expect(found.map(row => row.id)).toEqual([rows[2].id]);
+  });
+
   it("still returns 20 current-model rows when most of the nearest rows are of an old model or in a hidden topic (iterative scan)", async () => {
     const db = await createTestDb();
     await addMember(db, "u1", "hana");
@@ -347,7 +361,7 @@ describe("findSimilar when many rows near the query are filtered out", () => {
       .values(Array.from({ length: total }, (_, i) => ({ kind: "topic", authorId: "u1", lang: "ja", title: `t${i}`, body: "b", sourceHash: `h${i}` })))
       .returning({ id: entries.id });
     // One in seven rows uses the new model (i % 7 === 0), 42 total; the rest use the old model. One in three new-model rows belongs to a hidden topic.
-    await db.insert(entryEmbeddings).values(rows.map((r, i) => ({ entryId: r.id, model: i % 7 === 0 ? "new-model" : "old-model", dim: EMBEDDING_DIM, embedding: point(0.002 * (i + 1)), sourceHash: "x" })));
+    await db.insert(entryEmbeddings).values(rows.map((r, i) => ({ entryId: r.id, model: i % 7 === 0 ? "new-model" : "old-model", dim: EMBEDDING_DIM, embedding: point(0.002 * (i + 1)), sourceHash: `h${i}` })));
     const valid = rows.filter((_, i) => i % 7 === 0 && (i / 7) % 3 !== 0);
     await db.update(entries).set({ hiddenAt: new Date() }).where(inArray(entries.id, rows.filter((_, i) => i % 7 === 0 && (i / 7) % 3 === 0).map((r) => r.id)));
     // Verify the precondition: HNSW scans are used, and filtering without iterative scanning yields fewer than 20 results.

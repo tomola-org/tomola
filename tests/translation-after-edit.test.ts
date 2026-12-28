@@ -230,7 +230,7 @@ it("removes queued refresh work during ordinary deletion", async () => {
   expect(await f.refreshes()).toHaveLength(0);
 });
 
-it("keeps a restored current translation and unchanged body carryover without another call", async () => {
+it("displays a restored legacy translation but does not silently rebind it across another edit", async () => {
   const f = await editedBodyFixture();
   // Legacy rows without a mention revision remain current when identical text returns.
   await f.edit("A temporary invented change.");
@@ -242,7 +242,11 @@ it("keeps a restored current translation and unchanged body carryover without an
   const [carried] = await f.refreshes();
   await runDueJobs(f.db, { [REFRESH_BODY_JOB]: f.handlers[REFRESH_BODY_JOB] }, { now: carried.runAt });
   expect(f.calls).toHaveLength(0);
-  expect(await f.db.select().from(jobs).where(eq(jobs.kind, TRANSLATE_JOB))).toHaveLength(0);
+  const queued = await f.db.select().from(jobs).where(eq(jobs.kind, TRANSLATE_JOB));
+  expect(queued.map(job => job.payload)).toEqual([expect.objectContaining({ entryId: f.id, lang: "fr" })]);
+  const [legacy] = await f.db.select().from(translations);
+  expect(legacy.mentionRevision).toBeNull();
+  expect(legacy.sourceHash).toBe(f.original.sourceHash);
 });
 
 it("uses the immediate path's village boundary without broadening public reading", async () => {

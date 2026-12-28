@@ -12,7 +12,7 @@ import { notInArray, and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull,
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "~/lib/db/client.server";
 import { entries, moderationActions, profiles, reports, user, villages } from "~/lib/db/schema";
-import { enqueueEmbedding, purgeEmbeddings } from "~/lib/embeddings.server";
+import { enqueueRestoredEmbeddings, purgeEmbeddings } from "~/lib/embeddings.server";
 import { applyEntryEdit, entryIdPrefix, hasNul, parseTopicText, softDeleteEntry, type EntryError } from "~/lib/entries.server";
 import { tryRenderEntry } from "~/lib/markdown.server";
 import { resolveSourceMentions } from "~/lib/mentions.server";
@@ -260,7 +260,7 @@ export async function unhideEntry(db: Db, actor: Actor, input: ActionInput, opts
     await touchReferenceTopics(tx, entry.id, now);
     if (entry.sourceHash) {
       await enqueueTranslations(tx, { id: entry.id, lang: entry.lang, sourceHash: entry.sourceHash }, { previousBodyLangs: await previousBodyTranslationLangs(tx, entry.id), now });
-      await enqueueEmbedding(tx, { id: entry.id, sourceHash: entry.sourceHash });
+      await enqueueRestoredEmbeddings(tx, { id: entry.id, sourceHash: entry.sourceHash, kind: entry.kind });
     }
     return { ok: true as const, actionId: action.id };
   });

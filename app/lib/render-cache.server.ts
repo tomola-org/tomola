@@ -5,7 +5,7 @@ import { entries, translations } from "~/lib/db/schema";
 import { renderEntryHtml, renderTranslationHtml } from "~/lib/entry-render.server";
 import { DeferJob, enqueue, defineJobHandlers, type TypedJobHandler } from "~/lib/jobs/queue.server";
 import { RENDER_VERSION } from "~/lib/markdown.server";
-import { resolveSavedMentionsFor, resolveTranslationMentionsFor } from "~/lib/mentions.server";
+import { cacheableTranslationSource, resolveSavedMentionsFor, resolveTranslationMentionsFor } from "~/lib/mentions.server";
 
 // Rebuilding the saved renders: when RENDER_VERSION goes up, every saved html (the posts, and the translations that are shown) is out of date and is
 // drawn again the next time it is viewed. A list shows twenty cards at once, so without this the first reader after a deploy would wait for twenty renders. The rebuild runs first,
@@ -24,6 +24,7 @@ const staleEntry = (): SQL => and(isNull(entries.deletedAt), or(isNull(entries.h
 // The translations a reader can be shown: the body of a post, by the machine (primary) or by a person (human). The second system (secondary, only for measuring) is never shown. A title has no html.
 const staleTranslation = (): SQL =>
   and(
+    cacheableTranslationSource,
     eq(translations.field, "body"),
     inArray(translations.kind, ["primary", "human"]),
     isNull(entries.deletedAt),
@@ -92,7 +93,7 @@ export async function saveRenderedTranslation(db: Db, id: number, readText: stri
     if (source?.mentionRevision !== undefined && current.mentionRevision !== source.mentionRevision) return false;
     const saved = await tx.update(translations)
       .set({ html: rendered.html, cardHtml: rendered.cardHtml, htmlVersion: RENDER_VERSION })
-      .where(and(eq(translations.id, id), eq(translations.entryId, entryId), eq(translations.text, readText), source === undefined ? undefined : sql`${translations.sourceHash} IS NOT DISTINCT FROM ${source.translationSourceHash}`, source?.translationMentionRevision === undefined ? undefined : sql`${translations.mentionRevision} IS NOT DISTINCT FROM ${source.translationMentionRevision}`))
+      .where(and(cacheableTranslationSource, eq(translations.id, id), eq(translations.entryId, entryId), eq(translations.text, readText), source === undefined ? undefined : sql`${translations.sourceHash} IS NOT DISTINCT FROM ${source.translationSourceHash}`, source?.translationMentionRevision === undefined ? undefined : sql`${translations.mentionRevision} IS NOT DISTINCT FROM ${source.translationMentionRevision}`))
       .returning({ id: translations.id });
     return saved.length > 0;
   });

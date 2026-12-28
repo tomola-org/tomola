@@ -12,7 +12,7 @@ import { hideEntry, unhideEntry, type Actor } from "~/lib/moderation.server";
 import { signOpenInAiToken } from "~/lib/open-in-ai.server";
 import { getProfile } from "~/lib/profiles.server";
 import { grantModerator } from "~/lib/roles.server";
-import { setCurrentStance } from "./helpers/stances";
+import { readStanceToken, setCurrentStance } from "./helpers/stances";
 import { createApiToken } from "~/lib/tokens.server";
 import { addMember, createTestDb } from "./helpers/db";
 import { getMd, parseBlocks } from "./helpers/md";
@@ -357,7 +357,8 @@ describe("through every path of the application (the route harness)", () => {
   };
   const stanceAction = async (as: string, form: Record<string, string>, headers: Record<string, string> = { "sec-fetch-dest": "empty" }) => {
     const mod = await import("~/routes/stance");
-    return h.outcome(() => mod.action(h.args(h.request("/stance", { as, form, headers }))));
+    const stanceToken = await readStanceToken(h.db, h.ids[as], Number(form.questionId));
+    return h.outcome(() => mod.action(h.args(h.request("/stance", { as, form: { ...form, stanceToken }, headers }))));
   };
   const question = async (title: string) => {
     const res = await createTopic(h.db, h.ids.hana, { lang: "ja", title, body: "命題です。", asksStance: true }, { now: BASE_DATE(0) });

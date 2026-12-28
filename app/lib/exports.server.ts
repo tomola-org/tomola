@@ -1,3 +1,4 @@
+import { readOwnProfileRow } from "./trial-consent.server";
 import { exportVillageAiMaterials } from "./village-ai-materials.server";
 import { exportPostAiMaterials } from "./post-ai-materials.server";
 import { ownPushSubscriptions } from "./push/subscriptions.server";
@@ -440,7 +441,7 @@ async function exportMemberFollows(db: Db, userId: string): Promise<MemberExport
 
 export async function buildMemberExport(db: Db, userId: string, opts: { now?: Date } = {}): Promise<MemberExport> {
   const now = opts.now ?? new Date();
-  const [profile] = await db.select().from(profiles).where(eq(profiles.userId, userId));
+  const profile = await readOwnProfileRow(db, userId);
   const own = await db
     .select()
     .from(entries)

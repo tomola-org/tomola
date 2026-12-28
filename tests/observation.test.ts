@@ -114,6 +114,14 @@ describe("diversity by area and month", () => {
     void ids;
   });
 
+  it("checks the live source hash and revision before counting a month toward the minimum", async () => {
+    const db = await world();
+    const [oldHash, oldRevision] = await seedMonth(db, "ja1", "2026-09", [3, 3]);
+    await db.update(entryEmbeddings).set({ sourceHash: "stale" }).where(eq(entryEmbeddings.entryId, oldHash));
+    await db.update(entries).set({ mentionRevision: 2 }).where(eq(entries.id, oldRevision));
+    expect(await diversityByAreaMonth(db, { model: MODEL, now })).toEqual([]);
+  });
+
   it("covers the last 12 months only", async () => {
     const db = await world();
     await seedMonth(db, "ja1", "2025-09", [3, 2]);

@@ -1,3 +1,4 @@
+import { migrateWithdrawnNushiCopies } from "./migrate-nushi.server";
 import fs from "node:fs";
 import { safeErrorText } from "../error-text.server";
 import path from "node:path";
@@ -69,7 +70,7 @@ export async function openPgDb(url: string, opts: { migrate?: boolean; max?: num
     const db = drizzleNodePg({ client: pool, schema });
     if (opts.migrate) {
       await migrateNodePg(db, { migrationsFolder: migrationsFolder() });
-      await (await import("~/lib/mentions.server")).backfillMentionSnapshots(db);
+      await migrateWithdrawnNushiCopies(db);
     }
     closers.set(db, () => pool.end());
     return db;

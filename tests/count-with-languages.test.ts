@@ -93,7 +93,7 @@ const base: StancePanelProps = {
   questionId: 12,
   questionView: "original",
   questionSourceHash: "a".repeat(64),
-  stance: { position: null, version: 0 },
+  stance: { position: null, version: 0, stanceToken: "x".repeat(43) },
   distribution: null,
   peekHref: "/latest?peek=12#q-12",
   returnTo: "/latest#q-12",
@@ -115,6 +115,7 @@ describe("StancePanel", () => {
     expect(out).toContain('name="questionId" value="12"');
     expect(out).toContain(`name="questionSourceHash" value="${base.questionSourceHash}"`);
     expect(out).toContain('name="version" value="0"');
+    expect(out).toContain(`name="stanceToken" value="${base.stance.stanceToken}"`);
     expect(out).toContain('name="returnTo" value="/latest#q-12"');
     expect(out).toContain('action="/stance"');
     expect((out.match(/name="position"/g) ?? []).length).toBe(3);
@@ -128,7 +129,7 @@ describe("StancePanel", () => {
   });
 
   it("after the member chose: the pressed button, the three numbers, the number of languages and the note; a withdraw button; the privacy line only outside a list", async () => {
-    const chosen = { ...base, stance: { position: "agree" as const, version: 3 }, distribution };
+    const chosen = { ...base, stance: { ...base.stance, position: "agree" as const, version: 3 }, distribution };
     const full = await render([chosen]);
     expect(full).toContain('aria-pressed="true"');
     expect(full).toContain(`${messageMarkup(m.stance_agree())} <span`);
@@ -177,7 +178,7 @@ describe("StancePanel", () => {
     expect(closed).toContain(messageMarkup(m.stance_closed()));
     expect(closed).not.toContain('name="position" value="agree"');
     expect(closed).not.toContain(messageMarkup(m.stance_peek()));
-    const withStance = await render([{ ...base, canChoose: false, stance: { position: "disagree", version: 2 } }]);
+    const withStance = await render([{ ...base, canChoose: false, stance: { ...base.stance, position: "disagree", version: 2 } }]);
     expect(withStance).toContain(messageMarkup(m.stance_withdraw()));
     expect(withStance).not.toContain('value="agree"');
   });
@@ -189,7 +190,7 @@ describe("StancePanel", () => {
 
   it("has no view by language and no language name; two panels on one page carry their own question (the fetcher key is per question)", async () => {
     const out = await render([
-      { ...base, questionId: 12, stance: { position: "agree", version: 1 }, distribution, compact: true },
+      { ...base, questionId: 12, stance: { ...base.stance, position: "agree", version: 1 }, distribution, compact: true },
       { ...base, questionId: 13, peekHref: "/latest?peek=13#q-13", compact: true },
     ]);
     for (const name of Object.values(LANG_LABELS)) expect(out).not.toContain(name);
@@ -203,7 +204,7 @@ describe("StancePanel", () => {
 
   it("in Japanese: the buttons, the counts, the languages and the note", async () => {
     setTestLocale("ja");
-    const out = await render([{ ...base, stance: { position: "neither", version: 1 }, distribution }]);
+    const out = await render([{ ...base, stance: { ...base.stance, position: "neither", version: 1 }, distribution }]);
     for (const label of [m.stance_agree(), m.stance_disagree(), m.stance_neither(), m.stance_withdraw()]) expect(out).toContain(messageMarkup(label));
     expect(out).toContain(messageMarkup(m.stance_langs({ langs: 3 })));
     expect(out.match(/role="note"/g)).toHaveLength(1);

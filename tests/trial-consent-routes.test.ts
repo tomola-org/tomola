@@ -6,7 +6,7 @@ import { requireMember, requireWriter } from "~/lib/auth/session.server";
 import { getProfile } from "~/lib/profiles.server";
 import { EXCLUDED_RESIDENCE_COUNTRIES, STANCE_CONSENT_VERSION, TRIAL_CONSENT_VERSION } from "./helpers/operator";
 import { setupRouteHarness } from "./helpers/route-harness";
-import { readQuestionSourceHash } from "./helpers/stances";
+import { deleteCurrentStance, readStanceToken, readQuestionSourceHash, setCurrentStance } from "./helpers/stances";
 import { trialForm } from "./helpers/trial";
 
 
@@ -61,7 +61,7 @@ it("requires separate stance agreement, preserves records on revocation and stil
     const { action } = await import("~/routes/stance");
     const questionSourceHash = await readQuestionSourceHash(h.db, question.id) ?? "";
     const settings = await import("~/routes/settings-stances");
-    const choose = (position: string, version: string, headers?: Record<string, string>) => action(h.args(h.request("/stance", { as: "trial_stance", form: { questionId: String(question.id), questionView: "original", questionSourceHash, position, version, returnTo: `/t/${question.id}` }, headers })));
+    const choose = async (position: string, version: string, headers?: Record<string, string>) => action(h.args(h.request("/stance", { as: "trial_stance", form: { stanceToken: await readStanceToken(h.db, h.ids.trial_stance, question.id), questionId: String(question.id), questionView: "original", questionSourceHash, position, version, returnTo: `/t/${question.id}` }, headers })));
     const documentConsent = await h.outcome(() => choose("agree", "0", DOCUMENT));
     expect(documentConsent).toMatchObject({ status: 307, location: expect.stringContaining("/settings/stances?") });
     // A script submission gets the same consent step as data and opens it itself.
@@ -83,6 +83,20 @@ it("requires separate stance agreement, preserves records on revocation and stil
   } finally { h.restore(); }
 });
 
+it("returns an older pending form to the question without resuming a choice or issuing a new token", async () => {
+  const h = await setupRouteHarness();
+  try {
+    await h.signIn("older_consent");
+    const settings = await import("~/routes/settings-stances");
+    const result = await h.outcome(() => settings.action(h.args(h.request("/settings/stances", { as: "older_consent", form: {
+      intent: "consent", version: String(STANCE_CONSENT_VERSION), agree: "1", next: "/t/123#stance", questionId: "123",
+      questionView: "original", questionSourceHash: "a".repeat(64), position: "agree",
+    } }))));
+    expect(result).toMatchObject({ status: 302, location: "/t/123?stance_msg=conflict&stance_q=123#stance" });
+    expect(await h.db.select().from(stanceChanges)).toHaveLength(0);
+  } finally { h.restore(); }
+});
+
 it.each(["agree", "disagree", "neither"])("carries the intended %s choice through consent without URLs or automatic recording", async position => {
   const h = await setupRouteHarness();
   try {
@@ -95,20 +109,22 @@ it.each(["agree", "disagree", "neither"])("carries the intended %s choice throug
     const { action } = await import("~/routes/stance");
     const questionSourceHash = await readQuestionSourceHash(h.db, question.id) ?? "";
     const settings = await import("~/routes/settings-stances");
-    const fields = { questionId: String(question.id), questionView: "original", questionSourceHash, position, version: "0", returnTo: `/t/${question.id}?lang=en#stance` };
+    const stanceToken = await readStanceToken(h.db, h.ids.consent_return, question.id);
+    const fields = { stanceToken, questionId: String(question.id), questionView: "original", questionSourceHash, position, version: "0", returnTo: `/t/${question.id}?lang=en#stance` };
     const redirected = await h.outcome(() => action(h.args(h.request("/stance", { as: "consent_return", form: fields, headers: DOCUMENT }))));
     expect(redirected.status).toBe(307);
+    expect(redirected.location).not.toContain(stanceToken);
     expect(redirected.location).not.toMatch(/stance_(?:choice|q|msg)/);
     const consentUrl = new URL(redirected.location!, "http://localhost");
     const next = consentUrl.searchParams.get("next")!;
     expect(next).toBe(`/t/${question.id}?lang=en#stance`);
     const prepared = await settings.action(h.args(h.request(consentUrl.pathname + consentUrl.search, { as: "consent_return", form: fields })));
-    expect(prepared).toMatchObject({ pending: { questionId: question.id, position } });
+    expect(prepared).toMatchObject({ pending: { questionId: question.id, position, stanceToken } });
     expect(prepared).not.toHaveProperty("init.headers");
     expect((await getProfile(h.db, h.ids.consent_return))?.stanceConsentAt).toBeNull();
     expect(await h.db.select().from(stances)).toHaveLength(0);
     const consent = await settings.action(h.args(h.request("/settings/stances", { as: "consent_return", form: {
-      intent: "consent", version: String(STANCE_CONSENT_VERSION), agree: "1", next, questionId: String(question.id), questionView: "original", questionSourceHash, position,
+      intent: "consent", version: String(STANCE_CONSENT_VERSION), agree: "1", next, stanceToken, questionId: String(question.id), questionView: "original", questionSourceHash, position,
     } }))).catch(error => error);
     expect(consent).toBeInstanceOf(Response);
     expect(consent.headers.get("Location")).toBe(next);
@@ -135,7 +151,12 @@ it.each(["agree", "disagree", "neither"])("carries the intended %s choice throug
     expect(resumed.response.headers.get("Cache-Control")).toBe("private, no-store");
     expect((await read("consent_return", otherQuestion.id)).page.stanceResume).toBeNull();
     expect((await read("consent_other")).page.stanceResume).toBeNull();
-    expect(await editEntry(h.db, h.ids.consent_return, question.id, { title: "Updated question", body: "Updated during consent." }, { kind: "topic" })).toMatchObject({ ok: true });
+    if (position === "neither") {
+      expect(await setCurrentStance(h.db, h.ids.consent_return, { questionId: otherQuestion.id, position: "agree", expectedVersion: 0 })).toMatchObject({ ok: true });
+      await deleteCurrentStance(h.db, h.ids.consent_return, otherQuestion.id);
+    } else {
+      expect(await editEntry(h.db, h.ids.consent_return, question.id, { title: "Updated question", body: "Updated during consent." }, { kind: "topic" })).toMatchObject({ ok: true });
+    }
     expect((await read("consent_return")).page).toMatchObject({ stanceResume: null, question: { stance: { message: "question_changed" } } });
     expect((await read("consent_return", question.id, false, `?stance_msg=consented&stance_choice=${position}&stance_q=${question.id}`)).page.stanceResume).toBeNull();
     await h.db.update(profiles).set({ stanceConsentVersion: null, stanceConsentAt: null }).where(eq(profiles.userId, h.ids.consent_return));
@@ -162,7 +183,8 @@ it.each([
     await h.db.update(profiles).set({ stanceConsentVersion: null, stanceConsentAt: null }).where(eq(profiles.userId, h.ids.paging_consent));
     const { action } = await import("~/routes/stance");
     const questionSourceHash = await readQuestionSourceHash(h.db, question.id) ?? "";
-    const result = await h.outcome(() => action(h.args(h.request("/stance", { as: "paging_consent", form: {
+    const stanceToken = await readStanceToken(h.db, h.ids.paging_consent, question.id);
+    const result = await h.outcome(() => action(h.args(h.request("/stance", { as: "paging_consent", form: { stanceToken,
       questionId: String(question.id), questionView: "original", questionSourceHash, position: "agree", version: "0", returnTo: source.replace("QUESTION", String(question.id)),
     }, headers: DOCUMENT }))));
     expect(result.status).toBe(307);

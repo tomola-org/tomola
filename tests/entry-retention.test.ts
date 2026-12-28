@@ -68,7 +68,7 @@ it.skipIf(!PG_MODE).each([1, 100])("drains 350 available revisions past %i locke
 it("keeps content up to the cutoff, removes all source copies after it, and preserves reply positions", async () => {
   const db = await world();
   const topic = await post(db, { deletedAt: ago(30) });
-  const reply = await post(db, { kind: "reply", title: null, threadId: topic.id, parentId: topic.id, deletedAt: ago(30) });
+  const reply = await post(db, { kind: "reply", title: null, threadId: topic.id, parentId: null, deletedAt: ago(30) });
   const child = await post(db, { kind: "reply", title: null, threadId: topic.id, parentId: reply.id, deletedAt: null });
   await revision(db, reply.id, false);
   await db.insert(entryMentionSnapshots).values({ entryId: reply.id, revision: 0, sourceHash: "h", body: "Copied body", bindings: [] });
@@ -76,7 +76,7 @@ it("keeps content up to the cutoff, removes all source copies after it, and pres
   expect(await pruneDeletedEntries(db, NOW)).toEqual({ entries: 0, revisionsDeleted: 0, revisionsPruned: 0 });
   const after = new Date(NOW.getTime() + 1);
   expect(await pruneDeletedEntries(db, after)).toMatchObject({ entries: 2, revisionsDeleted: 1, revisionsPruned: 0 });
-  expect((await db.select().from(entries).where(eq(entries.id, reply.id)))[0]).toMatchObject({ body: "", title: null, sourceHash: null, threadId: topic.id, parentId: topic.id, deletedAt: ago(30) });
+  expect((await db.select().from(entries).where(eq(entries.id, reply.id)))[0]).toMatchObject({ body: "", title: null, sourceHash: null, threadId: topic.id, parentId: null, deletedAt: ago(30) });
   expect((await db.select().from(entries).where(eq(entries.id, child.id)))[0]).toMatchObject({ body: "Private source", parentId: reply.id });
   expect(await db.select().from(entryRevisions)).toEqual([]);
   expect(await db.select().from(entryMentionSnapshots)).toEqual([]);
@@ -128,7 +128,7 @@ it("finds a withdrawn copy even when a previous cleanup already emptied the sour
 it("purges a deleted reply's withdrawn version even while its topic stays hidden", async () => {
   const db = await world();
   const topic = await post(db, { deletedAt: null });
-  const reply = await post(db, { kind: "reply", threadId: topic.id, parentId: topic.id, title: null, deletedAt: null });
+  const reply = await post(db, { kind: "reply", threadId: topic.id, parentId: null, title: null, deletedAt: null });
   expect(await editEntry(db, "a", reply.id, { body: "Edited reply" }, { kind: "reply", now: ago(34) })).toMatchObject({ ok: true });
   const [rev] = await db.select().from(entryRevisions);
   const [hide] = await db.insert(moderationActions).values({ targetEntryId: reply.id, action: "hide", actorId: "m", reason: "spam" }).returning();

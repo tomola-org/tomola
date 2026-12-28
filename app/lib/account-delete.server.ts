@@ -1,3 +1,4 @@
+import { isolatedReviewCopies } from "./revision-protection.server";
 import { stopPush } from "./push/subscriptions.server";
 import { lockFigureMedia } from "./figure-translation.server";
 import { matchingMediaOwner } from "./media-ownership.server";
@@ -229,7 +230,9 @@ export async function completeAccountDeletion(db: Db, id: string, opts: { now?: 
       from jsonb_array_elements(${entryMentionSnapshots.bindings}) as binding
     ) where ${entryMentionSnapshots.bindings} @> jsonb_build_array(jsonb_build_object('userId', ${userId}::text))`);
     // A restored correction must not reintroduce a departed mention target.
-    await tx.execute(sql`update ${schema.entryRevisions} set review_copy = jsonb_set(review_copy, '{bindings}', (
+    // In isolated mode the user deletion trigger scrubs the private bindings.
+    if (isolatedReviewCopies()) await tx.execute(sql`set local tomola.review_evidence = 'isolated'`);
+    else await tx.execute(sql`update ${schema.entryRevisions} set review_copy = jsonb_set(review_copy, '{bindings}', (
       select jsonb_agg(case when binding->>'userId' = ${userId} then binding || '{"userId":null}'::jsonb else binding end)
       from jsonb_array_elements(review_copy->'bindings') as binding
     )) where review_copy->'bindings' @> jsonb_build_array(jsonb_build_object('userId', ${userId}::text))`);

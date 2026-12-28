@@ -144,8 +144,9 @@ it.each([
   await addMember(db, "writer", "writer");
   const result = await createTopic(db, "writer", { lang: "ja", title: "題", body: "本文" });
   if (!result.ok) throw new Error("topic failed");
+  if (oldMentions) await db.update(entries).set({ mentionRevision: 1 }).where(eq(entries.id, result.id));
   const [source] = await db.select().from(entries).where(eq(entries.id, result.id));
-  await db.insert(translations).values({ entryId: source.id, field: "body", lang: "en", kind, flags, text: "Translated body", sourceHash: oldSource ? "old" : source.sourceHash, mentionRevision: oldMentions ? source.mentionRevision + 1 : source.mentionRevision });
+  await db.insert(translations).values({ entryId: source.id, field: "body", lang: "en", kind, flags, text: "Translated body", sourceHash: oldSource ? "old" : source.sourceHash, mentionRevision: oldMentions ? source.mentionRevision - 1 : source.mentionRevision });
   expect((await loadTitleDisplays(db, [{ ...source, lang: "ja" }], { readLangs: ["en"], displayLang: "en" })).get(source.id)?.pending).toBe(pending);
 });
 

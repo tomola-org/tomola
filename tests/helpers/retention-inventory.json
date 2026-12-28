@@ -1,0 +1,256 @@
+{
+  "source": {
+    "rule": "Entry ID and occurrence. Remove withdrawn history immediately, purge deleted posts after the retention period. Keep tombstones and required review evidence. See entry-history and entry-retention tests.",
+    "tables": {
+      "public.entries": "ai_assistance alt_of as_introduction asks_stance author_area author_id body card_html changed_at created_at deleted_at edited_at hidden_at history_started_at html html_version id kind lang lang_code lang_source last_activity_at mention_revision meta_changed_at moderated_at moderation_action_id nushi_disabled nushi_parent_id parent_id published_at reply_count source_hash stance_locked_at stance_tag thread_id title translation_terms updated_at via village_id",
+      "public.entry_mention_snapshots": "bindings body entry_id revision source_hash",
+      "public.entry_revisions": "body deleted_at edited_at editor_id entry_id id mention_revision review_copy title",
+      "public.member_signatures": "assertion authenticator_data challenge client_data_json created_at credential_id entry_id id operation origin payload payload_hash public_key rp_id signature source_hash user_id",
+      "public.translation_revisions": "created_at created_by engine entry_id fallback field flags glossary_version id kind lang mention_revision model prompt_version reason replaced_at source_hash text version_id",
+      "public.translations": "card_html created_at created_by engine entry_id ever_seen fallback field first_seen_at flags glossary_version html html_version id kind lang mention_revision model prompt_version source_hash text updated_at version_id"
+    },
+    "jobs": {
+      "check_source_language": "checked entryId revision sourceHash",
+      "prepare_figures": "entryId",
+      "moderation_spam": "entryId sourceHash",
+      "refresh_edited_body": "entryId lang",
+      "translate_title": "entryId lang primaryRefused redoFlagged sourceHash",
+      "translate_entry": "entryId lang primaryRefused redoFlagged sourceHash",
+      "measure_divergence": "entryId lang redoFlagged sourceHash",
+      "embed_entry": "entryId sourceHash"
+    }
+  },
+  "derived": {
+    "rule": "Current post only. Invalidate or exclude on source change, purge on deletion. See embeddings, entry-retention and persisted-mentions tests.",
+    "tables": {
+      "public.divergences": "category created_at entry_id id judge_engine judge_model judge_prompt_version lang note segment_idx severity source_hash",
+      "public.entry_embeddings": "created_at dim embedding entry_id mention_revision model source_hash",
+      "public.entry_media": "entry_id is_owner_reference media_id",
+      "public.entry_references": "source_entry_id target_entry_id",
+      "public.entry_youtube_videos": "body_hash entry_id video_id",
+      "public.segments": "end entry_id idx start"
+    }
+  },
+  "assistant": {
+    "rule": "Request, answer and source references. Withdraw dependent answers and remove source references, subject to separate report holds. See nushi-retention tests.",
+    "tables": {
+      "public.chat_nushi_requests": "answer_message_id attempts caller_id created_at expires_at failure id lease_until message_id state token village_id voice_event_id",
+      "public.chat_nushi_sources": "author_id entry_id request_id revision source_hash",
+      "public.nushi_answers": "answer created_at engine hidden_at hidden_reason id lang model prompt_version request_id scope sources_changed superseded_by_id voice_event_id",
+      "public.nushi_requests": "attempts caller_id created_at entry_id expires_at failure id lease_until replaces_answer_id revision source_hash state thread_id token village_id",
+      "public.nushi_sources": "answer_id author author_id created_at entry_id revision source_hash text_hash",
+      "public.nushi_translations": "answer_id engine lang model readings"
+    },
+    "jobs": {
+      "answer_nushi": "requestId",
+      "answer_chat_nushi": "requestId",
+      "translate_nushi": "answerId lang"
+    }
+  },
+  "evidence": {
+    "rule": "Independent reports, decisions, appeals or holds. Keep through the applicable review or report window, never reuse as the ordinary post. See retention tests.",
+    "tables": {
+      "public.ai_question_reports": "answer created_at id question reporter_id topic_id village_id",
+      "public.appeals": "action_id appellant_id created_at decided_at decided_by decision_note id reversed status text",
+      "public.chat_report_snapshots": "author_handle author_id body captured_at changed_seq created_seq lang message_created_at message_id pruned_at",
+      "public.moderation_actions": "acted_as_operator action actor_id automatic avatar_media_id_before created_at display_names_before icon_media_id_before id note reason report_id revision_id target_chat_message_id target_entry_id target_kind target_media_id target_nushi_answer_id target_user_id target_village_id until village_event_id",
+      "public.nushi_reports": "answer_id created_at evidence id kind note reason reporter_id resolution resolved_by status",
+      "public.reports": "ai_assessment ai_model ai_priority ai_triaged_at avatar_media_id avatar_user_id chat_author_id chat_lang chat_message_id created_at display_name_user_id display_names_reported entry_id handled_at handled_by icon_media_id id note reason reporter_id status village_id village_target voice_event_id",
+      "public.retention_hold": "active id reason updated_at",
+      "public.translation_reports": "corrected_at created_at entry_id excerpt field id lang note outcome reported_revision reported_version_id reporter_id resolved_at resolved_by retry_slot route source_hash source_lang status",
+      "public.village_ai_material_reports": "created_at handled_at handled_by id note reason reporter_id status version village_id",
+      "public.village_report_snapshots": "description name nushi_voice pruned_at report_id slug",
+      "evidence.access": "cleaner reviewer singleton",
+      "evidence.withdrawn": "contents entry_id revision_id"
+    },
+    "jobs": {
+      "moderation_triage": "reportId",
+      "retranslate_after_report": "entryId reportId"
+    }
+  },
+  "work": {
+    "rule": "Job reference or transient paid result. Cancel obsolete results on deletion. Keep retry accounting independently. See paid-translation-cleanup and persisted-mentions tests.",
+    "tables": {
+      "public.jobs": "attempts created_at dedupe_key id kind last_error locked_at max_attempts payload priority run_at status updated_at"
+    },
+    "jobs": {
+      "cleanup_jobs": "date",
+      "rebuild_render_cache": "version",
+      "retry_failed_translations": "date"
+    }
+  },
+  "draft": {
+    "rule": "Independent draft, proposal, preview or client receipt. Expires or is removed with draft or account. Never use to reconstruct a withdrawn version.",
+    "tables": {
+      "public.draft_receipts": "author_id client_key draft_id entry_id finished_at request_hash request_id state thread_id",
+      "public.draft_translation_reports": "created_at draft_id excerpt failed field generation id lang note previous resolved_at retry_job_id retry_used_at source_hash state terms_hash",
+      "public.draft_translation_retry_uses": "created_at report_id reporter_id",
+      "public.draft_translations": "draft_id engine fallback field flags generation glossary_version lang model prompt_version response_to source_hash terms_hash text updated_at",
+      "public.drafts": "ai_assistance ai_baseline ai_source alt_of as_introduction asks_stance author_id body client_id client_key client_name client_updated_at client_uri created_at id kind lang parent_id previewed_at raw_frontmatter response_to stance_tag thread_id title token_id translation_terms updated_at version via village_id",
+      "public.entry_edit_proposals": "author_id body client_key client_name created_at entry_id entry_version expires_at finished_at id lang state title version"
+    },
+    "jobs": {
+      "translate_draft": "draftId lang primaryRefused sourceHash termsHash",
+      "retranslate_draft_report": "draftId reportId"
+    }
+  },
+  "assets": {
+    "rule": "Separate shared asset or dictionary. Release links per source, preserve other owners and pending review. See media-reference-migration and figure-translation tests.",
+    "tables": {
+      "public.figure_media": "media_id reading_key",
+      "public.figure_readings": "created_at engine key model prompt_version reading state version",
+      "public.figure_translations": "bytes created_at engine label_results labels lang media_id model prompt_version reading_key state",
+      "public.glossary_entries": "candidates deleted_at id keep_original lang needs_review note target_lang term updated_at updated_by",
+      "public.glossary_revisions": "after before created_at editor_id entry_id id proposal_entry_id via",
+      "public.media": "animated avatar byte_size bytes deleted_at duration_ms frames height id loop mime uploaded_at uploaded_by village_id width",
+      "public.media_upload_tickets": "access_token_digest auth_kind client_id consent_id consumed_at created_at expires_at line_id token_hash token_id user_id",
+      "public.youtube_videos": "bytes channel height id refresh_after title width"
+    },
+    "jobs": {
+      "read_figure": "key",
+      "translate_figure": "key lang mediaId",
+      "fetch_youtube_video": "id",
+      "scan_youtube_videos": "after date"
+    }
+  },
+  "identity": {
+    "rule": "Account, consent, session or delivery identity. No post version owner. Revoke, expire or anonymize on account lifecycle. See account-delete and trial-consent tests.",
+    "tables": {
+      "public.account_deletions": "completed_at completion_key confirmation created_at id last_error notice_state posts state updated_at user_id village_decisions",
+      "public.api_tokens": "created_at expires_at id kind last_used_at media_upload name revoked_at token_hash user_id",
+      "public.email_changes": "changed_at expires_at id identity_verification operator_id previous_email_hash reason user_id",
+      "public.handle_holds": "handle_key held_until user_id",
+      "public.member_consents": "accepted_at purpose user_id version",
+      "public.passkey_recoveries": "completed_at created_at expires_at id identity_verification note operator_id user_id",
+      "public.passkey_recovery_permits": "expires_at recovery_id token_hash user_id",
+      "public.profiles": "adult_confirmed_at author_feed_enabled avatar_action_id avatar_media_id color_scheme created_at default_village_id default_village_reset display_lang display_name display_name_action_id display_name_latin email_pref handle handle_changed_at handle_key hide_nushi home_area home_area_changed_at home_scope intro_entry_id nushi_citation_notifications open_in_ai_generation passkey_enrolled_at passkey_only passkey_recovery_until public_id reactions_excluded_action_id reactions_excluded_at read_langs residence_country sign_posts stance_consent_at stance_consent_version stance_generation suspended_action_id suspended_reason suspended_until trial_consent_at trial_consent_version ui_locale user_id village_prepared_at",
+      "public.push_deliveries": "attempt_started_at attempt_token batch_id completed_at created_at expires_at generation id notification_id notification_ids subscription_id user_id",
+      "public.push_subscriptions": "auth authorized_until authorizing_session_id browser browser_secret_hash created_at endpoint failures generation id last_accepted_at last_attempt_at os p256dh stopped_reason user_id vapid_public_key",
+      "public.roles": "created_at granted_by id lang role user_id",
+      "public.signing_challenges": "challenge created_at expires_at form_hash operation payload payload_hash used_at user_id",
+      "public.suspended_email_hashes": "expires_at hash",
+      "public.account": "access_token access_token_expires_at account_id created_at id id_token password provider_id refresh_token refresh_token_expires_at scope updated_at user_id",
+      "public.passkey": "aaguid backed_up counter created_at credential_id device_type id name public_key transports user_id",
+      "public.session": "created_at expires_at id ip_address login_method reauthenticated_at reauthentication_method token updated_at user_agent user_id",
+      "public.user": "created_at email email_verified id image name updated_at",
+      "public.verification": "created_at expires_at id identifier updated_at value",
+      "public.jwks": "alg created_at crv expires_at id private_key public_key",
+      "public.mcp_revoked_token": "expires_at id",
+      "public.oauth_access_token": "authorization_code_id client_id confirmation created_at expires_at id reference_id refresh_id requested_user_info_claims resources revoked scopes session_id token user_id",
+      "public.oauth_client": "application_type backchannel_logout_session_required backchannel_logout_uri client_credentials_scopes client_discovery_id client_id client_secret contacts created_at disabled dpop_bound_access_tokens enable_end_session grant_types icon id jwks jwks_uri metadata name policy post_logout_redirect_uris redirect_uris reference_id require_p_k_c_e response_types scopes skip_consent software_id software_statement software_version subject_type token_endpoint_auth_method tos updated_at uri user_id",
+      "public.oauth_client_assertion": "expires_at id",
+      "public.oauth_client_resource": "client_id created_at id metadata resource_id",
+      "public.oauth_consent": "client_id created_at id last_used_at reference_id requested_user_info_claims resources scopes updated_at user_id",
+      "public.oauth_refresh_token": "auth_time authorization_code_id client_id confirmation created_at expires_at id reference_id requested_user_info_claims resources revoked rotated_at rotation_replay_expires_at rotation_replay_response scopes session_id token user_id",
+      "public.oauth_resource": "access_token_ttl allowed_scopes created_at custom_claims disabled dpop_bound_access_tokens_required id identifier metadata name policy_version refresh_token_ttl signing_algorithm signing_key_id updated_at"
+    },
+    "jobs": {
+      "send_push": "deliveryId",
+      "send_account_deleted": "locale posts requestId to",
+      "send_email_change_notice": "at kind locale to",
+      "send_email_reassignment_notice": "at locale recipient to",
+      "send_notification_email": "notificationId",
+      "send_digest": "date",
+      "send_member_digest": "date userId",
+      "send_passkey_notice": "action at name recoveryId userId"
+    }
+  },
+  "interaction": {
+    "rule": "Member activity, answer, notification, topic or list reference. Own removal rules and visibility, no post text authority. See stance-privacy and account-delete tests.",
+    "tables": {
+      "public.follows": "created_at state thread_id updated_at user_id",
+      "public.list_seen": "scope seen_at updated_at user_id",
+      "public.member_follows": "created_at followed_id follower_id",
+      "public.motion_delivery": "bytes day requests",
+      "public.motion_pairs": "motion_id still_id",
+      "public.notifications": "action_id actor_id appeal_id chat_message_id created_at emailed_at entry_id first_entry_id id kind merged_count nushi_day nushi_request_id read_at thread_id translation_report_id user_id village_id village_invite_id village_reason",
+      "public.notified_mentions": "created_at entry_id user_id",
+      "public.reason_selections": "created_at day pick question_id",
+      "public.saved_topics": "created_at topic_id user_id",
+      "public.stance_changes": "area created_at from_position id question_id to_position trigger_area trigger_entry_id user_id",
+      "public.stances": "area created_at position question_id updated_at user_id version",
+      "public.topic_moves": "from_village_id id moved_at to_village_id topic_id",
+      "public.votes": "created_at entry_id voter_area voter_id"
+    }
+  },
+  "conversation": {
+    "rule": "Chat, invitation, village or independently authored assistant material. Separate owners and lifetimes. Check the corresponding membership and chat permissions.",
+    "tables": {
+      "public.chat_access_log": "appeal_id created_at from_seq id kind ranges reader_handle reader_id reader_kind reason report_id to_seq translation_report_id versions village_id",
+      "public.chat_consents": "consented_at user_id version village_id",
+      "public.chat_mentions": "message_id notified_at public_id tokens user_id",
+      "public.chat_message_translations": "created_at error_code lang message_id model prompt_version source_hash state text updated_at",
+      "public.chat_messages": "author_id author_kind body changed_seq created_at created_seq deleted_at edited_at hidden_at id lang nushi_shape reply_to_id village_id",
+      "public.chat_nushi_reservations": "day key request_id",
+      "public.chat_reads": "seq user_id village_id",
+      "public.chat_sequences": "seq village_id",
+      "public.chat_translation_reports": "changed_seq corrected_at created_at created_seq handled_at handled_by id lang message_id note original pruned_at reporter_id retry_attempted_at source_hash source_lang status translation translation_hash",
+      "public.invitation_note_translations": "created_at invitation_id lang model prompt_version state text",
+      "public.invitations": "created_at created_by delivery_locale delivery_status email expires_at id note note_lang revoked_at token_hash used_at used_by village_id",
+      "public.nushi_reservations": "day key request_id",
+      "public.post_ai_material_versions": "actor_id body created_at event id instruction_warnings note topic_id version",
+      "public.post_ai_materials": "body hidden_at instance_id operator_hidden topic_id updated_at version",
+      "public.shared_invitation_uses": "id link_id used_at used_by",
+      "public.shared_invitations": "created_at created_by expires_at id label max_uses revoked_at token_hash used_count village_id",
+      "public.village_ai_material_versions": "actor_id body created_at event id instruction_warnings note version village_id",
+      "public.village_ai_materials": "body hidden_at instance_id lang lang_code operator_hidden updated_at version village_id",
+      "public.village_departures": "left_at user_id village_id",
+      "public.village_events": "action actor_handle actor_id created_at detail id nushi_voice_hidden village_id",
+      "public.village_follows": "created_at user_id village_id",
+      "public.village_invites": "created_at id invited_by kind responded_at response_event_id state user_id village_id",
+      "public.village_members": "joined_at role user_id village_id",
+      "public.village_proposals": "client_id client_key client_name created_at description expires_at icon_action icon_bytes id name source_version user_id village_id",
+      "public.village_translations": "created_at description error_code lang model name prompt_version source_hash state updated_at village_id",
+      "public.villages": "created_at created_by description ended_at icon_action_id icon_media_id id kind language name nushi_cross_village nushi_enabled nushi_voice owner_id slug source_lang system"
+    },
+    "jobs": {
+      "translate_village": "lang sourceHash villageId",
+      "translate_invitation_note": "invitationId lang",
+      "translate_chat": "lang messageId sourceHash",
+      "retranslate_chat_report": "reportId"
+    }
+  },
+  "measurement": {
+    "rule": "Counters, evaluation samples or usage. Apply their own expiry. Remove per-entry reading statistics under entry deletion policy. See observation and topic-listing-rebuild tests.",
+    "tables": {
+      "public.ai_draft_edits": "after_chars before_chars changed changed_chars comparison_chars entry_id published_at source",
+      "public.entry_reading_counts": "count day end_count entry_id is_translated method",
+      "public.entry_reading_metric_state": "end_started_on id started_at",
+      "public.llm_usage": "cost_usd_micro created_at engine id input_tokens model output_tokens purpose reserved",
+      "public.nushi_quota_lock": "id",
+      "public.quality_metric_state": "id started_at",
+      "public.rate_limits": "count expires_at key window_start",
+      "public.reading_counts": "count day method read_lang source source_lang",
+      "public.topic_listing_stats": "asks_stance created_at insightful_count lang last_activity_at topic_id village_id",
+      "public.translation_eval_points": "case_id check_id description kind preserved reason run_id severe to_lang",
+      "public.translation_eval_runs": "calls cost_usd_micro finished_at glossary glossary_version id input_tokens judge output_tokens same_provider set_hash set_version started_at status translator",
+      "public.translation_eval_texts": "case_id category error flags from_lang run_id source to_lang translation",
+      "public.translation_signal_counts": "from_lang generated scope to_lang"
+    }
+  },
+  "catalog": {
+    "rule": "Deployment vocabulary, no member data. Keep historical tags for existing references.",
+    "tables": {
+      "catalog.action_targets": "action kind",
+      "catalog.interface_languages": "tag",
+      "catalog.language_areas": "area",
+      "catalog.language_tags": "tag",
+      "catalog.moderator_languages": "tag",
+      "catalog.source_languages": "language_tag tag",
+      "catalog.translation_languages": "tag"
+    }
+  },
+  "control": {
+    "rule": "Keys and tombstones only. Clear language metadata on withdrawal. See source-versions tests.",
+    "tables": {
+      "revision_control.nushi_repairs": "entry_id first_revision last_revision",
+      "revision_control.erased_mentions": "entry_id first_revision last_revision",
+      "revision_control.questions": "entry_id",
+      "revision_control.topics": "entry_id",
+      "revision_control.entry_versions": "entry_id erased history_id last_revision version_id",
+      "revision_control.source_states": "entry_id lang lang_code revision version_id",
+      "revision_control.translation_versions": "entry_id field kind lang origin_revision version_id",
+      "revision_control.translation_uses": "active entry_id field kind lang revision version_id"
+    }
+  }
+}

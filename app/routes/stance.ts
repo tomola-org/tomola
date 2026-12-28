@@ -9,7 +9,7 @@ import { isNavigation } from "~/lib/http/navigation.server";
 import { hitMemberLimit, hitStanceQuestionLimit, rateLimitHeaders } from "~/lib/rate-limit.server";
 import { toDistributionView, type StanceMessage, type StanceResponse } from "~/lib/stance-ui";
 import { isPosition, type Position } from "~/lib/stances";
-import { setStance } from "~/lib/stances.server";
+import { setStance, submittedStanceToken } from "~/lib/stances.server";
 
 // One-click stance registration, change, or withdrawal (POST only, resource route like /vote). Return data to fetchers with JavaScript without navigating.
 // Plain form submissions without JavaScript redirect to returnTo. Stance notices append ?stance_msg=<message>&stance_q=<question-id>
@@ -57,7 +57,14 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ ok: false, error: "rate_limited" } satisfies StanceResponse, { status: 429, headers: { ...HEADERS, ...rateLimitHeaders(refused) } });
   }
 
-  const res = await setStance(db, user.id, { questionId, position, expectedVersion, questionSourceHash, questionView, triggerEntryId });
+  // A form from an older browser tab needs a reload. Never turn a bare
+  // version number into a current token on the member's behalf.
+  const stanceToken = submittedStanceToken(form);
+  if (!stanceToken) {
+    if (navigating) throw backWith("conflict");
+    return data({ ok: false, error: "reload" } satisfies StanceResponse, { status: 409, headers: HEADERS });
+  }
+  const res = await setStance(db, user.id, { questionId, position, expectedVersion, stanceToken, questionSourceHash, questionView, triggerEntryId });
   if (!res.ok && res.error === "question_changed") {
     if (navigating) throw backWith("question_changed");
     return data({ ok: false, error: "question_changed" } satisfies StanceResponse, { status: 409, headers: HEADERS });
@@ -79,7 +86,7 @@ export async function action({ request }: Route.ActionArgs) {
       // The client starts the consent navigation explicitly. The router can
       // drop a fetcher redirect if a background revalidation started later.
       if (!navigating && position !== null) {
-        return data({ ok: false, error: "consent_required", questionId, position, consentHref, questionView: questionView!, questionSourceHash: questionSourceHash! } satisfies StanceResponse, { status: 409, headers: HEADERS });
+        return data({ ok: false, error: "consent_required", questionId, position, stanceToken, consentHref, questionView: questionView!, questionSourceHash: questionSourceHash! } satisfies StanceResponse, { status: 409, headers: HEADERS });
       }
       // A document submission carries the choice in the POST body.
       throw redirect(consentHref, 307);
@@ -97,8 +104,8 @@ export async function action({ request }: Route.ActionArgs) {
   const at = new Date().toISOString();
   if (!res.ok) {
     if (navigating) throw backWith("conflict");
-    return data({ ok: false, error: "conflict", questionId, position: res.position, version: res.version, distribution: view, at } satisfies StanceResponse, { status: 409, headers: HEADERS });
+    return data({ ok: false, error: "conflict", questionId, position: res.position, version: res.version, stanceToken: res.stanceToken, distribution: view, at } satisfies StanceResponse, { status: 409, headers: HEADERS });
   }
   if (navigating) throw redirect(back);
-  return data({ ok: true, questionId, position: res.position, version: res.version, distribution: view, at } satisfies StanceResponse, { headers: HEADERS });
+  return data({ ok: true, questionId, position: res.position, version: res.version, stanceToken: res.stanceToken, distribution: view, at } satisfies StanceResponse, { headers: HEADERS });
 }

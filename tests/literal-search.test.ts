@@ -70,7 +70,7 @@ describe("independent literal SQL", () => {
     const body = await topic("Different title", "rankneedle body", { createdAt: new Date("2025-01-03") });
     await db.insert(translations).values({ entryId: older.id, lang: "en", field: "title", kind: "human", text: "rankneedle translation", sourceHash: "current" });
     expect(await ids("rankneedle")).toEqual([tie.id, newer.id, older.id, body.id]);
-    const [reply] = await db.insert(entries).values({ kind: "reply", threadId: tie.id, parentId: tie.id, authorId: "literal-author", lang: "ja", body: "Only the parent's title matches." }).returning();
+    const [reply] = await db.insert(entries).values({ kind: "reply", threadId: tie.id, parentId: null, authorId: "literal-author", lang: "ja", body: "Only the parent's title matches." }).returning();
     expect(await ids("rankneedle")).not.toContain(reply.id);
   });
 
@@ -99,7 +99,8 @@ describe("independent literal SQL", () => {
       const row = await topic(`Flags ${index}`);
       await db.insert(translations).values({ entryId: row.id, field: "body", lang: "en", kind: "primary", sourceHash: flags.length ? "current" : "old", flags, text: "excludedmachineneedle" });
     }
-    const row = await topic("Mention revision", "Source body", { mentionRevision: 2 });
+    const row = await topic("Mention revision", "Source body", { mentionRevision: 1 });
+    await db.update(entries).set({ mentionRevision: 2 }).where(eq(entries.id, row.id));
     await db.insert(translations).values({ entryId: row.id, field: "body", lang: "en", kind: "primary", sourceHash: "current", mentionRevision: 1, text: "excludedmachineneedle" });
     await db.insert(translationRevisions).values({ entryId: row.id, field: "body", lang: "en", kind: "primary", text: "historyonlyneedle", createdAt: new Date(), reason: "retranslate" });
     expect(await ids("excludedmachineneedle")).toEqual([]);
@@ -114,7 +115,7 @@ describe("independent literal SQL", () => {
     const closed = await topic("visibilityneedle", "visibilityneedle", { villageId: village.id });
     const hidden = await topic("visibilityneedle", "visibilityneedle", { hiddenAt: new Date() });
     const deleted = await topic("visibilityneedle", "visibilityneedle", { deletedAt: new Date() });
-    const [reply] = await db.insert(entries).values({ kind: "reply", threadId: hidden.id, parentId: hidden.id, authorId: "literal-author", lang: "ja", body: "visibilityneedle" }).returning();
+    const [reply] = await db.insert(entries).values({ kind: "reply", threadId: hidden.id, parentId: null, authorId: "literal-author", lang: "ja", body: "visibilityneedle" }).returning();
     await db.insert(translations).values([closed, hidden, deleted, reply].map(row => ({ entryId: row.id, field: "body", lang: "en", kind: "human", text: "visibilitytranslatedneedle" })));
     const visible = await topic("visibilityneedle", "ordinary body", { createdAt: new Date("2020-01-01") });
     expect(await findLiteral(db, "visibilityneedle", { ...opts, limit: 1 })).toMatchObject([{ id: visible.id }]);

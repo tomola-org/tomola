@@ -1,3 +1,4 @@
+import { setLegacyAuthority } from "./helpers/legacy-action";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { handleDraftCreate } from "~/lib/api/drafts-api.server";
@@ -125,7 +126,7 @@ describe("suspending a member", () => {
     const undo = { userId: "author", reportId: report, reason: "other" };
     expect((await suspendMember(db, m, { ...undo, reason: "harassment", note: "legacy", days: 2 })).ok).toBe(true);
     expect((await listReportCards(db, JA_MOD, { handled: true })).cards).toMatchObject([{ canUnsuspend: true }]);
-    await db.update(moderationActions).set({ actedAsOperator: null }).where(eq(moderationActions.action, "suspend"));
+    await setLegacyAuthority(db, eq(moderationActions.action, "suspend"));
     expect((await listReportCards(db, JA_MOD, { handled: true })).cards).toMatchObject([{ canUnsuspend: false }]);
     expect(await unsuspendMember(db, m, undo)).toEqual({ ok: false, error: "forbidden" });
     expect((await unsuspendMember(db, actor("op", OPERATOR), undo)).ok).toBe(true);

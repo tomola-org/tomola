@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { addMember, createTestDb } from "./helpers/db";
 import { getMd, parseThreadBlocks } from "./helpers/md";
 import { entries, entryRevisions, jobs, llmUsage, profiles, rateLimits, roles, translations, villageFollows, villageMembers, villages } from "~/lib/db/schema";
@@ -354,14 +354,16 @@ describe("browser-only route", () => {
     const reader = "page_reader";
     await h.signIn(reader);
     const stamp = new Date();
-    const replies = await h.db.insert(entries).values(Array.from({ length: 107 }, (_, index) => ({
+    const batch = (start: number, n: number, parentId: number | null) => h.db.insert(entries).values(Array.from({ length: n }, (_, i) => i + start).map(index => ({
+      parentId,
       kind: "reply", threadId: id, authorId: h.ids.hana, lang: "ja", body: "Page boundary fixture", sourceHash: "fixture",
       createdAt: stamp, deletedAt: index === 0 || index === 99 ? stamp : null, hiddenAt: index === 1 ? stamp : null,
       stanceTag: index < 4 || index === 102 ? "agree" : null,
     }))).returning({ id: entries.id });
+    const replies = await batch(0, 1, null);
+    replies.push(...await batch(1, 1, replies[0].id), ...await batch(2, 99, null));
+    replies.push(...await batch(101, 6, replies[100].id));
     const ids = replies.map(row => row.id);
-    await h.db.update(entries).set({ parentId: ids[0] }).where(eq(entries.id, ids[1]));
-    await h.db.update(entries).set({ parentId: ids[100] }).where(inArray(entries.id, ids.slice(101)));
 
     const { loader: loadTopic } = await import("~/routes/topic");
     const loadPage = async (page: number, expected: number[], visible: number[]) => {

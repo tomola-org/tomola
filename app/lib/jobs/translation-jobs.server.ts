@@ -604,7 +604,13 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
       .select()
       .from(translations)
       .where(and(eq(translations.entryId, entry.id), eq(translations.lang, lang), eq(translations.field, field), inArray(translations.kind, [...SHOWN_KINDS])));
-    if (pickTranslation(shownRows, sourceHash, entry.mentionRevision)?.kind !== "primary") {
+    // Reports from before version tracking have no reliable overwrite target.
+    // The spent retry slot survives escalation, including after A -> B -> A.
+    const matchesReport = (candidate: typeof translations.$inferSelect | null) =>
+      candidate?.kind === "primary" && candidate.versionId === report.reportedVersionId &&
+      candidate.mentionRevision === report.reportedRevision &&
+      (candidate.mentionRevision === entry.mentionRevision || candidate.mentionRevision === null && entry.mentionRevision === 0);
+    if (!matchesReport(pickTranslation(shownRows, sourceHash, entry.mentionRevision))) {
       await toModerator();
       return;
     }
@@ -665,9 +671,9 @@ export function createTranslationHandlers(deps: TranslationJobDeps = {}) {
       const nowRows = await tx
         .select()
         .from(translations)
-        .where(and(eq(translations.entryId, entry.id), eq(translations.lang, lang), eq(translations.field, field), inArray(translations.kind, [...SHOWN_KINDS])));
+        .where(and(eq(translations.entryId, entry.id), eq(translations.lang, lang), eq(translations.field, field), inArray(translations.kind, [...SHOWN_KINDS]))).for("update");
       const previous = pickTranslation(nowRows, sourceHash, entry.mentionRevision);
-      if (previous?.kind !== "primary") return "human" as const;
+      if (!previous || !matchesReport(previous)) return "human" as const;
       const compared = await localizeResponseBodies(tx as Db, [previous, ...results.map(({ out }) => ({ ...previous, text: out.text }))]);
       if (compared.slice(1).some(out => reportedTranslationUnchanged(compared[0].text, out.text, report.excerpt))) return "unchanged" as const;
       for (const { field: f, out, glossaryVersion } of results) {

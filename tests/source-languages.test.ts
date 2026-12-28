@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { eq, and } from "drizzle-orm";
 import { detectLang, detectSourceLanguage } from "~/lib/lang-detect.core.server";
 import { resolvePostLanguage } from "~/lib/lang-detect";
-import { entries, entryRevisions, jobs, notifications, reports, translations, readingCounts } from "~/lib/db/schema";
+import { FAKE_EMBEDDING_MODEL, fakeEmbeddingVector } from "~/lib/llm/engines/fake-embedding.server";
+import { entries, entryEmbeddings, entryRevisions, jobs, notifications, reports, translations, readingCounts } from "~/lib/db/schema";
 import { createTopic, createReply, editEntry, listTopics } from "~/lib/entries.server";
 import { createSourceLanguageHandlers, enqueueSourceLanguageCheck, SOURCE_LANGUAGE_JOB, SOURCE_LANGUAGE_PROMPT_VERSION, recordUntranslatable } from "~/lib/jobs/source-language-jobs.server";
 import { m } from "~/paraglide/messages.js";
@@ -116,6 +117,30 @@ it.each(["detected", "default"] as const)("corrects %s without author edit histo
   const edit = await editEntry(db, "source_writer", id, { lang: "other", title: "A language example", body: greek + " Νέα πρόταση." });
   expect(edit.ok).toBe(true);
   expect((await db.select().from(entries).where(eq(entries.id, id)))[0].langSource).toBe("checked");
+});
+
+it.each(["current", "missing", "old hash", "old model", "other revision"])("handles a %s embedding during an automatic language correction", async state => {
+  vi.stubEnv("EMBEDDING_ENGINE", "fake");
+  const { db, id, check } = await fixture();
+  const [before] = await db.select().from(entries).where(eq(entries.id, id));
+  if (state !== "missing") await db.insert(entryEmbeddings).values({
+    entryId: id, model: state === "old model" ? "old" : FAKE_EMBEDDING_MODEL,
+    sourceHash: state === "old hash" ? "old" : before.sourceHash!,
+    mentionRevision: state === "other revision" ? 3 : before.mentionRevision,
+    dim: 768, embedding: fakeEmbeddingVector(before.body),
+  });
+  await check();
+  const [after] = await db.select().from(entries).where(eq(entries.id, id));
+  expect(after.sourceHash).not.toBe(before.sourceHash);
+  const saved = await db.select().from(entryEmbeddings);
+  const pending = await db.select().from(jobs).where(and(eq(jobs.kind, "embed_entry"), eq(jobs.status, "queued")));
+  if (state === "current") {
+    expect(saved).toMatchObject([{ entryId: id, sourceHash: after.sourceHash, mentionRevision: after.mentionRevision }]);
+    expect(pending).toHaveLength(0);
+  } else {
+    expect(saved).toHaveLength(0);
+    expect(pending).toMatchObject([{ payload: { entryId: id, sourceHash: after.sourceHash } }]);
+  }
 });
 
 it.each(["explicit", null] as const)("retains %s choices and creates one in-app-only mismatch notice", async source => {

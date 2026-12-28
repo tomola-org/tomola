@@ -5,7 +5,7 @@ import { createReply, createTopic, editEntry, softDeleteEntry } from "~/lib/entr
 import { MEMBER_RATE_LIMITS } from "~/lib/rate-limit.server";
 import { loadEntryDisplays, loadTitleDisplays } from "~/lib/entry-display.server";
 import { questionTitleView, questionView, pickDistribution, readPeekParam, readStanceMessage, skipRevalidationFor, stanceReturnTo, peekHrefFor, type DistributionView } from "~/lib/stance-ui";
-import { readQuestionSourceHash, setCurrentStance } from "./helpers/stances";
+import { readStanceToken, readQuestionSourceHash, setCurrentStance } from "./helpers/stances";
 import { setVote } from "~/lib/votes.server";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 
@@ -34,7 +34,7 @@ const submitStance = async (as: string | undefined, form: Record<string, string>
   return h.outcome(() => mod.action(h.args(h.request("/stance", { as, form, headers: { ...FETCH, ...opts.headers } }))));
 };
 const send = async (as: string | undefined, form: Record<string, string>, opts?: { headers?: Record<string, string> }) =>
-  submitStance(as, { questionView: "original", questionSourceHash: await readQuestionSourceHash(h.db, Number(form.questionId) || 0) ?? "", ...form }, opts);
+  submitStance(as, { stanceToken: as ? await readStanceToken(h.db, h.ids[as], Number(form.questionId) || 0) : "", questionView: "original", questionSourceHash: await readQuestionSourceHash(h.db, Number(form.questionId) || 0) ?? "", ...form }, opts);
 const body = (r: { value?: unknown }) => (r.value as { data: Record<string, unknown> }).data;
 const rowsOf = (userId: string, q: number) => h.db.select().from(stances).where(and(eq(stances.userId, userId), eq(stances.questionId, q)));
 
@@ -50,17 +50,39 @@ describe("POST /stance (fetcher)", () => {
     const at = body(first).at as string;
     expect(new Date(at).toISOString()).toBe(at);
     expect(Date.parse(at)).toBeGreaterThanOrEqual(Date.parse((body(first).distribution as { asOf: string }).asOf));
-    const second = await send("ann", { questionId: String(q), position: "disagree", version: "1" });
+    const second = await send("ann", { questionId: String(q), position: "disagree", version: "1", stanceToken: String(body(first).stanceToken) });
     expect(body(second)).toMatchObject({ ok: true, position: "disagree", version: 2, distribution: { counts: { agree: 0, disagree: 1, neither: 0 } } });
     // Resubmitting the same value, a double click, is not a conflict.
-    expect(body(await send("ann", { questionId: String(q), position: "disagree", version: "1" }))).toMatchObject({ ok: true, position: "disagree", version: 2 });
+    expect(body(await send("ann", { questionId: String(q), position: "disagree", version: "1", stanceToken: String(body(first).stanceToken) }))).toMatchObject({ ok: true, position: "disagree", version: 2 });
     // Withdrawal returns no distribution because the user has no selection again.
     const withdrawn = await send("ann", { questionId: String(q), position: "none", version: "2" });
-    expect(body(withdrawn)).toEqual({ ok: true, questionId: q, position: null, version: 3, distribution: null, at: expect.any(String) });
+    expect(body(withdrawn)).toEqual({ ok: true, questionId: q, position: null, version: 3, stanceToken: expect.any(String), distribution: null, at: expect.any(String) });
     expect(await rowsOf(h.ids.ann, q)).toEqual([]);
     // Responses must not enter shared caches.
     const res = withdrawn.value as { init?: { headers?: Record<string, string> } };
     expect(res.init?.headers?.["Cache-Control"]).toBe("private, no-store");
+  });
+
+  it("requires the original token for changes and withdrawals, including a plain form after deletion and re-registration", async () => {
+    await h.signIn("old_form");
+    const q = await question();
+    const fields = { questionId: String(q), questionView: "original", questionSourceHash: await readQuestionSourceHash(h.db, q) ?? "", returnTo: `/t/${q}`, version: "0", position: "agree" };
+    expect(await submitStance("old_form", fields)).toMatchObject({ status: 409 });
+    expect(await rowsOf(h.ids.old_form, q)).toHaveLength(0);
+    const first = body(await send("old_form", fields));
+    const withdraw = { ...fields, version: "1", position: "none" };
+    expect(body(await submitStance("old_form", withdraw))).toEqual({ ok: false, error: "reload" });
+    expect(await submitStance("old_form", withdraw, { headers: NAVIGATE })).toMatchObject({ status: 302, location: `/t/${q}?stance_msg=conflict&stance_q=${q}` });
+    expect(await rowsOf(h.ids.old_form, q)).toMatchObject([{ position: "agree" }]);
+    const { deleteStanceRecord } = await import("~/lib/stances.server");
+    await deleteStanceRecord(h.db, h.ids.old_form, q, String(first.stanceToken));
+    const fresh = body(await send("old_form", { ...fields, position: "disagree" }));
+    expect(fresh.stanceToken).not.toEqual(first.stanceToken);
+    const stale = await submitStance("old_form", { ...withdraw, stanceToken: String(first.stanceToken) });
+    expect(stale.status).toBe(409);
+    expect(body(stale)).toMatchObject({ error: "conflict", position: "disagree", version: 1, stanceToken: fresh.stanceToken });
+    expect(await rowsOf(h.ids.old_form, q)).toMatchObject([{ position: "disagree" }]);
+    expect(await submitStance("old_form", { ...withdraw, stanceToken: String(fresh.stanceToken) })).toMatchObject({ status: 200 });
   });
 
   it("answers a stale screen with 409 and the current stance, version and distribution, and writes nothing", async () => {
@@ -117,7 +139,7 @@ describe("POST /stance (fetcher)", () => {
   it("limits sends: 30 an hour per member and 10 a day per question (429 with Retry-After; refused and repeated sends count too), and writes nothing when refused", async () => {
     const q = await question();
     const other = await question("もう一つの問い");
-    const form = { questionId: String(q), position: "agree", version: "0" };
+    const form = { questionId: String(q), position: "agree", version: "0", stanceToken: await readStanceToken(h.db, h.ids.bob, q) };
     // Per-question limit: ten submissions to the same question, counting repeated values. The eleventh returns 429.
     for (let i = 1; i <= 10; i++) expect((await send("bob", form)).status, `send ${i}`).toBe(200);
     const refused = await send("bob", form);
@@ -206,7 +228,7 @@ describe("POST /stance question version notices", () => {
     const q = await question();
     const questionSourceHash = await readQuestionSourceHash(h.db, q) ?? "";
     const back = `/t/${q}?lang=ja#stance`;
-    const fields = { questionId: String(q), position: "agree", version: "0", returnTo: back };
+    const fields = { questionId: String(q), position: "agree", version: "0", returnTo: back, stanceToken: await readStanceToken(h.db, h.ids.version_reader, q) };
     expect(await editEntry(h.db, h.ids.hana, q, { title: "改訂した問い", body: "改訂した命題です。" }, { kind: "topic" })).toMatchObject({ ok: true, changed: true });
 
     for (const form of [fields, { ...fields, questionSourceHash }, { ...fields, questionSourceHash: "invalid" }]) {
@@ -226,7 +248,7 @@ describe("POST /stance question version notices", () => {
       question: { stance: { message: "question_changed", questionSourceHash: currentHash, stance: { position: null } } },
     });
     expect(await submitStance("version_reader", { ...fields, questionView: "original", questionSourceHash: currentHash! })).toMatchObject({ status: 200 });
-    expect(await submitStance("version_reader", { ...fields, position: "none", version: "1" })).toMatchObject({ status: 200 });
+    expect(await submitStance("version_reader", { ...fields, position: "none", version: "1", stanceToken: await readStanceToken(h.db, h.ids.version_reader, q) })).toMatchObject({ status: 200 });
     expect(await rowsOf(h.ids.version_reader, q)).toEqual([]);
   });
 });
@@ -283,12 +305,34 @@ describe("pickDistribution (which distribution the stance panel shows)", () => {
 describe("/settings/stances", () => {
   const load = async (as: string) => {
     const mod = await import("~/routes/settings-stances");
-    return (await mod.loader(h.args(h.request("/settings/stances", { as })))) as { records: Array<{ questionId: number; position: string | null; changes: Array<{ from: string | null; to: string | null; trigger: { entryId: number; href: string | null } | null }> }>; deleted: boolean };
+    return (await mod.loader(h.args(h.request("/settings/stances", { as })))) as { records: Array<{ questionId: number; stanceToken: string; position: string | null; changes: Array<{ from: string | null; to: string | null; trigger: { entryId: number; href: string | null } | null }> }>; deleted: boolean };
   };
   const post = async (as: string | undefined, form: Record<string, string>, headers: Record<string, string> = {}) => {
     const mod = await import("~/routes/settings-stances");
     return h.outcome(() => mod.action(h.args(h.request("/settings/stances", { as, form, headers }))));
   };
+
+  const deletion = async (as: string, id: number) => {
+    const record = (await load(as)).records.find((r) => r.questionId === id)!;
+    return { intent: "delete", questionId: String(id), confirm: "1", stanceToken: record.stanceToken };
+  };
+
+  it("rejects missing, foreign and obsolete deletion tokens, including a new answer at the original version", async () => {
+    const q = await question();
+    const choose = (as: string) => setCurrentStance(h.db, h.ids[as], { questionId: q, position: "agree", expectedVersion: 0 });
+    expect(await choose("ann")).toMatchObject({ ok: true, version: 1 });
+    await choose("bob");
+    const old = await deletion("ann", q);
+    expect((await post("ann", { intent: "delete", questionId: String(q), confirm: "1" })).status).toBe(409);
+    expect((await post("ann", await deletion("bob", q))).status).toBe(409);
+    expect((await post("ann", old)).status).toBe(302);
+    expect(await choose("ann")).toMatchObject({ ok: true, version: 1 });
+    const fresh = await deletion("ann", q);
+    expect((await post("ann", old)).status).toBe(409);
+    expect(await rowsOf(h.ids.ann, q)).toMatchObject([{ position: "agree", version: 1 }]);
+    expect((await load("ann")).records.find(r => r.questionId === q)?.changes).toHaveLength(1);
+    expect((await post("ann", fresh)).status).toBe(302);
+  });
 
   it("shows the member's own records only, with the history in time order and the trigger of a change", async () => {
     const q = await question("履歴の問い");
@@ -311,6 +355,17 @@ describe("/settings/stances", () => {
     expect((mod.headers as () => Record<string, string>)()["Cache-Control"]).toBe("private, no-store");
   });
 
+  it("only deletes a withdrawn history from the form that shows the withdrawal", async () => {
+    const q = await question();
+    const member = h.ids.ann;
+    await setCurrentStance(h.db, member, { questionId: q, position: "agree", expectedVersion: 0 });
+    const old = await deletion("ann", q);
+    await setCurrentStance(h.db, member, { questionId: q, position: null, expectedVersion: 1 });
+    expect((await post("ann", old)).status).toBe(409);
+    expect((await post("ann", await deletion("ann", q))).status).toBe(302);
+    expect((await load("ann")).records.some(r => r.questionId === q)).toBe(false);
+  });
+
   it("deletes the record of one question with a confirmation, takes the member out of the distribution at once, and a suspended member can delete too", async () => {
     const q = await question("消す記録の問い");
     const other = await question("残す記録の問い");
@@ -325,7 +380,7 @@ describe("/settings/stances", () => {
     // Deletion remains allowed while suspended; this uses the valid-member gate, not the write gate.
     await h.db.update(profiles).set({ suspendedUntil: new Date(Date.UTC(2031, 0, 1)), suspendedReason: "spam" }).where(eq(profiles.userId, h.ids.ann));
     try {
-      expect(await post("ann", { intent: "delete", questionId: String(q), confirm: "1" })).toMatchObject({ status: 302, location: "/settings/stances?deleted=1" });
+      expect(await post("ann", await deletion("ann", q))).toMatchObject({ status: 302, location: "/settings/stances?deleted=1" });
     } finally {
       await h.db.update(profiles).set({ suspendedUntil: null, suspendedReason: null }).where(eq(profiles.userId, h.ids.ann));
     }
@@ -334,7 +389,7 @@ describe("/settings/stances", () => {
     expect(await rowsOf(h.ids.ann, other)).toHaveLength(1);
     // History for deleted or hidden questions can also be deleted.
     await softDeleteEntry(h.db, other, { now: t(9) });
-    expect(await post("ann", { intent: "delete", questionId: String(other), confirm: "1" })).toMatchObject({ status: 302 });
+    expect(await post("ann", await deletion("ann", other))).toMatchObject({ status: 302 });
     expect(await rowsOf(h.ids.ann, other)).toEqual([]);
     // Check same-origin first. Visitors and users still onboarding cannot enter.
     expect((await post("ann", { intent: "delete", questionId: String(q), confirm: "1" }, { origin: "https://evil.example" })).status).toBe(403);

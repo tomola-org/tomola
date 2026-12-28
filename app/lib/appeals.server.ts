@@ -14,10 +14,11 @@ import { decodeReadingCursor, encodeReadingCursor, READING_BATCH } from "./readi
 import { APPEALABLE_ACTIONS, MEMBER_ACTIONS, isAppealable, isReason, type AppealStatus, type ModerationAction, type ReportReason } from "~/lib/moderation";
 import { readMentionBindings, resolveSourceMentions } from "~/lib/mentions.server";
 import { latestEntryAction, lockEntry, lockMember } from "~/lib/moderation.server";
+import { reviewContents } from "~/lib/revision-protection.server";
 import { historyPath, revisionCounts } from "~/lib/entry-history.server";
 import { createAppealNotification } from "~/lib/notifications.server";
 import { inLanguageScope, inScope, isModerator, type ModScope } from "~/lib/roles.server";
-import { enqueueEmbedding } from "~/lib/embeddings.server";
+import { enqueueRestoredEmbeddings } from "~/lib/embeddings.server";
 import { touchAltOriginal } from "~/lib/questions.server";
 import { lockReferenceTopics, touchReferenceTopics } from "~/lib/related-discussions.server";
 import { enqueueTranslations, previousBodyTranslationLangs, replaceSegments } from "~/lib/translations.server";
@@ -148,10 +149,12 @@ async function loadPreFixText(db: Db, action: LoadedAction) {
 }
 
 // Use only for the existing review queue and reversal, after checking authority.
-const reviewText = {
-  title: sql<string | null>`coalesce(${entryRevisions.reviewCopy}->>'title', ${entryRevisions.title})`,
-  body: sql<string>`coalesce(${entryRevisions.reviewCopy}->>'body', ${entryRevisions.body})`,
-};
+function reviewText(copy: SQL) {
+  return {
+    title: sql<string | null>`coalesce(${copy}->>'title', ${entryRevisions.title})`,
+    body: sql<string>`coalesce(${copy}->>'body', ${entryRevisions.body})`,
+  };
+}
 
 // Whether this member may appeal the action. Return null for anyone other than its subject, without revealing another person's action.
 export async function getAppealableAction(db: Db, userId: string, actionId: number): Promise<AppealableAction | null> {
@@ -323,7 +326,7 @@ export async function listOpenAppeals(db: Db, reviewer: { id: string; scope: Mod
     villageIds.length ? db.select({ id: villageMembers.villageId }).from(villageMembers).where(and(inArray(villageMembers.villageId, villageIds), eq(villageMembers.userId, reviewer.id), eq(villageMembers.role, "owner"))) : Promise.resolve([]),
     villageIds.length ? db.select().from(villages).where(inArray(villages.id, villageIds)) : Promise.resolve([]),
     eventIds.length ? db.select().from(villageEvents).where(inArray(villageEvents.id, eventIds)) : Promise.resolve([]),
-    revisionIds.length ? db.select({ id: entryRevisions.id, entryId: entryRevisions.entryId, ...reviewText }).from(entryRevisions).where(inArray(entryRevisions.id, revisionIds)) : Promise.resolve([]),
+    revisionIds.length ? db.select({ id: entryRevisions.id, entryId: entryRevisions.entryId, ...reviewText(reviewContents(reviewer.id, reviewer.scope.operator, { purpose: "queue" })) }).from(entryRevisions).where(inArray(entryRevisions.id, revisionIds)) : Promise.resolve([]),
     revisionCounts(db, entryIds),
   ]);
   const actionById = new Map(actions.map(a => [a.id, a]));
@@ -454,7 +457,7 @@ export async function decideAppeal(
       reversed = chatChange?.reversed ?? false;
     } else if (decision === "overturned") reversed = action.targetVillageId !== null
       ? await reverseVillageAction(tx, { ...action, targetVillageId: action.targetVillageId }, reviewer.id, reviewerHandle, appeal.id, now)
-      : await withMarkdownRestore(() => reverseAction(tx, action, reviewer.id, appeal.id, now));
+      : await withMarkdownRestore(() => reverseAction(tx, action, reviewer.id, reviewer.scope.operator, appeal.id, now));
     await tx
       .update(appeals)
       .set({ status: decision, decidedBy: reviewer.id, decidedAt: now, decisionNote: note, reversed: decision === "overturned" ? reversed : null })
@@ -469,7 +472,8 @@ export async function decideAppeal(
 }
 
 // Reverse the action only if its effect still persists, returning whether it was reversed. Record the opposing action under the reviewer, with reason category other and explanation 「異議が通った」.
-async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, appealId: number, now: Date): Promise<boolean> {
+async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, operator: boolean, appealId: number, now: Date): Promise<boolean> {
+  const copy = reviewContents(reviewerId, operator, { purpose: "reverse", appealId });
   const note = `Appeal #${appealId} overturned`;
   const record = async (type: ModerationAction, target: { entryId?: number; userId?: string }, revisionId?: number) => {
     const [row] = await db
@@ -509,7 +513,7 @@ async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, a
   }
   if (action.targetEntryId === null) return false;
   if (action.action === "fix_entry" && action.revisionId !== null) {
-    const [revision] = await db.select(reviewText).from(entryRevisions)
+    const [revision] = await db.select(reviewText(copy)).from(entryRevisions)
       .where(and(eq(entryRevisions.id, action.revisionId), eq(entryRevisions.entryId, action.targetEntryId)));
     if (!revision || isPrunedRevision(revision)) return false;
     await lockReferenceTopics(db, { entryId: action.targetEntryId, body: revision.body });
@@ -528,7 +532,7 @@ async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, a
     await touchReferenceTopics(db, entry.id, now);
     if (entry.sourceHash) {
       await enqueueTranslations(db, { id: entry.id, lang: entry.lang, sourceHash: entry.sourceHash }, { previousBodyLangs: await previousBodyTranslationLangs(db, entry.id), now });
-      await enqueueEmbedding(db, { id: entry.id, sourceHash: entry.sourceHash });
+      await enqueueRestoredEmbeddings(db, { id: entry.id, sourceHash: entry.sourceHash, kind: entry.kind });
     }
     return true;
   }
@@ -541,13 +545,13 @@ async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, a
   if (action.action === "fix_entry") {
     if (action.revisionId === null) return false;
     const [revision] = await db
-      .select({ ...reviewText, mentionRevision: entryRevisions.mentionRevision,
-        bindings: sql<SavedMentionBinding[] | null>`${entryRevisions.reviewCopy}->'bindings'` })
+      .select({ ...reviewText(copy), mentionRevision: entryRevisions.mentionRevision,
+        bindings: sql<SavedMentionBinding[] | null>`${copy}->'bindings'` })
       .from(entryRevisions)
       .where(and(eq(entryRevisions.id, action.revisionId), eq(entryRevisions.entryId, entry.id)));
     if (!revision || isPrunedRevision(revision)) return false;
     const [later] = await db
-      .select(reviewText)
+      .select(reviewText(copy))
       .from(entryRevisions)
       .where(and(eq(entryRevisions.entryId, entry.id), gt(entryRevisions.id, action.revisionId)))
       .orderBy(asc(entryRevisions.id))
@@ -556,7 +560,7 @@ async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, a
     if (produced.title !== entry.title || produced.body !== entry.body) return false;
     // Nothing to put back when the current text is already the earlier one.
     if (revision.title === entry.title && revision.body === entry.body) return false;
-    const bindings = revision.bindings ?? await readMentionBindings(db, entry.id, revision.mentionRevision);
+    const bindings = revision.bindings ?? await readMentionBindings(db, entry.id, revision.mentionRevision, revision.body);
     const mentions = (await resolveSourceMentions(db, entry.body, entry.id)).targets;
     const { revisionId } = await applyEntryEdit(db, {
       entryId: entry.id,
@@ -582,7 +586,7 @@ async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, a
     await replaceSegments(db, entry.id, entry.body, entry.lang);
     if (!entry.hiddenAt && entry.sourceHash) {
       await enqueueTranslations(db, { id: entry.id, lang: entry.lang, sourceHash: entry.sourceHash });
-      await enqueueEmbedding(db, { id: entry.id, sourceHash: entry.sourceHash });
+      await enqueueRestoredEmbeddings(db, { id: entry.id, sourceHash: entry.sourceHash, kind: entry.kind });
     }
     return true;
   }

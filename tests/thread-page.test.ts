@@ -15,14 +15,15 @@ it("retains reply slots across page boundaries and applies visibility after pagi
   const early = new Date("2026-10-01T00:00:00Z");
   const late = new Date("2026-10-01T00:00:01Z");
   const reply = { ...post, kind: "reply" as const, threadId, stanceTag: "agree" as const };
-  const [{ id: child }, { id: omitted }, { id: parent }, { id: visible }, { id: otherStance }] = await db.insert(entries).values([
-    { ...reply, createdAt: late, hiddenAt: late },
+  const [{ id: omitted }, { id: parent }] = await db.insert(entries).values([
     { ...reply, createdAt: early, deletedAt: late },
     { ...reply, createdAt: early, deletedAt: late },
+  ]).returning({ id: entries.id });
+  const [{ id: child }, { id: visible }, { id: otherStance }] = await db.insert(entries).values([
+    { ...reply, parentId: parent, createdAt: late, hiddenAt: late },
     { ...reply, createdAt: late },
     { ...reply, createdAt: late, stanceTag: "disagree" },
   ]).returning({ id: entries.id });
-  await db.update(entries).set({ parentId: parent }).where(eq(entries.id, child));
 
   const limit = 2;
   const targets = [child, omitted, parent, visible, otherStance].map(id => ({ id, threadId }));

@@ -1,9 +1,9 @@
 import { loadDisplayNames, selectDisplayName } from "./display-names.server";
-import { publicTopicPlace } from "~/lib/visibility.server";
+import { rootTopic as topic, rootTopicOn, visibleWithTopic } from "~/lib/visibility.server";
+import { currentEmbedding } from "./embeddings.server";
 import { retainedAuthorColumn } from "./deleted-member.server";
 import { replyPagesOf } from "~/lib/thread-page.server";
-import { and, eq, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, eq, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { entries, entryEmbeddings, profiles, villages } from "~/lib/db/schema";
 import { isStale, wantsTranslation, type ShownKind } from "~/lib/display";
@@ -73,7 +73,6 @@ export type SearchFound = {
 
 // Top limit visible, undeleted posts by similarity.
 export async function findSimilar(db: Db, vector: readonly number[], model: string, limit: number = SEARCH_LIMIT, villageId?: string, excludedAuthorIds: readonly string[] = [], crossOwnerId?: string, nonLiteral?: SQL): Promise<SearchFound[]> {
-  const topic = alias(entries, "topic");
   const literal = JSON.stringify(vector);
   // HNSW first retrieves ef_search candidates (default 40), then filters models/deletions. Old-model or
   // hidden-topic neighbors can leave fewer than 20. pgvector 0.8 hnsw.iterative_scan continues scanning more candidates until enough pass.
@@ -103,9 +102,9 @@ export async function findSimilar(db: Db, vector: readonly number[], model: stri
       })
       .from(entryEmbeddings)
       .innerJoin(entries, eq(entries.id, entryEmbeddings.entryId))
-      .innerJoin(topic, eq(topic.id, sql`coalesce(${entries.threadId}, ${entries.id})`))
+      .innerJoin(topic, rootTopicOn())
       .leftJoin(profiles, eq(profiles.userId, entries.authorId))
-      .where(and(eq(entryEmbeddings.model, model), nonLiteral, isNull(entries.deletedAt), isNull(entries.hiddenAt), isNull(topic.deletedAt), isNull(topic.hiddenAt), publicTopicPlace(topic), villageId ? eq(topic.villageId, villageId) : undefined, excludedAuthorIds.length ? notInArray(entries.authorId, [...excludedAuthorIds]) : undefined,
+      .where(and(currentEmbedding(model), nonLiteral, visibleWithTopic(), villageId ? eq(topic.villageId, villageId) : undefined, excludedAuthorIds.length ? notInArray(entries.authorId, [...excludedAuthorIds]) : undefined,
         crossOwnerId ? and(eq(entries.authorId, crossOwnerId), eq(entries.kind, "topic"), eq(entries.nushiDisabled, false),
           sql`exists (select 1 from ${villages} where ${villages.id} = ${entries.villageId} and ${villages.kind} in ('open', 'invite_public') and ${villages.endedAt} is null and ${villages.nushiEnabled} is distinct from false)`) : undefined))
       .orderBy(distance)

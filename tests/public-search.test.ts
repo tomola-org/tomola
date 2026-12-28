@@ -41,7 +41,7 @@ it("finds only readable posts, replies and selected translations without embeddi
     { ...topic, body: "Original" }, { ...topic, body: "Another original" },
   ]).returning();
   const [reply] = await h.db.insert(entries).values([visible, hidden, deleted].map(({ id }) => ({
-    kind: "reply", threadId: id, parentId: id, authorId, lang: "ja", body: "public_seeker",
+    kind: "reply", threadId: id, parentId: null, authorId, lang: "ja", body: "public_seeker",
   }))).returning();
   await h.db.insert(translations).values([
     { entryId: translated.id, field: "body", lang: "en", kind: "human", text: "public_seeker" },

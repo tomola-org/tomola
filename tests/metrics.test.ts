@@ -32,8 +32,8 @@ import {
 } from "~/lib/metrics.server";
 import { changeHomeArea } from "~/lib/profiles.server";
 import type { Position } from "~/lib/stances";
-import { deleteStanceRecord, loadOwnStances } from "~/lib/stances.server";
-import { setCurrentStance } from "./helpers/stances";
+import { loadOwnStances } from "~/lib/stances.server";
+import { deleteCurrentStance, setCurrentStance } from "./helpers/stances";
 import { setVote } from "~/lib/votes.server";
 import { addMember, createTestDb } from "./helpers/db";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
@@ -908,7 +908,7 @@ describe("stanceDistanceByAreaPair", () => {
     await w.db.update(profiles).set({ homeArea: "ja" }).where(eq(profiles.userId, "en1"));
     expect(await stanceDistanceByAreaPair(w.db, now)).toEqual(before);
     // en2 deletes their record of Q1: at the end of week 6 en holds only en1's disagree: ja {agree 1, disagree 1} against en {disagree 1}: 0.5
-    await deleteStanceRecord(w.db, "en2", w.q1);
+    await deleteCurrentStance(w.db, "en2", w.q1);
     const after = await stanceDistanceByAreaPair(w.db, now);
     const jaEn = after.filter((p) => p.a === "ja" && p.b === "en");
     expect(jaEn[6]).toMatchObject({ questions: 1, people: 3, sumDistance: 0.5, mean: 0.5 });

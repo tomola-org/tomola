@@ -1,5 +1,7 @@
-import { hasStanceConsent } from "~/lib/trial-consent.server";
-import { and, asc, count, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { createHmac } from "node:crypto";
+import { authSecret } from "~/lib/auth/secret.server";
+import { hasLockedStanceConsent } from "~/lib/trial-consent.server";
+import { and, asc, desc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { entries, profiles, stanceChanges, stances, votes } from "~/lib/db/schema";
 import type { TitleDisplay } from "~/lib/entry-display.server";
@@ -15,36 +17,47 @@ import { matchesQuestionView } from "./translation-version.server";
 // only by distribution.server.ts, returning totals/language counts.
 //
 // Global lock order: member profile → question entry → translation report. Every stance-changing operation first locks the profile
-// FOR UPDATE (setStance, deleteStanceRecord, deleteAllStanceRecords, changeHomeArea, exclusion). Then question FOR NO KEY UPDATE,
+// with FOR UPDATE or by updating its generation on account withdrawal. Then question FOR NO KEY UPDATE,
 // serializing with edits/replies/moderation/author deletion that take the same or stronger lock, without conflicting with FK FOR KEY SHARE checks.
 //
 // Prevent inference from timestamps: register/change/withdraw never advance question updated_at, last_activity_at or generated changed_at.
 // Lock time stance_locked_at is excluded from changed_at's expression.
 
-// Version equals stance_changes row count per question/member; register/change/withdraw increments it, never reset by withdrawing/removing the current row. Detects stale screens.
-export type StanceState = { position: Position | null; version: number };
+// The displayed version restarts at zero on deletion. Bind each form to the
+// member's erasure generation and the last change, without exposing global ids.
+export type StanceState = { position: Position | null; version: number; stanceToken: string };
 
-// Viewer's own stance/version for every supplied question id. Never read others' stances.
+function stanceToken(userId: string, generation: string, questionId: number, version: number, lastChange: string | null) {
+  return createHmac("sha256", authSecret()).update(JSON.stringify(["stance", userId, generation, questionId, version, lastChange])).digest("base64url");
+}
+
+export function submittedStanceToken(form: FormData): string | null {
+  const [token, ...extra] = form.getAll("stanceToken");
+  return typeof token === "string" && !extra.length && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+}
+
+// Read position, version and token inputs from one statement snapshot. A withdrawn
+// stance has no current row but still has a history. An unanswered one has neither.
 export async function loadOwnStances(db: Db, userId: string, questionIds: readonly number[]): Promise<Map<number, StanceState>> {
   const out = new Map<number, StanceState>();
   const ids = [...new Set(questionIds)];
   if (ids.length === 0) return out;
-  const [rows, changeRows] = await Promise.all([
-    db
-      .select({ questionId: stances.questionId, position: stances.position, version: stances.version })
-      .from(stances)
-      .where(and(eq(stances.userId, userId), inArray(stances.questionId, ids))),
-    db
-      .select({ questionId: stanceChanges.questionId, n: count() })
-      .from(stanceChanges)
-      .where(and(eq(stanceChanges.userId, userId), inArray(stanceChanges.questionId, ids)))
-      .groupBy(stanceChanges.questionId),
-  ]);
-  const current = new Map(rows.map((r) => [r.questionId, r]));
-  const changes = new Map(changeRows.map((r) => [r.questionId, Number(r.n)]));
-  for (const id of ids) {
-    const row = current.get(id);
-    out.set(id, row ? { position: row.position as Position, version: row.version } : { position: null, version: changes.get(id) ?? 0 });
+  const question = sql`asked.question_id`;
+  const pair = and(eq(stanceChanges.userId, userId), eq(stanceChanges.questionId, question));
+  const rows = await db.select({
+    questionId: question.mapWith(Number),
+    generation: profiles.stanceGeneration,
+    position: stances.position,
+    version: sql`coalesce(${stances.version}, (select count(*) from ${stanceChanges} where ${pair}))`.mapWith(Number),
+    lastChange: sql<string | null>`(select max(${stanceChanges.id})::text from ${stanceChanges} where ${pair})`,
+  }).from(sql`unnest(array[${sql.join(ids.map(id => sql`${id}`), sql`, `)}]::bigint[]) as asked(question_id)`)
+    .innerJoin(profiles, eq(profiles.userId, userId))
+    .leftJoin(stances, and(eq(stances.userId, userId), eq(stances.questionId, question)));
+  for (const row of rows) {
+    out.set(row.questionId, {
+      position: row.position as Position | null, version: row.version,
+      stanceToken: stanceToken(userId, row.generation, row.questionId, row.version, row.lastChange),
+    });
   }
   return out;
 }
@@ -93,14 +106,15 @@ export type SetStanceInput = {
   position: Position | null;
   // Version displayed by the screen, for stale-screen detection.
   expectedVersion: number;
+  stanceToken: string;
   questionSourceHash: string | null;
   questionView: string | null;
   // Trigger post from 「立場を見直す」: loadReviewTrigger validates thread ?review=, then StancePanel passes it to /stance.
   triggerEntryId?: number | null;
 };
 export type SetStanceResult =
-  | { ok: true; changed: boolean; position: Position | null; version: number }
-  | { ok: false; error: "conflict"; position: Position | null; version: number }
+  | ({ ok: true; changed: boolean } & StanceState)
+  | ({ ok: false; error: "conflict" } & StanceState)
   | { ok: false; error: "not_found" | "not_a_question" | "hidden" | "no_profile" | "consent_required" | "question_changed" };
 
 // Register/change/withdraw in one transaction, preserving profile → question lock order; never touch mistranslation-report rows.
@@ -109,7 +123,7 @@ export async function setStance(db: Db, userId: string, input: SetStanceInput, o
   const { questionId, position, questionSourceHash } = input;
   return db.transaction(async (tx) => {
     // 1. Lock member and read area. Every operation changing their stances starts here, serializing per member.
-    const [profile] = await tx.select({ homeArea: profiles.homeArea, stanceConsentAt: profiles.stanceConsentAt, stanceConsentVersion: profiles.stanceConsentVersion }).from(profiles).where(eq(profiles.userId, userId)).for("update");
+    const [profile] = await tx.select({ homeArea: profiles.homeArea, stanceGeneration: profiles.stanceGeneration }).from(profiles).where(eq(profiles.userId, userId)).for("update");
     if (!profile) return { ok: false as const, error: "no_profile" as const };
     const area = profile.homeArea as Area;
     // 2. Question row: missing/deleted gives not_found, non-question not_a_question. Hidden questions permit withdrawal but not registration/change.
@@ -121,20 +135,9 @@ export async function setStance(db: Db, userId: string, input: SetStanceInput, o
     if (!question || question.deletedAt) return { ok: false as const, error: "not_found" as const };
     if (question.kind !== "topic" || !question.asksStance) return { ok: false as const, error: "not_a_question" as const };
     if (question.hiddenAt && position !== null) return { ok: false as const, error: "hidden" as const };
-    // 3. Current stance/version from stances, or stance_changes row count if absent.
-    const [row] = await tx
-      .select({ position: stances.position, version: stances.version })
-      .from(stances)
-      .where(and(eq(stances.questionId, questionId), eq(stances.userId, userId)));
-    let currentPosition: Position | null = null;
-    let version: number;
-    if (row) {
-      currentPosition = row.position as Position;
-      version = row.version;
-    } else {
-      const [{ n }] = await tx.select({ n: count() }).from(stanceChanges).where(and(eq(stanceChanges.questionId, questionId), eq(stanceChanges.userId, userId)));
-      version = Number(n);
-    }
+    // 3. Compare against the same representation as the form after locking.
+    const current = (await loadOwnStances(tx, userId, [questionId])).get(questionId)!;
+    const { position: currentPosition, version } = current;
     // 4. A new choice must match the locked question's source before checking the member's version.
     const changed = position !== currentPosition;
     if (
@@ -144,11 +147,22 @@ export async function setStance(db: Db, userId: string, input: SetStanceInput, o
     ) {
       return { ok: false as const, error: "question_changed" as const };
     }
-    if (position !== null && !hasStanceConsent(profile)) return { ok: false as const, error: "consent_required" as const };
-    // Return the same stance before comparing the member's version so a double press does not cause a conflict.
-    if (!changed) return { ok: true as const, changed: false, position: currentPosition, version };
+    if (position !== null && !await hasLockedStanceConsent(tx, userId)) return { ok: false as const, error: "consent_required" as const };
+    // A double press can still carry the preceding version. Verify it
+    // against this generation too, even though a retry writes nothing.
+    if (!changed && version > 0 && input.expectedVersion === version - 1) {
+      const [previous] = await tx.select({ id: sql<string>`${stanceChanges.id}::text` }).from(stanceChanges)
+        .where(and(eq(stanceChanges.userId, userId), eq(stanceChanges.questionId, questionId)))
+        .orderBy(desc(stanceChanges.id)).offset(1).limit(1);
+      if (input.stanceToken === stanceToken(userId, profile.stanceGeneration, questionId, version - 1, previous?.id ?? null)) {
+        return { ok: true as const, changed: false, ...current };
+      }
+    }
     // 5. Reject stale-screen submissions with current stance/version.
-    if (input.expectedVersion !== version) return { ok: false as const, error: "conflict" as const, position: currentPosition, version };
+    if (input.expectedVersion !== version || input.stanceToken !== current.stanceToken) {
+      return { ok: false as const, error: "conflict" as const, ...current };
+    }
+    if (!changed) return { ok: true as const, changed: false, ...current };
     // 6. Use only usableTrigger-eligible posts: visible/undeleted in the question thread, Insightful (「なるほど」) pressed by this member, never previously used
     //    for this member/question's change. Never attach to withdrawal; invalid candidates become no trigger, not errors, preventing crafted URLs from manipulating metrics.
     let triggerEntryId: number | null = null;
@@ -171,13 +185,16 @@ export async function setStance(db: Db, userId: string, input: SetStanceInput, o
         .onConflictDoUpdate({ target: [stances.questionId, stances.userId], set: { position, area, version: newVersion, updatedAt: now } });
     }
     // 8. Append-only history; area snapshots the member's area at change time and never changes later.
-    await tx.insert(stanceChanges).values({ questionId, userId, fromPosition: currentPosition, toPosition: position, triggerEntryId, triggerArea, area, createdAt: now });
+    const [change] = await tx.insert(stanceChanges)
+      .values({ questionId, userId, fromPosition: currentPosition, toPosition: position, triggerEntryId, triggerArea, area, createdAt: now })
+      .returning({ id: sql<string>`${stanceChanges.id}::text` });
     // 9. Lock: first non-author member stance sets lock time. Author's own stance does not. Never clear it after withdrawal,
     //    personal-record deletion, moderation hide/delete or appeal restore. Excluded members also lock it because exclusion may be reversed on appeal.
     if (position !== null && userId !== question.authorId && question.stanceLockedAt === null) {
       await tx.update(entries).set({ stanceLockedAt: now }).where(and(eq(entries.id, questionId), isNull(entries.stanceLockedAt)));
     }
-    return { ok: true as const, changed: true, position, version: newVersion };
+    return { ok: true as const, changed: true, position, version: newVersion,
+      stanceToken: stanceToken(userId, profile.stanceGeneration, questionId, newVersion, change.id) };
   });
 }
 
@@ -194,19 +211,24 @@ export async function rewriteStanceAreas(tx: Db, userId: string, area: Area): Pr
 
 // Member-initiated deletion (the right to deletion takes precedence over append-only records). Delete the stance and change records for a question, including when the question is deleted or hidden.
 // No rate limit. Leave stance_locked_at intact. Lock the profile row first to serialize with other stance changes.
-export async function deleteStanceRecord(db: Db, userId: string, questionId: number): Promise<{ stances: number; changes: number }> {
+export async function deleteStanceRecord(db: Db, userId: string, questionId: number, token: string): Promise<{ stances: number; changes: number } | null> {
   return db.transaction(async (tx) => {
-    await tx.select({ userId: profiles.userId }).from(profiles).where(eq(profiles.userId, userId)).for("update");
+    const [profile] = await tx.select({ id: profiles.userId }).from(profiles).where(eq(profiles.userId, userId)).for("update");
+    if (!profile) return null;
+    const current = (await loadOwnStances(tx, userId, [questionId])).get(questionId);
+    if (!current || current.stanceToken !== token) return null;
+    if (!current.version && current.position === null) return { stances: 0, changes: 0 };
+    await tx.update(profiles).set({ stanceGeneration: sql`gen_random_uuid()::text` }).where(eq(profiles.userId, userId));
     const removedStances = await tx.delete(stances).where(and(eq(stances.userId, userId), eq(stances.questionId, questionId))).returning({ questionId: stances.questionId });
     const removedChanges = await tx.delete(stanceChanges).where(and(eq(stanceChanges.userId, userId), eq(stanceChanges.questionId, questionId))).returning({ id: stanceChanges.id });
     return { stances: removedStances.length, changes: removedChanges.length };
   });
 }
 
-// Delete all records on account withdrawal (withdrawal is not implemented yet; provide the callable function only. ON DELETE CASCADE also removes these rows).
+// Account withdrawal also removes the generation when it removes the profile.
 export async function deleteAllStanceRecords(db: Db, userId: string): Promise<{ stances: number; changes: number }> {
   return db.transaction(async (tx) => {
-    await tx.select({ userId: profiles.userId }).from(profiles).where(eq(profiles.userId, userId)).for("update");
+    await tx.update(profiles).set({ stanceGeneration: sql`gen_random_uuid()::text` }).where(eq(profiles.userId, userId));
     const removedStances = await tx.delete(stances).where(eq(stances.userId, userId)).returning({ questionId: stances.questionId });
     const removedChanges = await tx.delete(stanceChanges).where(eq(stanceChanges.userId, userId)).returning({ id: stanceChanges.id });
     return { stances: removedStances.length, changes: removedChanges.length };
@@ -217,6 +239,7 @@ export async function deleteAllStanceRecords(db: Db, userId: string): Promise<{ 
 
 export type OwnStanceRecord = {
   questionId: number;
+  stanceToken: string;
   // Do not show titles of unreadable questions (deleted questions or hidden questions the viewer may not see).
   question: { state: "visible" | "hidden" | "deleted"; title: TitleDisplay | null };
   // Current stance (null if withdrawn).
@@ -235,24 +258,35 @@ export async function listOwnStanceRecords(
   // Title display and reply locations rely on the display layer (rendering and translations), so import it here: profiles.server.ts imports this module because changeHomeArea calls rewriteStanceAreas.
   // Avoid importing the display layer at module scope to keep profile operations lightweight.
   const [{ loadTitleDisplays }, { replyLocation }] = await Promise.all([import("~/lib/entry-display.server"), import("~/lib/entries.server")]);
-  const [stanceRows, changeRows] = await Promise.all([
-    db.select({ questionId: stances.questionId, position: stances.position, updatedAt: stances.updatedAt }).from(stances).where(eq(stances.userId, userId)),
-    db
-      .select({
-        id: stanceChanges.id,
-        questionId: stanceChanges.questionId,
-        fromPosition: stanceChanges.fromPosition,
-        toPosition: stanceChanges.toPosition,
-        triggerEntryId: stanceChanges.triggerEntryId,
-        createdAt: stanceChanges.createdAt,
-      })
-      .from(stanceChanges)
-      .where(eq(stanceChanges.userId, userId))
-      .orderBy(asc(stanceChanges.createdAt), asc(stanceChanges.id)),
-  ]);
-  const questionIds = [...new Set([...stanceRows.map((r) => r.questionId), ...changeRows.map((r) => r.questionId)])];
+  // Show the history, current choice and deletion token from one snapshot.
+  // Keep withdrawn records and any legacy choices without a history.
+  const active = db.select({
+    questionId: stances.questionId, position: stances.position, updatedAt: stances.updatedAt, version: stances.version,
+  }).from(stances).where(eq(stances.userId, userId)).as("active");
+  const history = db.select({
+    questionId: stanceChanges.questionId, id: stanceChanges.id, createdAt: stanceChanges.createdAt,
+    fromPosition: stanceChanges.fromPosition, toPosition: stanceChanges.toPosition, triggerEntryId: stanceChanges.triggerEntryId,
+  }).from(stanceChanges).where(eq(stanceChanges.userId, userId)).as("history");
+  const question = sql`coalesce(${active.questionId}, ${history.questionId})`;
+  const rows = await db.select({
+    questionId: question.mapWith(Number), generation: profiles.stanceGeneration,
+    position: active.position, updatedAt: active.updatedAt,
+    version: sql`coalesce(${active.version}, count(${history.id}) over (partition by ${question}))`.mapWith(Number),
+    lastChange: sql<string | null>`(max(${history.id}) over (partition by ${question}))::text`,
+    fromPosition: history.fromPosition, toPosition: history.toPosition,
+    triggerEntryId: history.triggerEntryId, createdAt: history.createdAt,
+  }).from(active).fullJoin(history, eq(active.questionId, history.questionId))
+    .innerJoin(profiles, eq(profiles.userId, userId))
+    .orderBy(asc(history.createdAt), asc(history.id));
+  const byQuestion = new Map<number, typeof rows>();
+  for (const row of rows) {
+    const group = byQuestion.get(row.questionId);
+    if (group) group.push(row);
+    else byQuestion.set(row.questionId, [row]);
+  }
+  const questionIds = [...byQuestion.keys()];
   if (questionIds.length === 0) return [];
-  const triggerIds = [...new Set(changeRows.map((r) => r.triggerEntryId).filter((v): v is number => v !== null))];
+  const triggerIds = [...new Set(rows.map((r) => r.triggerEntryId).filter((v): v is number => v !== null))];
   const lookup = [...new Set([...questionIds, ...triggerIds])];
   const entryRows = await db
     .select({
@@ -295,25 +329,23 @@ export async function listOwnStanceRecords(
   const hrefs = new Map<number, string | null>();
   for (const id of triggerIds) hrefs.set(id, await hrefOf(id));
 
-  const positionOf = new Map(stanceRows.map((r) => [r.questionId, r]));
-  const records = questionIds.map((questionId): OwnStanceRecord & { last: number } => {
+  const records = [...byQuestion].map(([questionId, group]): OwnStanceRecord & { last: number } => {
+    const [current] = group;
     const e = byId.get(questionId);
     const state: OwnStanceRecord["question"]["state"] = !e || e.deletedAt !== null ? "deleted" : e.hiddenAt !== null || !e.readablePlace ? "hidden" : "visible";
-    const changes = changeRows
-      .filter((c) => c.questionId === questionId)
-      .map((c) => ({
-        from: c.fromPosition as Position | null,
-        to: c.toPosition as Position | null,
-        at: c.createdAt,
-        trigger: c.triggerEntryId === null ? null : { entryId: c.triggerEntryId, href: hrefs.get(c.triggerEntryId) ?? null },
-      }));
-    const current = positionOf.get(questionId);
-    const lastChange = changes.at(-1)?.at ?? current?.updatedAt ?? new Date(0);
+    const changes = group.flatMap((c) => c.createdAt === null ? [] : [{
+      from: c.fromPosition as Position | null,
+      to: c.toPosition as Position | null,
+      at: c.createdAt,
+      trigger: c.triggerEntryId === null ? null : { entryId: c.triggerEntryId, href: hrefs.get(c.triggerEntryId) ?? null },
+    }]);
+    const lastChange = changes.at(-1)?.at ?? current.updatedAt ?? new Date(0);
     return {
       questionId,
+      stanceToken: stanceToken(userId, current.generation, questionId, current.version, current.lastChange),
       question: { state, title: e && readable(e) ? (titles.get(questionId) ?? null) : null },
-      position: (current?.position as Position | undefined) ?? null,
-      updatedAt: current?.updatedAt ?? null,
+      position: current.position as Position | null,
+      updatedAt: current.updatedAt,
       changes,
       last: lastChange.getTime(),
     };

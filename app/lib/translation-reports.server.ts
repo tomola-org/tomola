@@ -109,17 +109,17 @@ export async function createTranslationReport(
         .limit(1);
       if (again) return { ok: true as const, id: null, route: null };
     }
-    const base = { entryId: entry.id, sourceLang: entry.lang, lang, field, reporterId, excerpt, note, sourceHash, createdAt: opts.now };
-
-    // Retry eligibility: the displayed field must be a current-version machine translation (primary). A human correction or no current machine translation leaves no retry target.
-    let retryable = false;
-    if (retryConfigured && sourceHash !== null) {
-      const rows = await tx
-        .select({ kind: translations.kind, sourceHash: translations.sourceHash, flags: translations.flags })
-        .from(translations)
-        .where(and(eq(translations.entryId, entry.id), eq(translations.lang, lang), eq(translations.field, field), inArray(translations.kind, [...SHOWN_KINDS])));
-      retryable = pickTranslation(rows, sourceHash)?.kind === "primary";
-    }
+    const rows = await tx.select({
+      kind: translations.kind, sourceHash: translations.sourceHash, flags: translations.flags,
+      versionId: translations.versionId, mentionRevision: translations.mentionRevision,
+    }).from(translations)
+      .where(and(eq(translations.entryId, entry.id), eq(translations.lang, lang), eq(translations.field, field), inArray(translations.kind, [...SHOWN_KINDS])));
+    const shown = pickTranslation(rows, sourceHash, entry.mentionRevision);
+    const base = {
+      entryId: entry.id, sourceLang: entry.lang, lang, field, reporterId, excerpt, note, sourceHash, createdAt: opts.now,
+      reportedVersionId: shown?.versionId ?? null, reportedRevision: shown?.mentionRevision ?? null,
+    };
+    const retryable = retryConfigured && shown?.kind === "primary";
     if (retryable && sourceHash !== null && (await withinRetryCaps(tx, reporterId, opts.now ?? new Date(), currentRetryCaps(opts.llm?.env ?? process.env)))) {
       // First report: insert against the unique retry_slot index. If another first report wins and insertion returns no row, retry insertion with route moderator.
       const [first] = await tx

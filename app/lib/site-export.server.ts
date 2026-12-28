@@ -19,7 +19,7 @@ import { renderMarkdownOrPlain, RENDER_VERSION } from "~/lib/markdown.core.serve
 import { typesetText } from "~/lib/typeset-text";
 import { readMediaBatch } from "~/lib/media-store.server";
 import { mediaPath } from "~/lib/media";
-import { resolveSavedMentionsFor, resolveTranslationMentionsFor } from "~/lib/mentions.server";
+import { translationHtml, resolveSavedMentionsFor, resolveTranslationMentionsFor } from "~/lib/mentions.server";
 import { publicTopicPlace, rootTopic, rootTopicOn, visibleWithTopic } from "~/lib/visibility.server";
 import { escapeHtml as h } from "~/lib/html-attribute";
 import { EXPORT_CSS, offlineHtml, offlineMarkdown, referencedMedia, relativeFile, type ExportLinks } from "~/lib/site-export-format.core.server";
@@ -49,7 +49,7 @@ async function readSnapshot(db: Db, langs: readonly Lang[], documents: readonly 
         or(isNull(entries.deletedAt), hasUndeletedReply())))
       .orderBy(asc(entries.createdAt), asc(entries.id));
     const translated = await localizeResponseBodies(tx as Db, await tx.select({ id: translations.id, entryId: translations.entryId, field: translations.field,
-      lang: translations.lang, kind: translations.kind, text: translations.text, html: translations.html,
+      lang: translations.lang, kind: translations.kind, text: translations.text, html: translationHtml,
       htmlVersion: translations.htmlVersion, sourceHash: translations.sourceHash, mentionRevision: translations.mentionRevision,
       flags: translations.flags, updatedAt: translations.updatedAt })
       .from(translations).innerJoin(entries, eq(entries.id, translations.entryId)).innerJoin(rootTopic, rootTopicOn())

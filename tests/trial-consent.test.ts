@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import { profiles } from "~/lib/db/schema";
+import { and, eq } from "drizzle-orm";
+import { memberConsents, profiles } from "~/lib/db/schema";
 import { getProfile } from "~/lib/profiles.server";
+import { createTopic } from "~/lib/entries.server";
+import { buildMemberExport } from "~/lib/exports.server";
+import { setCurrentStance } from "./helpers/stances";
 import { getWriter } from "~/lib/members.server";
 import { saveTrialConsent, setStanceConsent } from "~/lib/trial-consent.server";
 import { isCountryCode } from "~/lib/trial-consent";
@@ -29,6 +32,40 @@ describe("trial participation and separate stance consent", () => {
     await db.update(profiles).set({ trialConsentVersion: TRIAL_CONSENT_VERSION - 1 }).where(eq(profiles.userId, "trial"));
     expect(await getWriter(db, "trial")).toMatchObject({ ok: false, reason: "trial_consent_required" });
   });
+  it("refuses a missing purpose and never recreates it from the other agreement", async () => {
+    const db = await createTestDb();
+    await addMember(db, "member", "member");
+    const record = (purpose: "trial" | "stance") => and(eq(memberConsents.userId, "member"), eq(memberConsents.purpose, purpose));
+    await db.delete(memberConsents).where(record("trial"));
+    await setStanceConsent(db, "member", true, STANCE_CONSENT_VERSION);
+    expect(await getWriter(db, "member")).toMatchObject({ ok: false, reason: "trial_consent_required" });
+    expect((await buildMemberExport(db, "member")).profile).toMatchObject({
+      trial_consent_at: null, trial_consent_version: null, stance_consent_version: STANCE_CONSENT_VERSION,
+    });
+
+    await db.delete(memberConsents).where(record("stance"));
+    const input = { residenceCountry: "JP", adult: true, agree: true, version: TRIAL_CONSENT_VERSION };
+    await saveTrialConsent(db, "member", input);
+    expect(await getWriter(db, "member")).toMatchObject({ ok: true, profile: { stanceConsentAt: null, stanceConsentVersion: null } });
+    const q = await createTopic(db, "member", { lang: "ja", title: "Question", body: "A question.", asksStance: true });
+    if (!q.ok) throw new Error("question failed");
+    const choose = () => setCurrentStance(db, "member", { questionId: q.id, position: "agree", expectedVersion: 0 });
+    expect(await choose()).toMatchObject({ ok: false, error: "consent_required" });
+    await setStanceConsent(db, "member", true, STANCE_CONSENT_VERSION);
+    expect(await choose()).toMatchObject({ ok: true, changed: true });
+  });
+
+  it("rejects mismatched dates and versions even when the profile columns look valid", async () => {
+    const db = await createTestDb();
+    await addMember(db, "mismatch", "mismatch");
+    await db.update(memberConsents).set({ acceptedAt: new Date(0) }).where(and(eq(memberConsents.userId, "mismatch"), eq(memberConsents.purpose, "trial")));
+    await db.update(memberConsents).set({ version: STANCE_CONSENT_VERSION + 1 }).where(and(eq(memberConsents.userId, "mismatch"), eq(memberConsents.purpose, "stance")));
+    expect(await getWriter(db, "mismatch")).toMatchObject({ ok: false, reason: "trial_consent_required" });
+    expect(await getProfile(db, "mismatch")).toMatchObject({
+      trialConsentVersion: null, trialConsentAt: null, stanceConsentVersion: null, stanceConsentAt: null,
+    });
+  });
+
   it("records an existing member's excluded country and prevents writes without erasing records", async () => {
     const db = await createTestDb();
     await addMember(db, "restricted", "restricted");

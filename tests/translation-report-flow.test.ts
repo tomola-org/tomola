@@ -867,3 +867,29 @@ it.each(["before", "during"] as const)("withholds a reply retry when its root is
   expect((await reports(db))[0]).toMatchObject({ entryId: replyId, status: "open", route: "moderator" });
   expect(await listOpenReports(db)).toEqual([]);
 });
+
+it.each(["before", "during", "return", "legacy"])("does not let a delayed report overwrite a different translation (%s)", async timing => {
+  const { db, topicId } = await setup();
+  const original = await rowOf(db, topicId, "body");
+  const replace = async () => {
+    await db.update(translations).set({ text: "A later translation" }).where(eq(translations.id, original.id));
+  };
+  const seen: TranslationRequest[] = [];
+  const engine = retryEngine(seen);
+  const llm = llmWith({ ...engine, async translate(req) {
+    if (timing === "during") await replace();
+    return engine.translate(req);
+  } });
+  expect(await report(db, llm, topicId)).toMatchObject({ route: "retry" });
+  if (timing === "before") await replace();
+  if (timing === "return") {
+    await db.update(entries).set({ mentionRevision: 1, sourceHash: "temporary" }).where(eq(entries.id, topicId));
+    await db.update(entries).set({ mentionRevision: 2, sourceHash: original.sourceHash }).where(eq(entries.id, topicId));
+    await db.update(translations).set({ mentionRevision: 2 }).where(eq(translations.id, original.id));
+  }
+  if (timing === "legacy") await db.update(translationReports).set({ reportedVersionId: null, reportedRevision: null });
+  await runJobs(db, llm, t1);
+  expect(seen).toHaveLength(timing === "during" ? 1 : 0);
+  expect((await reports(db))[0]).toMatchObject({ route: "moderator", status: "open", retrySlot: true });
+  expect((await rowOf(db, topicId, "body")).text).toBe(timing === "return" || timing === "legacy" ? original.text : "A later translation");
+});

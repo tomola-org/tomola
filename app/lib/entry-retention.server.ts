@@ -1,3 +1,4 @@
+import { hasReviewCopy, isolatedReviewCopies, pruneIsolatedCopies } from "./revision-protection.server";
 import { and, eq, isNull, lt, notInArray, sql, type SQL } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
 import { appeals, divergences, entries, entryEmbeddings, entryMedia, entryMentionSnapshots, entryReadingCounts, entryReferences, entryRevisions, memberSignatures, moderationActions, reports, segments, translationReports, translationRevisions, translations } from "~/lib/db/schema";
@@ -12,8 +13,8 @@ const derivatives = [entryMentionSnapshots, memberSignatures, translations, tran
 const referencedRevision = sql`exists (select 1 from ${moderationActions} where ${moderationActions.revisionId} = ${entryRevisions.id})`;
 // Once the source is due for erasure, only moderation references need a marker.
 const removableRevision = sql`not ${referencedRevision}`;
-const revisionContent = sql`(${entryRevisions.body} <> '' or ${entryRevisions.title} is not null or ${entryRevisions.reviewCopy} is not null)`;
-const pendingRevision = sql`(${revisionContent} or ${removableRevision})`;
+const revisionContent = () => sql`(${entryRevisions.body} <> '' or ${entryRevisions.title} is not null or ${hasReviewCopy()})`;
+const pendingRevision = () => sql`(${revisionContent()} or ${removableRevision})`;
 
 const sourcePending = sql`(${entries.body} <> '' or (${entries.title} is not null and ${entries.title} <> ${PURGED_QUESTION_TITLE}) or ${entries.sourceHash} is not null)`;
 const excerptPending = sql`${translationReports.excerpt} <> ''`;
@@ -34,7 +35,7 @@ function eligible(now: Date): SQL {
         or ${moderationActions.revisionId} in (select ${entryRevisions.id} from ${entryRevisions} where ${entryRevisions.entryId} = ${entries.id})))`,
     // A source can already be blank while a bounded derivative backlog remains.
     sql`(${hasReadingCounts} or (${canPurgeContent} and (${sourcePending}
-      or exists (select 1 from ${entryRevisions} where ${entryRevisions.entryId} = ${entries.id} and ${pendingRevision})
+      or exists (select 1 from ${entryRevisions} where ${entryRevisions.entryId} = ${entries.id} and ${pendingRevision()})
       or exists (select 1 from ${translationReports} where ${translationReports.entryId} = ${entries.id} and ${excerptPending})
       or exists (select 1 from ${entryReferences} where ${entryReferences.sourceEntryId} = ${entries.id})
       or ${sql.join(nushiCopies.map(({ table, where }) => sql`exists (select 1 from ${table} where ${where})`), sql` or `)}
@@ -66,12 +67,24 @@ export async function pruneDeletedEntries(db: Db, now: Date, results?: Retention
         changed++;
         batchCounts.entries++;
       }
+      // A private copy holds a restrictive FK to its revision. Release it
+      // first, and keep counting it against the same batch budget.
+      const isolated = isolatedReviewCopies();
+      if (isolated && changed < RETENTION_BATCH_SIZE) {
+        const copies = await tx.select({ id: entryRevisions.id }).from(entryRevisions)
+          .where(and(eq(entryRevisions.entryId, entry.id), hasReviewCopy()))
+          .limit(RETENTION_BATCH_SIZE - changed).for("no key update", { skipLocked: true });
+        const removed = await pruneIsolatedCopies(tx, copies.map(row => row.id), true);
+        changed += removed;
+        batchCounts.revisionsPruned += removed;
+      }
+      const released = isolated ? sql`not ${hasReviewCopy()}` : undefined;
       const revisionsDeleted = await deleteRetentionRows(tx, entryRevisions,
-        and(eq(entryRevisions.entryId, entry.id), removableRevision)!, RETENTION_BATCH_SIZE - changed);
+        and(eq(entryRevisions.entryId, entry.id), removableRevision, released)!, RETENTION_BATCH_SIZE - changed);
       changed += revisionsDeleted;
       batchCounts.revisionsDeleted += revisionsDeleted;
       const revisionsPruned = await updateRetentionRows(tx, entryRevisions,
-        and(eq(entryRevisions.entryId, entry.id), referencedRevision, revisionContent)!,
+        and(eq(entryRevisions.entryId, entry.id), referencedRevision, revisionContent(), released)!,
         sql`body = '', title = null, mention_revision = 0, review_copy = null`, RETENTION_BATCH_SIZE - changed);
       changed += revisionsPruned;
       batchCounts.revisionsPruned += revisionsPruned;
@@ -92,7 +105,7 @@ export async function pruneDeletedEntries(db: Db, now: Date, results?: Retention
   }, async () => {
     const { rows } = await db.execute(sql`select coalesce(sum(case when ${canPurgeContent} then
       (${sourcePending})::int
-      + (select count(*) from ${entryRevisions} where ${entryRevisions.entryId} = ${entries.id} and ${pendingRevision})
+      + (select count(*) from ${entryRevisions} where ${entryRevisions.entryId} = ${entries.id} and ${pendingRevision()})
       + (select count(*) from ${entryReferences} where ${entryReferences.sourceEntryId} = ${entries.id})
       + (select count(*) from ${translationReports} where ${translationReports.entryId} = ${entries.id} and ${excerptPending})
       + ${sql.join(nushiCopies.map(({ table, where, mutations }) => sql`(select count(*) * ${mutations}::int from ${table} where ${where})`), sql` + `)}

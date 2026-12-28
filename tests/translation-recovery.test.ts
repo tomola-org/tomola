@@ -1,6 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { entries, jobs } from "~/lib/db/schema";
+import { createTopic, editEntry } from "~/lib/entries.server";
+import { deleteEntryRevision } from "~/lib/entry-history.server";
+import { entries, entryRevisions, jobs } from "~/lib/db/schema";
 import { retryFailedTranslations } from "~/lib/jobs/translation-recovery.server";
 import { enqueue } from "~/lib/jobs/queue.server";
 import { addMember, createTestDb } from "./helpers/db";
@@ -43,4 +45,32 @@ it("does not recover while the budget is stopped or the source/topic is hidden o
   expect(await retryFailedTranslations(db, now)).toBe(0);
   await db.update(entries).set({ hiddenAt: null, deletedAt: now }).where(eq(entries.id, post.id));
   expect(await retryFailedTranslations(db, now)).toBe(0);
+});
+
+it("retains the recovery allowance through a withdrawal and a return to the same source", async () => {
+  const db = await createTestDb();
+  await addMember(db, "writer", "writer");
+  const original = { title: "Original", body: "First version", lang: "ja" };
+  const topic = await createTopic(db, "writer", original);
+  if (!topic.ok) throw new Error(topic.error);
+  const [first] = await db.select().from(entries);
+  const fail = async () => {
+    await db.delete(jobs).where(and(eq(jobs.kind, "translate_entry"), eq(jobs.status, "queued")));
+    const [job] = await db.insert(jobs).values({ kind: "translate_entry", status: "failed", attempts: 10,
+      lastError: "TimeoutError: network timeout", payload: { entryId: topic.id, lang: "en", sourceHash: first.sourceHash } }).returning();
+    return job.id;
+  };
+  const id = await fail();
+  for (const day of [17, 18, 19]) {
+    expect(await retryFailedTranslations(db, new Date(`2026-10-${day}T03:00:00Z`))).toBe(1);
+    await db.update(jobs).set({ status: "failed" }).where(eq(jobs.id, id));
+  }
+  expect((await editEntry(db, "writer", topic.id, { ...original, body: "Second version" })).ok).toBe(true);
+  const [old] = await db.select().from(entryRevisions);
+  expect(await deleteEntryRevision(db, "writer", topic.id, old.id)).toEqual({ ok: true });
+  expect(await db.select().from(jobs).where(eq(jobs.id, id))).toEqual([]);
+  expect((await editEntry(db, "writer", topic.id, original)).ok).toBe(true);
+  expect((await db.select().from(entries))[0].sourceHash).toBe(first.sourceHash);
+  await fail();
+  expect(await retryFailedTranslations(db, new Date("2026-10-20T03:00:00Z"))).toBe(0);
 });

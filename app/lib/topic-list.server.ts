@@ -91,7 +91,7 @@ export async function toTopicItems(
     // loadTitleDisplays answers for every topic it is given: the title, or the beginning of the body for a topic without a title.
     title: titles.get(t.id)!,
     ...(t.asksStance && opts.viewer
-      ? { stance: ownStances.get(t.id) ?? { position: null, version: 0 }, questionSourceHash: t.sourceHash, distribution: distributions.has(t.id) ? toDistributionView(distributions.get(t.id)!) : null }
+      ? { stance: ownStances.get(t.id), questionSourceHash: t.sourceHash, distribution: distributions.has(t.id) ? toDistributionView(distributions.get(t.id)!) : null }
       : {}),
     insightful: reactions.get(t.id)?.insightful ?? { total: 0, langs: 0 },
     ...(villageNames.has(t.id) ? { village: villageNameOf(villageNames.get(t.id)!, localized) } : {}),

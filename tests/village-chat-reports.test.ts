@@ -1,3 +1,4 @@
+import { setLegacyAuthority } from "./helpers/legacy-action";
 import { consentChatMembers } from "./helpers/chat-consent";
 import { afterEach, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
@@ -102,7 +103,7 @@ it.each(["operator", "unknown"])("reserves %s chat hides for current operators a
   const first = await report();
   const action = await hide(db, first.id, authority === "operator" ? operator : moderator);
   if (authority === "unknown") {
-    await db.update(moderationActions).set({ actedAsOperator: null }).where(eq(moderationActions.id, action.actionId));
+    await setLegacyAuthority(db, eq(moderationActions.id, action.actionId));
   }
   vi.stubEnv("OPERATOR_EMAILS", "cr_out@example.com");
   const restore = { reportId: first.id, intent: "unhide" as const, reason: "other", note: "Restore" };

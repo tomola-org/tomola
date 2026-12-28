@@ -12,7 +12,7 @@ import { headlineFromBody } from "~/lib/headline.server";
 import { originalLanguageOf, originalLanguageTag, type Lang, type SourceLang } from "~/lib/languages";
 import { RENDER_VERSION, type RenderedEntry } from "~/lib/markdown.server";
 import type { MentionTargets } from "~/lib/mentions-md.server";
-import { resolveSourceSnapshotsFor, resolveTranslationMentionsFor, type SourceMentionSnapshot } from "~/lib/mentions.server";
+import { translationHtml, resolveSourceSnapshotsFor, resolveTranslationMentionsFor, type SourceMentionSnapshot } from "~/lib/mentions.server";
 import { saveRenderedTranslation } from "~/lib/render-cache.server";
 import { loadReportNotices, reportNoticeKey, type ReportNotice } from "~/lib/translation-reports.server";
 import { typesetText } from "~/lib/typeset-text";
@@ -142,7 +142,7 @@ export async function loadPickedTranslations(
       ? []
       : (
           await db
-            .select({ ...getTableColumns(translations), currentMentionRevision: entries.mentionRevision })
+            .select({ ...getTableColumns(translations), html: translationHtml, currentMentionRevision: entries.mentionRevision })
             .from(translations)
             .innerJoin(entries, eq(entries.id, translations.entryId))
             .where(

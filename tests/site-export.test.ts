@@ -74,14 +74,15 @@ beforeAll(async () => {
   };
   await tr("source", "primary", "source-english-translation");
   await tr("human", "primary", "unused-primary-marker");
-  await tr("human", "human", "current-human-marker", { html: "<p>saved-human-render-marker</p>", htmlVersion: RENDER_VERSION });
+  await tr("human", "human", "current-human-marker", { mentionRevision: 0, html: "<p>saved-human-render-marker</p>", htmlVersion: RENDER_VERSION });
   await tr("machine", "primary", "current-primary-marker");
   await tr("machine", "human", "unused-stale-human-marker", { flags: ["stale"], sourceHash: "old-hash" });
   await tr("stale", "human", "stale-human-marker", { flags: ["stale"], sourceHash: "old-hash" });
   await tr("flagged", "primary", "excluded-link-mismatch", { flags: ["link_mismatch"] });
   await tr("flagged", "primary", "excluded-untranslated", { lang: "de", flags: ["untranslated"] });
   await tr("flagged", "primary", "excluded-old-primary", { lang: "fr", sourceHash: "old-hash" });
-  await tr("flagged", "primary", "excluded-mention-revision", { lang: "th", mentionRevision: 99 });
+  await db.update(entries).set({ mentionRevision: 1 }).where(eq(entries.id, ids.flagged));
+  await tr("flagged", "primary", "excluded-mention-revision", { lang: "th", mentionRevision: 0 });
   await tr("flagged", "secondary", "excluded-secondary");
   await tr("hidden", "primary", "private-hidden-translation");
   await tr("hidden", "primary", "private-hidden-title-translation", { field: "title" });
@@ -106,7 +107,7 @@ describe("public static site export", () => {
     await addMember(fixture, "rtl-export", "rtl_export");
     await fixture.update(profiles).set({ homeArea: "ja", displayName: "اسم <writer>", displayNameLatin: "Latin <writer>" }).where(eq(profiles.userId, "rtl-export"));
     const [topic] = await fixture.insert(entries).values({ kind: "topic", authorId: "rtl-export", lang: "en", title: "Export names", body: "Post" }).returning();
-    await fixture.insert(entries).values({ kind: "reply", authorId: "rtl-export", threadId: topic.id, parentId: topic.id, lang: "en", body: "Reply" });
+    await fixture.insert(entries).values({ kind: "reply", authorId: "rtl-export", threadId: topic.id, parentId: null, lang: "en", body: "Reply" });
     const target = path.join(temporary, "bidi-export");
     await exportSite(fixture, { outDir: target, langs: ["en", "ja"] });
     for (const [lang, name] of [["ja", "اسم &lt;writer&gt;"], ["en", "Latin &lt;writer&gt;"]]) {
@@ -354,7 +355,8 @@ describe("public static site export", () => {
     const mentions = await createTestDb();
     await addMember(mentions, "mention-writer", "mention_writer");
     await addMember(mentions, "original-recipient", "old_name");
-    const [topic] = await mentions.insert(entries).values({ kind: "topic", authorId: "mention-writer", lang: "ja", body: "@old_name source", sourceHash: "new-hash", mentionRevision: 2 }).returning();
+    const [topic] = await mentions.insert(entries).values({ kind: "topic", authorId: "mention-writer", lang: "ja", body: "@old_name source", sourceHash: "old-hash", mentionRevision: 1 }).returning();
+    await mentions.update(entries).set({ mentionRevision: 2, sourceHash: "new-hash" }).where(eq(entries.id, topic.id));
     await mentions.insert(entryMentionSnapshots).values([1, 2].map(revision => ({ entryId: topic.id, revision, sourceHash: revision === 1 ? "old-hash" : "new-hash", body: "@old_name source",
       bindings: [{ spelling: "@old_name", prefix: revision === 1 ? "old_name" : null, userId: revision === 1 ? "original-recipient" : null }] })));
     await mentions.insert(translations).values({ entryId: topic.id, lang: "en", field: "body", kind: "human", text: "@old_name translation", sourceHash: "old-hash", mentionRevision: 1, flags: ["stale"] });

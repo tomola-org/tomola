@@ -16,11 +16,11 @@ import { displayLangFor, screenReadLangsFor } from "~/lib/display-lang.server";
 import { formString } from "~/lib/entry-form.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { isPosition, type Position } from "~/lib/stances";
-import { deleteStanceRecord, listOwnStanceRecords } from "~/lib/stances.server";
+import { deleteStanceRecord, listOwnStanceRecords, submittedStanceToken } from "~/lib/stances.server";
 import { m } from "~/paraglide/messages.js";
 import { useState } from "react";
 import { selectedRecordsMarkdown } from "~/lib/personal-records";
-import { stanceResumeCookie } from "~/lib/stance-resume.server";
+import { stanceResumeContext, stanceResumeCookie } from "~/lib/stance-resume.server";
 
 function pendingChoice(form: FormData) {
   const raw = formString(form, "questionId");
@@ -28,8 +28,9 @@ function pendingChoice(form: FormData) {
   const position = formString(form, "position");
   const questionSourceHash = formString(form, "questionSourceHash");
   const questionView = formString(form, "questionView");
+  const stanceToken = submittedStanceToken(form);
   return Number.isSafeInteger(questionId) && isPosition(position) && questionSourceHash.length === 64 && questionView && questionView.length <= 128
-    ? { questionId, position, questionSourceHash, questionView } : null;
+    ? { questionId, position, questionSourceHash, questionView, stanceToken } : null;
 }
 
 // Member's own stance records: chosen questions, chronological change history, and per-question deletion with confirmation. Only the owner may view; read only their rows.
@@ -52,6 +53,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
     deleted: new URL(request.url).searchParams.get("deleted") === "1",
     records: records.map((r) => ({
       questionId: r.questionId,
+      stanceToken: r.stanceToken,
       state: r.question.state,
       title: r.question.title,
       position: r.position,
@@ -68,7 +70,8 @@ export async function action({ request }: Route.ActionArgs) {
   const intent = formString(form, "intent");
   // The stance panel posts its pending choice here, via 307 for a document
   // submission. Preparing the form does not write consent, a stance or a cookie.
-  if (intent === "" && pendingChoice(form)) return { pending: pendingChoice(form), error: null, questionId: 0 };
+  const pending = pendingChoice(form);
+  if (intent === "" && pending) return { pending, error: null, questionId: 0 };
   if (intent === "consent" || intent === "revoke-consent") {
     if (intent === "consent" && formString(form, "agree") !== "1") return data({ error: "confirm_required" as const, questionId: 0 }, { status: 400 });
     const result = await setStanceConsent(db, user.id, intent === "consent", Number(formString(form, "version")));
@@ -77,10 +80,14 @@ export async function action({ request }: Route.ActionArgs) {
     if (intent === "consent" && next !== "/") {
       const destination = new URL(next, "http://tomola.invalid");
       for (const key of ["stance_choice", "stance_q", "stance_msg"]) destination.searchParams.delete(key);
-      const pending = pendingChoice(form);
       const headers = new Headers();
       if (pending && destination.pathname === `/t/${pending.questionId}`) {
-        const cookie = stanceResumeCookie(request, user.id, pending.questionId, pending.position, { context: `${pending.questionSourceHash}:${pending.questionView}` });
+        if (!pending.stanceToken) {
+          destination.searchParams.set("stance_msg", "conflict");
+          destination.searchParams.set("stance_q", String(pending.questionId));
+          throw redirect(`${destination.pathname}${destination.search}${destination.hash}`);
+        }
+        const cookie = stanceResumeCookie(request, user.id, pending.questionId, pending.position, { context: stanceResumeContext(pending.stanceToken, pending.questionSourceHash, pending.questionView) });
         if (cookie) {
           headers.append("Set-Cookie", cookie);
           // The cookie's exact document Path must not be widened to cover the
@@ -98,7 +105,10 @@ export async function action({ request }: Route.ActionArgs) {
   if (!Number.isSafeInteger(questionId)) throw data("Bad request", { status: 400 });
   // Do not delete without the confirmation checkbox.
   if (formString(form, "confirm") !== "1") return data({ error: "confirm_required" as const, questionId }, { status: 400 });
-  await deleteStanceRecord(db, user.id, questionId);
+  const token = submittedStanceToken(form);
+  if (!token || !await deleteStanceRecord(db, user.id, questionId, token)) {
+    return data({ error: "conflict" as const, questionId }, { status: 409 });
+  }
   throw redirect("/settings/stances?deleted=1");
 }
 
@@ -139,7 +149,7 @@ export default function SettingsStances({ loaderData, actionData }: Route.Compon
           <input type="hidden" name="intent" value={loaderData.consent ? "revoke-consent" : "consent"} />
           <input type="hidden" name="version" value={policy.stanceConsentVersion} />
           <input type="hidden" name="next" value={loaderData.next} />
-          {pending && <><input type="hidden" name="questionId" value={pending.questionId} /><input type="hidden" name="position" value={pending.position} /><input type="hidden" name="questionSourceHash" value={pending.questionSourceHash} /><input type="hidden" name="questionView" value={pending.questionView} /></>}
+          {pending && <><input type="hidden" name="stanceToken" value={pending.stanceToken ?? ""} /><input type="hidden" name="questionId" value={pending.questionId} /><input type="hidden" name="position" value={pending.position} /><input type="hidden" name="questionSourceHash" value={pending.questionSourceHash} /><input type="hidden" name="questionView" value={pending.questionView} /></>}
           {!loaderData.consent && <Field orientation="horizontal"><FieldLabel><input type="checkbox" name="agree" value="1" required className="size-4 shrink-0 accent-primary" />{m.stance_consent_agree()}</FieldLabel></Field>}
           <Button type="submit" variant="outline">{loaderData.consent ? m.stance_consent_revoke() : m.stance_consent_continue()}</Button>
           {actionData?.error && actionData.questionId === 0 && <p role="alert">{m.mod_error_confirm()}</p>}
@@ -156,7 +166,10 @@ export default function SettingsStances({ loaderData, actionData }: Route.Compon
         <p>{m.stance_privacy_p5()}</p>
         <p>{m.stance_privacy_p6()}</p>
       </section>
-      {deleted && (
+      {actionData?.error === "conflict" && (
+        <p role="alert"><Link to="/settings/stances" reloadDocument className="link-ui">{m.offline_reload()}</Link></p>
+      )}
+      {deleted && !actionData?.error && (
         <p role="status" className="text-success">
           {m.settings_stances_deleted()}
         </p>
@@ -164,7 +177,7 @@ export default function SettingsStances({ loaderData, actionData }: Route.Compon
       {records.length === 0 && <p>{m.settings_stances_empty()}</p>}
       <ul className="space-y-4">
         {records.map((r) => (
-          <li key={r.questionId} id={`q-${r.questionId}`} className="space-y-2 rounded border p-3">
+          <li key={r.stanceToken} id={`q-${r.questionId}`} className="space-y-2 rounded border p-3">
             <Field orientation="horizontal" className="min-w-0 w-auto"><FieldLabel className="flex items-center gap-2 text-sm"><Checkbox checked={selected.has(r.questionId)} onCheckedChange={checked => { setSelected(previous => { const next = new Set(previous); if (checked) next.add(r.questionId); else next.delete(r.questionId); return next; }); setCopyState("idle"); }} /> {m.stances_copy_select()}</FieldLabel></Field>
             <p className="font-semibold">
               {r.state === "deleted" ? (
@@ -201,6 +214,7 @@ export default function SettingsStances({ loaderData, actionData }: Route.Compon
             </div>
             <Form method="post" className="flex flex-wrap items-center gap-3 border-t pt-2 text-sm">
               <input type="hidden" name="intent" value="delete" />
+              <input type="hidden" name="stanceToken" value={r.stanceToken} />
               <input type="hidden" name="questionId" value={r.questionId} />
               <Field orientation="horizontal" className="min-w-0 w-auto"><FieldLabel >
                 <Checkbox name="confirm" value="1" /> {m.settings_stances_delete_confirm()}

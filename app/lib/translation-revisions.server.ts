@@ -21,6 +21,8 @@ export async function recordRevision(db: Db, key: TranslationKey, reason: Revisi
   if (next && old.text === next.text && old.engine === next.engine && old.model === next.model && old.sourceHash === next.sourceHash && old.fallback === next.fallback) return false;
   await db.insert(translationRevisions).values({
     entryId: old.entryId,
+    versionId: old.versionId,
+    mentionRevision: old.mentionRevision,
     field: old.field,
     lang: old.lang,
     kind: old.kind,

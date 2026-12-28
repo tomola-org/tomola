@@ -41,7 +41,7 @@ describe("a translation or a divergence is not saved for a post that was deleted
     try {
       await db.transaction(async tx => {
         await tx.execute(sql`set local lock_timeout = '500ms'`);
-        await tx.insert(entries).values({ kind: "reply", threadId: topic, parentId: topic, authorId: "author", lang: "ja", body: "Reply while the title saves" });
+        await tx.insert(entries).values({ kind: "reply", threadId: topic, parentId: null, authorId: "author", lang: "ja", body: "Reply while the title saves" });
       });
       for (const mode of ["title", "edit"] as const) {
         const blocked = await db.transaction(async tx => {

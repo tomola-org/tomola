@@ -175,6 +175,7 @@ describe("embed_entry", () => {
     const [before] = await db.select().from(entryEmbeddings).where(eq(entryEmbeddings.entryId, id));
     const edited = await editEntry(db, "u1", id, { title: "題", body: "制御について" });
     expect(edited).toMatchObject({ ok: true, changed: true });
+    expect(await embeddingRows(db, id)).toEqual([]);
     expect(await embedJobs(db)).toHaveLength(2);
     await run(db);
     const rows = await db.select().from(entryEmbeddings).where(eq(entryEmbeddings.entryId, id));
@@ -183,6 +184,24 @@ describe("embed_entry", () => {
     const [current] = await db.select({ h: entries.sourceHash }).from(entries).where(eq(entries.id, id));
     expect(rows[0].sourceHash).toBe(current.h);
     expect(cosine(rows[0].embedding, before.embedding)).toBeLessThan(0.5);
+  });
+
+  it("rejects the first A after an in-flight edit A → B → A and reschedules the restored text", async () => {
+    const db = await setup();
+    const id = await newTopic(db, { body: "First source" });
+    const engine = createFakeEmbeddingEngine();
+    const original = engine.embed;
+    engine.embed = async request => {
+      for (const body of ["Second source", "First source"]) {
+        expect(await editEntry(db, "u1", id, { title: "題", body })).toMatchObject({ ok: true, changed: true });
+      }
+      return original(request);
+    };
+    const handlers = createEmbeddingHandlers({ llm: { env: {}, embeddingEngine: engine } });
+    expect(await runDueJobs(db, handlers, { now: t0, logger: quiet, limit: 1 })).toMatchObject({ deferred: 1 });
+    expect(await embeddingRows(db, id)).toEqual([]);
+    await run(db);
+    expect(await db.select().from(entryEmbeddings)).toMatchObject([{ entryId: id, mentionRevision: 2 }]);
   });
 
   it("an old version's job does nothing once the entry was edited", async () => {
@@ -304,6 +323,28 @@ describe("hidden and deleted entries", () => {
     expect(await embeddingRows(db, id)).toHaveLength(1);
   });
 
+  it("rechecks a reply’s root before saving and retries skipped replies after the root is unhidden", async () => {
+    const db = await setup();
+    await addMember(db, "mod", "moriko");
+    const id = await newTopic(db);
+    await run(db);
+    const reply = await createReply(db, "u1", id, { lang: "en", body: "Reply" });
+    if (!reply.ok) throw new Error(reply.error);
+    const engine = createFakeEmbeddingEngine();
+    const original = engine.embed;
+    engine.embed = async request => {
+      expect(await hideEntry(db, moderator, { entryId: id, reason: "spam", note: "n" })).toMatchObject({ ok: true });
+      return original(request);
+    };
+    const handlers = createEmbeddingHandlers({ llm: { env: {}, embeddingEngine: engine } });
+    expect(await runDueJobs(db, handlers, { now: t0, logger: quiet, limit: 1 })).toMatchObject({ done: 1 });
+    expect(await embeddingRows(db)).toEqual([]);
+    expect(await requeueEmbeddings(db, engine.model)).toEqual({ entries: 0, queued: 0 });
+    expect(await unhideEntry(db, moderator, { entryId: id, reason: "other" })).toMatchObject({ ok: true });
+    expect(await run(db)).toMatchObject({ done: 2 });
+    expect(await embeddingRows(db, reply.id)).toHaveLength(1);
+  });
+
   it("deleting removes the embeddings and cancels the queued embed job", async () => {
     const db = await setup();
     const id = await newTopic(db);
@@ -320,6 +361,22 @@ describe("hidden and deleted entries", () => {
 });
 
 describe("requeueEmbeddings (pnpm embeddings:backfill)", () => {
+  it("recovers legacy writes with a matching hash but no current source number", async () => {
+    const db = await setup();
+    const id = await newTopic(db);
+    await db.delete(jobs);
+    const [post] = await db.update(entries).set({ mentionRevision: 1 }).where(eq(entries.id, id)).returning();
+    const legacy = { entryId: id, model: FAKE_EMBEDDING_MODEL, dim: EMBEDDING_DIM, embedding: fakeEmbeddingVector("old"), sourceHash: post.sourceHash! };
+    await db.insert(entryEmbeddings).values(legacy);
+    await db.insert(entryEmbeddings).values(legacy).onConflictDoUpdate({
+      target: [entryEmbeddings.entryId, entryEmbeddings.model], set: { embedding: legacy.embedding },
+    });
+    expect(await requeueEmbeddings(db, FAKE_EMBEDDING_MODEL)).toMatchObject({ queued: 1 });
+    await run(db, { now: new Date(Date.now() + 60_000) });
+    expect(await db.select().from(entryEmbeddings)).toMatchObject([{ entryId: id, mentionRevision: 1 }]);
+    expect(await requeueEmbeddings(db, FAKE_EMBEDDING_MODEL)).toMatchObject({ queued: 0 });
+  });
+
   it("queues the entries without a current embedding for the model, skips hidden and deleted ones, and does not duplicate", async () => {
     const db = await setup();
     const a = await newTopic(db, { title: "a" });

@@ -11,7 +11,10 @@ const config = resolveDbConfig();
 // Never display connection strings, which may contain passwords.
 const target = config.kind === "pg" ? "PostgreSQL" : `PGlite (${config.dataDir})`;
 try {
-  const result = await migrateDatabase(config, { log: (message) => console.log(`[migrate] ${message}`) });
+  const result = await migrateDatabase(config, {
+    repairMissingMentions: process.argv.includes("--repair-missing-mentions"),
+    log: (message) => console.log(`[migrate] ${message}`),
+  });
   if (result.fixed.length > 0) {
     console.log(`[migrate] recomputed handle_key for ${result.fixed.length} profile(s) whose stored key differed from the application's: ${result.fixed.map((h) => `"${h}"`).join(", ")}`);
   }

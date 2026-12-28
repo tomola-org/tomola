@@ -32,6 +32,14 @@ const base: TopicItem = {
   title: { text: "Title", readingMinutes: 2, lang: "en", kind: null, engine: null, fallback: false, stale: false, pending: false, fromBody: false },
 };
 
+it("renders a question without a stance form when the reader has no profile", async () => {
+  const topics = [{ ...base, asksStance: true, stance: undefined }];
+  const html = await renderInRouter(() => createElement(TopicList, { topics, langParam: null, empty: "none" }));
+  expect(html).toContain('href="/t/1"');
+  expect(html).not.toContain('action="/stance"');
+  expect(html).not.toContain('name="stanceToken"');
+});
+
 it.each([2, 3])("shows the same main text estimate on the article and in the list (%i minutes)", async minutes => {
   const html = `<p>${"文".repeat(minutes * 500)}</p><section data-footnotes>${"注".repeat(9000)}</section>`;
   const topic = topicEntry({ html });

@@ -1,12 +1,10 @@
-import { withMarkdownPersistedRead } from "./markdown-budget.server";
-import { withMarkdownRead } from "./markdown-budget.server";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { withMarkdownPersistedRead, withMarkdownRead } from "./markdown-budget.server";
+import { and, eq, gt, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import type { Db } from "~/lib/db/client.server";
-import { entries, entryMentionSnapshots, entryRevisions, profiles, type SavedMentionBinding } from "~/lib/db/schema";
+import { entries, entryMentionSnapshots, entryRevisions, profiles, translations, type SavedMentionBinding } from "~/lib/db/schema";
 import { handleKey } from "~/lib/handles";
 import { tokenPrefixes } from "~/lib/mention-syntax";
 import { frozenMentionKey, matchMentions, mentionSpellings, mentionTokens, splitMentions, type MentionTarget, type MentionTargets } from "~/lib/mentions-md.server";
-import { sourceHash } from "~/lib/source-hash.server";
 
 // The members that the mentions in some Markdown bodies can name: one query for all the bodies. Every prefix of every candidate run (2 to 30 characters) is
 // turned into its handle_key and looked up; the longest prefix that is a member decides (mentions-md.server.ts). A body without a sigil costs no query.
@@ -47,10 +45,16 @@ export async function resolveSourceMentions(db: Db, source: string, entryId?: nu
 
 export type SourceMentionSnapshot = { entryId: number; source: string; sourceHash: string | null; mentionRevision: number; mentions: MentionTargets };
 
-export async function readMentionBindings(db: Db, entryId: number, revision: number): Promise<SavedMentionBinding[]> {
+// Missing snapshots cannot establish who held a name at publication. Also freeze
+// these spellings on the next edit, so a title-only edit cannot redirect them.
+async function unresolvedBindings(body: string): Promise<SavedMentionBinding[]> {
+  return (await withMarkdownPersistedRead(() => mentionSpellings(body))).map(spelling => ({ spelling, userId: null, prefix: null }));
+}
+
+export async function readMentionBindings(db: Db, entryId: number, revision: number, body?: string): Promise<SavedMentionBinding[]> {
   const [row] = await db.select({ bindings: entryMentionSnapshots.bindings }).from(entryMentionSnapshots)
     .where(and(eq(entryMentionSnapshots.entryId, entryId), eq(entryMentionSnapshots.revision, revision)));
-  return row?.bindings ?? [];
+  return row?.bindings ?? (body ? unresolvedBindings(body) : []);
 }
 
 // Call inside the source write transaction. Keep each exact spelling, including a failed resolution.
@@ -68,22 +72,72 @@ async function bindMentionSpellingsImplementation(db: Db, body: string, previous
   });
 }
 
-export async function resolveTranslationMentionsFor(db: Db, rows: readonly { id: number; entryId: number; sourceHash: string | null; mentionRevision: number | null }[]): Promise<Map<number, MentionTargets>> {
+// Before the first edit the current source and its frozen bindings can
+// prove a legacy translation's origin. Do not trust old cached links on an
+// edited post, even when a later version has the identical source hash.
+const onlyOriginalSource = sql`${entries.mentionRevision} = 0 and ${entryMentionSnapshots.revision} = 0
+  and ${entries.sourceHash} = ${entryMentionSnapshots.sourceHash}
+  and not exists (select 1 from ${entryRevisions} where ${entryRevisions.entryId} = ${entries.id})`;
+
+export const cacheableTranslationSource = sql<boolean>`(${isNotNull(translations.mentionRevision)} or exists (
+  select 1 from ${entries} inner join ${entryMentionSnapshots} on ${entries.id} = ${entryMentionSnapshots.entryId}
+  where ${entries.id} = ${translations.entryId} and ${entries.sourceHash} = ${translations.sourceHash} and ${onlyOriginalSource}
+))`;
+export const translationHtml = sql<string | null>`case when ${cacheableTranslationSource} then ${translations.html} end`;
+
+type SnapshotRequest = { id: number; entryId: number; sourceHash: string | null; mentionRevision: number | null };
+
+export async function resolveTranslationMentionsFor(db: Db, rows: readonly SnapshotRequest[]): Promise<Map<number, MentionTargets>> {
   const out = new Map<number, MentionTargets>();
   if (!rows.length) return out;
-  const snapshots = await db.select().from(entryMentionSnapshots).where(inArray(entryMentionSnapshots.entryId, rows.map(row => row.entryId)));
-  for (const row of rows) {
-    const candidates = snapshots.filter(saved => saved.entryId === row.entryId && (row.mentionRevision === null ? saved.sourceHash === row.sourceHash : saved.revision === row.mentionRevision));
-    const saved = candidates.sort((a, b) => b.revision - a.revision)[0];
-    out.set(row.id, await targetsForBindings(db, saved?.bindings ?? []));
+  // One bounded parameter per set, including large exports. Fetch just the
+  // requested pairs, not the body or all revisions of a frequently edited post.
+  const table = entryMentionSnapshots;
+  const exact = rows.filter(row => row.mentionRevision !== null).map(row => ({ id: row.entryId, rev: row.mentionRevision }));
+  const legacy = rows.filter(row => row.mentionRevision === null && row.sourceHash !== null).map(row => ({ id: row.entryId, hash: row.sourceHash }));
+  const byRevision = new Map<string, SavedMentionBinding[]>();
+  if (exact.length) {
+    const snapshots = await db.select({ id: table.entryId, revision: table.revision, bindings: table.bindings }).from(table)
+      .where(sql`(${table.entryId}, ${table.revision}) in (select id, rev from jsonb_to_recordset(${JSON.stringify(exact)}::jsonb) as requested(id bigint, rev integer))`);
+    for (const saved of snapshots) byRevision.set(`${saved.id}:${saved.revision}`, saved.bindings);
   }
+  if (legacy.length) {
+    // A single matching snapshot is not proof: an earlier occurrence of the
+    // same text could have lost its bindings or even its source hash.
+    const snapshots = await db.select({ id: table.entryId, hash: table.sourceHash, bindings: table.bindings }).from(table)
+      .innerJoin(entries, eq(entries.id, table.entryId))
+      .where(and(
+        sql`(${table.entryId}, ${table.sourceHash}) in (select id, hash from jsonb_to_recordset(${JSON.stringify(legacy)}::jsonb) as requested(id bigint, hash text))`,
+        onlyOriginalSource,
+      ));
+    for (const saved of snapshots) byRevision.set(`${saved.id}:hash:${saved.hash}`, saved.bindings);
+  }
+  const bindings = rows.map(row => byRevision.get(row.mentionRevision === null
+    ? `${row.entryId}:hash:${row.sourceHash}`
+    : `${row.entryId}:${row.mentionRevision}`) ?? []);
+  const people = await publicIdsForBindings(db, bindings);
+  for (const [index, row] of rows.entries()) out.set(row.id, bindTargets(bindings[index], people));
   return out;
 }
 
+async function publicIdsForBindings(db: Db, groups: readonly (readonly SavedMentionBinding[])[]): Promise<Map<string, string>> {
+  const ids = new Set<string>();
+  for (const group of groups) for (const binding of group) if (binding.userId !== null) ids.add(binding.userId);
+  const byId = new Map<string, string>();
+  const all = [...ids];
+  for (let i = 0; i < all.length; i += KEYS_PER_QUERY) {
+    const people = await db.select({ userId: profiles.userId, publicId: profiles.publicId }).from(profiles)
+      .where(inArray(profiles.userId, all.slice(i, i + KEYS_PER_QUERY)));
+    for (const person of people) byId.set(person.userId, person.publicId);
+  }
+  return byId;
+}
+
 export async function targetsForBindings(db: Db, bindings: readonly SavedMentionBinding[]): Promise<MentionTargets> {
-  const ids = [...new Set(bindings.flatMap(binding => binding.userId === null ? [] : [binding.userId]))];
-  const people = ids.length ? await db.select({ userId: profiles.userId, publicId: profiles.publicId }).from(profiles).where(inArray(profiles.userId, ids)) : [];
-  const byId = new Map(people.map(person => [person.userId, person.publicId]));
+  return bindTargets(bindings, await publicIdsForBindings(db, [bindings]));
+}
+
+function bindTargets(bindings: readonly SavedMentionBinding[], byId: ReadonlyMap<string, string>): MentionTargets {
   const targets = new Map<string, MentionTarget>();
   const normalized = new Map<string, MentionTarget | null>();
   for (const binding of bindings) {
@@ -101,20 +155,14 @@ export async function targetsForBindings(db: Db, bindings: readonly SavedMention
   return targets;
 }
 
-export async function storeMentionSnapshot(db: Db, input: { entryId: number; revision: number; sourceHash: string | null; body: string; bindings: SavedMentionBinding[] }): Promise<MentionTargets> {
-  await db.insert(entryMentionSnapshots).values(input);
+export async function storeMentionSnapshot(db: Db, input: { entryId: number; revision: number; sourceHash: string | null; bindings: SavedMentionBinding[] }): Promise<MentionTargets> {
+  // Keep the old NOT NULL column compatible without copying the source.
+  await db.insert(entryMentionSnapshots).values({ ...input, body: "" });
   return targetsForBindings(db, input.bindings);
 }
 
 export async function resolveSavedMentionsFor(db: Db, rows: readonly { id: number; mentionRevision: number }[]): Promise<Map<number, MentionTargets>> {
-  const out = new Map<number, MentionTargets>();
-  if (!rows.length) return out;
-  const snapshots = await db.select().from(entryMentionSnapshots).where(inArray(entryMentionSnapshots.entryId, rows.map(row => row.id)));
-  for (const row of rows) {
-    const saved = snapshots.find(snapshot => snapshot.entryId === row.id && snapshot.revision === row.mentionRevision);
-    out.set(row.id, await targetsForBindings(db, saved?.bindings ?? []));
-  }
-  return out;
+  return resolveTranslationMentionsFor(db, rows.map(row => ({ ...row, entryId: row.id, sourceHash: null })));
 }
 
 // Read the source snapshot with its targets, so a translation cache save can reject an overlapping source edit.
@@ -124,31 +172,55 @@ export async function resolveSourceSnapshotsFor(db: Db, entryIds: readonly numbe
   const rows = await db.select({ id: entries.id, body: entries.body, sourceHash: entries.sourceHash, mentionRevision: entries.mentionRevision, bindings: entryMentionSnapshots.bindings })
     .from(entries).leftJoin(entryMentionSnapshots, and(eq(entryMentionSnapshots.entryId, entries.id), eq(entryMentionSnapshots.revision, entries.mentionRevision)))
     .where(inArray(entries.id, [...entryIds]));
-  for (const row of rows) out.set(row.id, { entryId: row.id, source: row.body, sourceHash: row.sourceHash, mentionRevision: row.mentionRevision, mentions: await targetsForBindings(db, row.bindings ?? []) });
+  const people = await publicIdsForBindings(db, rows.map(row => row.bindings ?? []));
+  for (const row of rows) out.set(row.id, { entryId: row.id, source: row.body, sourceHash: row.sourceHash, mentionRevision: row.mentionRevision, mentions: bindTargets(row.bindings ?? [], people) });
   return out;
 }
 
-// Run while applying migrations, before serving writes. Restarting is idempotent; already frozen revisions never resolve again.
-async function backfillMentionSnapshotsImplementation(db: Db): Promise<number> {
-  return db.transaction(async tx => {
-    await tx.execute(sql`select pg_advisory_xact_lock(2026100301)`);
-    const current = await tx.select({ entryId: entries.id, revision: entries.mentionRevision, body: entries.body, sourceHash: entries.sourceHash }).from(entries);
-    const old = await tx.select({ entryId: entryRevisions.entryId, revision: entryRevisions.mentionRevision, body: entryRevisions.body, title: entryRevisions.title }).from(entryRevisions).where(isNull(entryRevisions.deletedAt));
-    let n = 0;
-    for (const row of [...current, ...old.map(row => ({ ...row, sourceHash: sourceHash(row.title, row.body) }))]) {
-      const [exists] = await tx.select({ revision: entryMentionSnapshots.revision }).from(entryMentionSnapshots).where(and(eq(entryMentionSnapshots.entryId, row.entryId), eq(entryMentionSnapshots.revision, row.revision)));
-      if (exists) continue;
-      await storeMentionSnapshot(tx, { entryId: row.entryId, revision: row.revision, sourceHash: row.sourceHash, body: row.body, bindings: await bindMentionSpellings(tx, row.body) });
-      n++;
-    }
-    return n;
-  });
+// Explicit repair only. Scan identifiers, take the same root -> entry -> history
+// locks as deletion, then read the still-live missing sources in a new statement.
+// No transaction keeps a pre-lock copy of the source or resolves today's handles.
+export async function backfillMentionSnapshots(db: Db): Promise<number> {
+  const missing = (id: typeof entries.id | typeof entryRevisions.entryId, rev: typeof entries.mentionRevision | typeof entryRevisions.mentionRevision) =>
+    notExists(db.select({ one: sql`1` }).from(entryMentionSnapshots)
+      .where(and(eq(entryMentionSnapshots.entryId, id), eq(entryMentionSnapshots.revision, rev))));
+  const missingCurrent = missing(entries.id, entries.mentionRevision);
+  const missingHistory = and(isNull(entryRevisions.deletedAt), missing(entryRevisions.entryId, entryRevisions.mentionRevision));
+  let after = 0, count = 0;
+  for (;;) {
+    const page = await db.select({ id: entries.id, root: entries.threadId }).from(entries)
+      .where(and(gt(entries.id, after), isNull(entries.deletedAt), or(missingCurrent, inArray(entries.id, db.select({ id: entryRevisions.entryId }).from(entryRevisions).where(missingHistory)))))
+      .orderBy(entries.id).limit(100);
+    if (!page.length) return count;
+    after = page[page.length - 1].id;
+    count += await db.transaction(async tx => {
+      const roots = [...new Set(page.map(row => row.root ?? row.id))];
+      const ids = page.map(row => row.id);
+      await tx.select({ id: entries.id }).from(entries).where(inArray(entries.id, roots)).orderBy(entries.id).for("no key update");
+      const live = await tx.select({ id: entries.id }).from(entries)
+        .where(and(inArray(entries.id, ids), isNull(entries.deletedAt))).orderBy(entries.id).for("no key update");
+      const liveIds = live.map(row => row.id);
+      const current = await tx.select({ entryId: entries.id, revision: entries.mentionRevision, body: entries.body, sourceHash: entries.sourceHash }).from(entries)
+        .where(and(inArray(entries.id, liveIds), missingCurrent));
+      const old = await tx.select({ entryId: entryRevisions.entryId, revision: entryRevisions.mentionRevision, body: entryRevisions.body, sourceHash: sql<null>`null` })
+        .from(entryRevisions).where(and(inArray(entryRevisions.entryId, liveIds), missingHistory)).orderBy(entryRevisions.id).for("update");
+      // Historical rows do not record the language used to compute the hash.
+      const sources = [...current, ...old];
+      let inserted = 0;
+      for (let i = 0; i < sources.length; i += 100) {
+        const values = [];
+        for (const { body, ...key } of sources.slice(i, i + 100)) {
+          values.push({ ...key, body: "", bindings: await unresolvedBindings(body) });
+        }
+        const saved = await tx.insert(entryMentionSnapshots).values(values)
+          .onConflictDoNothing().returning({ id: entryMentionSnapshots.entryId });
+        inserted += saved.length;
+      }
+      return inserted;
+    });
+  }
 }
 
 export function bindMentionSpellings(...args: Parameters<typeof bindMentionSpellingsImplementation>): ReturnType<typeof bindMentionSpellingsImplementation> {
   return withMarkdownPersistedRead(() => bindMentionSpellingsImplementation(...args));
-}
-
-export function backfillMentionSnapshots(...args: Parameters<typeof backfillMentionSnapshotsImplementation>): ReturnType<typeof backfillMentionSnapshotsImplementation> {
-  return withMarkdownPersistedRead(() => backfillMentionSnapshotsImplementation(...args));
 }

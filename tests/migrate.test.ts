@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { migrationsFolder } from "~/lib/db/client.server";
 import { explainMigrationError, migrateDatabase, MIGRATE_LOCK_KEY } from "~/lib/db/migrate.server";
-import { apiTokens, mediaUploadTickets, memberSignatures, oauthClient, oauthConsent, profiles, signingChallenges, user } from "~/lib/db/schema";
+import { apiTokens, entries, entryMentionSnapshots, mediaUploadTickets, memberSignatures, oauthClient, oauthConsent, profiles, signingChallenges, user } from "~/lib/db/schema";
 import { addMember, createTestDb } from "./helpers/db";
 import { migrationsBefore, migrationStatements, addHistoricalMember } from "./helpers/migrations";
 import { handleKey } from "~/lib/handles";
@@ -63,6 +63,21 @@ describe.skipIf(!REAL_PG_URL)("pnpm db:migrate on PostgreSQL (TEST_DATABASE_URL)
   const scratch: ScratchDb[] = [];
   afterEach(async () => {
     await Promise.all(scratch.splice(0).map((s) => s.drop()));
+  });
+
+  it("only repairs missing destinations on request and never infers a historical owner", { timeout: 60_000 }, async () => {
+    const s = await createScratchDb();
+    scratch.push(s);
+    const db = await s.open();
+    await addMember(db, "reader", "reader");
+    await db.insert(entries).values({ kind: "topic", authorId: "reader", body: "Hello @reader", lang: "en" });
+    const config = { kind: "pg" as const, url: s.url };
+    await migrateDatabase(config);
+    expect(await db.select().from(entryMentionSnapshots)).toEqual([]);
+    await migrateDatabase(config, { repairMissingMentions: true });
+    expect(await db.select().from(entryMentionSnapshots)).toMatchObject([
+      { body: "", bindings: [{ spelling: "@reader", prefix: null, userId: null }] },
+    ]);
   });
 
   async function appliedMigrations(url: string): Promise<number> {

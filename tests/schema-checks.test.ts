@@ -41,7 +41,7 @@ describe("enum CHECK constraints", () => {
     const { db, topicId } = await setup();
     await rejects(() => db.insert(entries).values(entryValues({ kind: "comment" })), "entries_kind_check");
     for (const lang of ["xx", "not-a-language", "other!"]) {
-      await rejects(() => db.insert(entries).values(entryValues({ lang })), "entries_lang_check");
+      await rejects(() => db.insert(entries).values(entryValues({ lang })), "entries_lang_fk");
     }
     for (const lang of SOURCE_LANGS) {
       await db.insert(entries).values(entryValues({ lang }));
@@ -55,12 +55,12 @@ describe("enum CHECK constraints", () => {
     await rejects(() => db.insert(entries).values(entryValues({ via: "sms" })), "entries_via_check");
     await db.insert(entries).values(entryValues({ lang: "zh-Hant", aiAssistance: "coauthor", via: "api" }));
 
-    await rejects(() => db.update(profiles).set({ homeArea: "xx" }), "profiles_home_area_check");
+    await rejects(() => db.update(profiles).set({ homeArea: "xx" }), "profiles_home_area_fk");
     await db.update(profiles).set({ homeArea: "other" });
 
     await rejects(() => db.insert(translations).values(translationValues(topicId, { field: "summary" })), "translations_field_check");
-    await rejects(() => db.insert(translations).values(translationValues(topicId, { lang: "ja-JP" })), "translations_lang_check");
-    await rejects(() => db.insert(translations).values(translationValues(topicId, { lang: "other" })), "translations_lang_check");
+    await rejects(() => db.insert(translations).values(translationValues(topicId, { lang: "ja-JP" })), "translations_lang_fk");
+    await rejects(() => db.insert(translations).values(translationValues(topicId, { lang: "other" })), "translations_lang_fk");
     await rejects(() => db.insert(translations).values(translationValues(topicId, { kind: "draft" })), "translations_kind_check");
     // Author translations, kind author, were removed in migration 0042.
     await rejects(() => db.insert(translations).values(translationValues(topicId, { kind: "author" })), "translations_kind_check");
@@ -86,7 +86,7 @@ describe("enum CHECK constraints", () => {
     await rejects(() => db.insert(reports).values({ entryId: topicId, reporterId: "u2", reason: "spam", status: "closed" }), "reports_status_check");
     await db.insert(reports).values({ entryId: topicId, reporterId: "u2", reason: "spam" });
     await rejects(() => db.insert(reports).values({ entryId: topicId, reporterId: "u2", reason: "other" }), "reports_entry_reporter_unique");
-    await rejects(() => db.insert(moderationActions).values({ action: "ban", reason: "spam", actorId: "u2", targetEntryId: topicId }), "moderation_actions_action_check");
+    await rejects(() => db.insert(moderationActions).values({ action: "ban", reason: "spam", actorId: "u2", targetEntryId: topicId }), "moderation_actions_allowed_fk");
     await rejects(() => db.insert(moderationActions).values({ action: "hide", reason: "rude", actorId: "u2", targetEntryId: topicId }), "moderation_actions_reason_check");
     // Suspensions always have an expiry.
     await rejects(() => db.insert(moderationActions).values({ action: "suspend", reason: "spam", actorId: "u2", targetUserId: "u1" }), "moderation_actions_suspend_until_check");
@@ -95,12 +95,12 @@ describe("enum CHECK constraints", () => {
     // Post actions always require a post; member actions always require a member.
     for (const action of ["hide", "unhide", "delete", "restore", "dismiss_report"]) {
       await rejects(() => db.insert(moderationActions).values({ action, reason: "spam", actorId: "u2" }), "moderation_actions_target_check");
-      await rejects(() => db.insert(moderationActions).values({ action, reason: "spam", actorId: "u2", targetUserId: "u1" }), "moderation_actions_target_check");
+      await rejects(() => db.insert(moderationActions).values({ action, reason: "spam", actorId: "u2", targetUserId: "u1" }), "moderation_actions_allowed_fk");
       await db.insert(moderationActions).values({ action, reason: "spam", actorId: "u2", targetEntryId: topicId });
     }
     for (const action of ["suspend", "unsuspend"]) {
       await rejects(() => db.insert(moderationActions).values({ action, reason: "spam", actorId: "u2", until: new Date() }), "moderation_actions_target_check");
-      await rejects(() => db.insert(moderationActions).values({ action, reason: "spam", actorId: "u2", targetEntryId: topicId, until: new Date() }), "moderation_actions_target_check");
+      await rejects(() => db.insert(moderationActions).values({ action, reason: "spam", actorId: "u2", targetEntryId: topicId, until: new Date() }), "moderation_actions_allowed_fk");
     }
     await db.insert(moderationActions).values({ action: "unsuspend", reason: "spam", actorId: "u2", targetUserId: "u1" });
   });

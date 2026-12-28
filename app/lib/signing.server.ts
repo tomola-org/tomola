@@ -319,7 +319,7 @@ async function prepareEntryRender<T>(db: Db, userId: string, operation: WriteOpe
     const [entry] = await db.select().from(entries).where(and(eq(entries.id, id!), eq(entries.authorId, userId)));
     if (entry) {
       const raw = readEntryForm(form);
-      const previous = await readMentionBindings(db, entry.id, entry.mentionRevision);
+      const previous = await readMentionBindings(db, entry.id, entry.mentionRevision, entry.body);
       if (!await checkBodyBudget(raw.body, userId)) return withEntryRender(db, { kind: entry.kind as "topic" | "reply", id: entry.id, body: raw.body, lang: raw.lang || entry.lang, previous }, run, userId);
     }
   }

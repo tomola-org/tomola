@@ -1,3 +1,4 @@
+import { migrateWithdrawnNushiCopies } from "./migrate-nushi.server";
 import fs from "node:fs";
 import path from "node:path";
 import { PGlite, type PGliteOptions } from "@electric-sql/pglite";
@@ -97,7 +98,7 @@ export async function openPglite(dataDir?: string, opts: { migrate?: boolean } =
       // Migration 0047 likewise refuses to delete the old votes (which meant agreement) unless the session setting is on; TOMOLA_ALLOW_VOTE_DELETE=1 sets it for development PGlite data.
       if (process.env.TOMOLA_ALLOW_VOTE_DELETE?.trim() === "1") await client.exec("SET tomola.allow_vote_delete = 'on'");
       await migratePglite(db, { migrationsFolder: migrationsFolder() });
-      await (await import("~/lib/mentions.server")).backfillMentionSnapshots(db);
+      await migrateWithdrawnNushiCopies(db);
     }
     const opened = client;
     return { db, close: async () => {

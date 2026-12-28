@@ -28,10 +28,10 @@ export function toDistributionView(d: Distribution): DistributionView {
 // /stance fetcher response: a saved choice, a conflict, a consent step, or a refusal. Include a distribution only when a stance is chosen.
 // at: the server time (ISO) at which the response was made; pickDistribution compares it with the as_of of a distribution the page loaded later.
 export type StanceResponse =
-  | { ok: true; questionId: number; position: Position | null; version: number; distribution: DistributionView | null; at: string }
-  | { ok: false; error: "conflict"; questionId: number; position: Position | null; version: number; distribution: DistributionView | null; at: string }
-  | { ok: false; error: "consent_required"; questionId: number; position: Position; consentHref: string; questionSourceHash: string; questionView: string }
-  | { ok: false; error: "question_changed" | "rate_limited" | "not_found" | "not_a_question" | "hidden" | "bad_request" };
+  | { ok: true; questionId: number; position: Position | null; version: number; stanceToken: string; distribution: DistributionView | null; at: string }
+  | { ok: false; error: "conflict"; questionId: number; position: Position | null; version: number; stanceToken: string; distribution: DistributionView | null; at: string }
+  | { ok: false; error: "consent_required"; questionId: number; position: Position; stanceToken: string; consentHref: string; questionSourceHash: string; questionView: string }
+  | { ok: false; error: "reload" | "question_changed" | "rate_limited" | "not_found" | "not_a_question" | "hidden" | "bad_request" };
 
 // Which distribution a stance panel shows: the one from the member's latest /stance response (`latest`), or the one the page loader handed over (`loaderDistribution`).
 // The newer one wins. The response is newer unless the loader read the distribution after the response was made (`asOf` later than `latest.at`): after "choose, withdraw,

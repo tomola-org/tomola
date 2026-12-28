@@ -2,6 +2,7 @@ import { and, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { AI_ASSISTANCE, type AiAssistance } from "~/lib/ai-assistance";
 import type { Db } from "~/lib/db/client.server";
+import { currentEmbedding } from "./embeddings.server";
 import { divergences, entries, entryEmbeddings, translations } from "~/lib/db/schema";
 import { AREAS, LANGS, type Area, type Lang } from "~/lib/languages";
 import { FLAG_JUDGED } from "~/lib/llm/flags";
@@ -152,7 +153,7 @@ export async function diversityByAreaMonth(db: Db, opts: { model: string; now?: 
     .from(entryEmbeddings)
     .innerJoin(entries, eq(entries.id, entryEmbeddings.entryId))
     .innerJoin(rootTopic, rootTopicOn())
-    .where(and(eq(entryEmbeddings.model, opts.model), visibleWithTopic(), isNotNull(entries.authorArea), gte(entries.createdAt, since)))
+    .where(and(currentEmbedding(opts.model), visibleWithTopic(), isNotNull(entries.authorArea), gte(entries.createdAt, since)))
     .groupBy(entries.authorArea, month)
     .having(sql`count(*) >= ${MIN_DIVERSITY_ENTRIES}`);
   const areaIndex = (a: string) => AREAS.indexOf(a as Area);
