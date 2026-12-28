@@ -48,7 +48,8 @@ async function reply(page: Page, body: string, messages: typeof en) {
   const form = page.locator("form", { has: page.getByRole("button", { name: messages.submit_reply, exact: true }) });
   await waitForFormReady(form);
   await form.locator("textarea[name='body']").fill(body);
-  await form.getByRole("button", { name: messages.submit_reply, exact: true }).click();
+  // A translation that arrives during a click can move the button from under the pointer, so send with the keyboard.
+  await form.getByRole("button", { name: messages.submit_reply, exact: true }).press("Enter");
   await expect(page).toHaveURL(url => url.pathname === `/t/${topicId}` && /^[1-9]\d*$/.test(url.searchParams.get("posted") ?? "") && url.hash === `#c-${url.searchParams.get("posted")}`);
   await expect(page.locator("#replies")).toContainText(body);
 }

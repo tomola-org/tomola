@@ -1,11 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { test } from "./editor-fixture";
-import { captureScreenshot, clientHeaders, enMessages as m, openUserMenu, reverifyWithEmailCode, state, useMember, waitForClientRoute } from "./helpers";
+import { captureScreenshot, clientHeaders, enMessages as m, loginWithMagicLink, openUserMenu, reverifyWithEmailCode, state, useMember, waitForClientRoute } from "./helpers";
 import { addSettingsPasskey, enablePasskeyAuthenticator } from "./passkey-helper";
 
 const clock = () => path.join(state().dir, "server-clock.txt");
+
+// Registering a passkey needs a login from the last ten minutes. The prepared logins are older than that late in a long run.
+async function signInNow(page: Page, email: string) {
+  await page.goto("/login");
+  await loginWithMagicLink(page, email);
+  await expect(page.locator("[data-member-menu-trigger]")).toBeVisible();
+}
 
 for (const target of ["home", "settings"] as const) {
   test(`passkey return to ${target} focuses registration when automatic creation is refused`, async ({ browser }) => {
@@ -81,7 +88,8 @@ for (const condition of ["stale", "deferred", "existing"] as const) {
     try {
       const page = await context.newPage();
       await enablePasskeyAuthenticator(page);
-      await useMember(page, `pkreturn_${condition}@example.com`);
+      if (condition === "existing") await signInNow(page, `pkreturn_${condition}@example.com`);
+      else await useMember(page, `pkreturn_${condition}@example.com`);
       await waitForClientRoute(page);
       if (condition === "deferred") {
         await page.getByRole("button", { name: m.passkey_prompt_later, exact: true }).click();
@@ -118,7 +126,7 @@ test("dismissing the home notice while the return loads prevents registration", 
   try {
     const page = await context.newPage();
     await enablePasskeyAuthenticator(page);
-    await useMember(page, "pkreturn_defer_loading@example.com");
+    await signInNow(page, "pkreturn_defer_loading@example.com");
     await waitForClientRoute(page);
     let loading!: () => void;
     const started = new Promise<void>(resolve => { loading = resolve; });
