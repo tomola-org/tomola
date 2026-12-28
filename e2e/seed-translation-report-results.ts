@@ -15,7 +15,7 @@ export async function seedTranslationReportResults(db: Db, dir: string) {
     const base = new Date("2025-01-01T00:00:00Z");
     const topic = await createTopic(db, author.id, { lang: "ja", title, body: "誤訳の結果を読むための専用の話題。" }, { now: base });
     if (!topic.ok) throw new Error(topic.error);
-    await db.insert(entries).values(Array.from({ length: REPLIES_PER_PAGE }, (_, i) => ({ kind: "reply", threadId: topic.id, parentId: topic.id, authorId: author.id, lang: "ja", body: `順番を保つ返信 ${i}`, createdAt: new Date(base.getTime() + i + 1) })));
+    await db.insert(entries).values(Array.from({ length: REPLIES_PER_PAGE }, (_, i) => ({ kind: "reply", threadId: topic.id, authorId: author.id, lang: "ja", body: `順番を保つ返信 ${i}`, createdAt: new Date(base.getTime() + i + 1) })));
     const reply = await createReply(db, author.id, topic.id, { lang: "ja", body: `報告する返信 ${size}` }, { now: new Date(base.getTime() + REPLIES_PER_PAGE + 1) });
     if (!reply.ok) throw new Error(reply.error);
     for (const id of [topic.id, reply.id]) {
