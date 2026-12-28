@@ -65,7 +65,7 @@ function run(url: string, data: Journal, applied?: number) {
   }
 }
 
-it.skipIf(!REAL_PG_URL)("replays only known erasures on a fenced restore and never advances across an unsafe decision", async context => {
+it.skipIf(!REAL_PG_URL)("replays only known erasures on a fenced restore and never advances across an unsafe decision", { tags: ["postgres"], timeout: 120_000 }, async context => {
   const server = new pg.Client({ connectionString: REAL_PG_URL });
   await server.connect();
   try {
@@ -91,7 +91,7 @@ it.skipIf(!REAL_PG_URL)("replays only known erasures on a fenced restore and nev
         authorId: "member", lang: "en", kind: "topic", title: "Original", body, asksStance: true,
       }))).returning({ id: schema.entries.id });
       const [history, current, remove, purge, other] = ids.map(row => row.id);
-      for (const id of [history, current, purge]) {
+      for (const id of [history, purge]) {
         await client.query("insert into entry_revisions(entry_id,title,body,editor_id) select id,title,body,author_id from entries where id=$1", [id]);
         await client.query("update entries set body='edited',mention_revision=1 where id=$1", [id]);
       }
@@ -121,6 +121,7 @@ it.skipIf(!REAL_PG_URL)("replays only known erasures on a fenced restore and nev
         ["delete-post", await target(purge)], ["purge-post", await target(purge)], ["withdraw", await version(purge, true)],
         ["erase-stance", await target(history, "stance")]);
       const attempt: [Receipt["kind"], string] = ["delete-post", await target(other)];
+      const ambiguous = journal(attempt, ["change-source", await target(history)], ["withdraw", await version(history, true)]);
       const erase: [Receipt["kind"], string] = ["erase-stance", await target(history, "stance")];
       run(dbUrl, log); // another connection
       await server.query(`alter database ${name} connection limit -1`);
@@ -144,12 +145,13 @@ it.skipIf(!REAL_PG_URL)("replays only known erasures on a fenced restore and nev
       client = await connect();
       await client.query("update erasure.cursor set cluster_id=1");
       await client.query("insert into evidence.access(reviewer,cleaner) values (100,101)");
-      await client.query("insert into evidence.withdrawn select id,entry_id,'{}'::jsonb from entry_revisions where entry_id=$1", [current]);
+      await client.query("insert into evidence.withdrawn select id,entry_id,'{}'::jsonb from entry_revisions where entry_id=$1", [history]);
       await client.end();
       run(dbUrl, log);
       client = await connect();
       await client.query("delete from evidence.withdrawn");
       await client.end();
+      run(dbUrl, ambiguous);
       run(dbUrl, journal(attempt, ["release", randomUUID()]));
       run(dbUrl, journal(["change-source", attempt[1]]));
       run(dbUrl, journal(attempt, ["leave-delete", randomUUID()]));
@@ -166,7 +168,7 @@ it.skipIf(!REAL_PG_URL)("replays only known erasures on a fenced restore and nev
       expect(await post(purge)).toEqual({ body: "", deleted_at: new Date(at) });
       expect(await post(other)).toEqual({ body: "other", deleted_at: null });
       const revisions = (await client.query("select entry_id::int,body from entry_revisions order by entry_id")).rows;
-      expect(revisions).toEqual([{ entry_id: history, body: "" }, { entry_id: current, body: "current" }]);
+      expect(revisions).toEqual([{ entry_id: history, body: "" }]);
       for (const table of ["stances", "stance_changes"]) {
         expect((await client.query(`select question_id::int from ${table}`)).rows).toEqual([{ question_id: other }]);
       }
@@ -178,4 +180,4 @@ it.skipIf(!REAL_PG_URL)("replays only known erasures on a fenced restore and nev
   } finally {
     await server.end();
   }
-}, 120_000);
+});

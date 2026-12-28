@@ -47,7 +47,12 @@ export async function pruneUnusedClients(db: Db, now = new Date(), results?: Ret
 // A refresh token that was just rotated keeps its answer for a short grace period so a repeated request gets the same result. Once the period is over the stored answer
 // (which holds the live refresh token) has no use: empty it, so it does not stay in the database until the next rotation.
 export async function pruneRotationReplays(db: Db, now = new Date(), results?: RetentionResults): Promise<number> {
-  const condition = and(isNotNull(oauthRefreshToken.rotationReplayResponse), lt(oauthRefreshToken.rotationReplayExpiresAt, now))!;
+  // The isolated cleanup login can test for an expired response by ID.
+  // The cached response itself can contain a credential.
+  const present = process.env.TOMOLA_PROCESS === "cleaner"
+    ? sql<boolean>`runtime_guard.has_expired_replay(${oauthRefreshToken.id})`
+    : isNotNull(oauthRefreshToken.rotationReplayResponse);
+  const condition = and(present, lt(oauthRefreshToken.rotationReplayExpiresAt, now))!;
   const result = await drainRetentionBatches(db, "oauth_rotation_replays", async tx => {
     // Never wait for token issuance or family invalidation while holding other token rows.
     const rows = await tx.select({ id: oauthRefreshToken.id }).from(oauthRefreshToken)

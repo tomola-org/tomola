@@ -138,6 +138,15 @@ async function prepare(client: pg.Client, events: Receipt[]) {
   for (const post of posts.values()) {
     check(!post.changes || post.current || post.remove || post.purge);
     check(!post.deleted || post.purge);
+    // Clearing the restored current source marks every version as erased.
+    // Preserve unrelated historical versions by refusing an ambiguous replay.
+    if (post.current && !post.purge) {
+      const retained = await client.query(`
+        select from revision_control.entry_versions where entry_id = $1
+          and history_id is not null and not erased and history_id <> all($2::bigint[]) limit 1`,
+      [post.id, [...post.history.keys()]]);
+      check(retained.rowCount === 0);
+    }
   }
   return { posts, stances };
 }
