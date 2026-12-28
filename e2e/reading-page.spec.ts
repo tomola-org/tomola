@@ -151,23 +151,29 @@ test("long originals and translations stay readable at desktop and phone widths"
     expect(new URL(targetHref!, page.url()).search).toBe(new URL(page.url()).search);
     expect(await textarea.inputValue()).toContain(formatMessage(en.quote_source_original, { language: en.language_name_en }));
     // Moving within the page reads nothing again and keeps the draft and its target.
+    const narrow = page.viewportSize()!;
+    await page.setViewportSize({ width: 1366, height: 900 });
+    const rail = page.locator(".reading-toc-sidebar");
+    const contents = rail.getByRole("navigation", { name: en.reading_toc });
     const draftBeforeMove = await textarea.inputValue();
+    const isRead = (request: Request) => request.method() === "GET" && new URL(request.url()).pathname === `/t/${f.topicId}.data`;
     const reads: string[] = [];
-    const recordReads = (request: Request) => { if (new URL(request.url()).pathname === `/t/${f.topicId}.data`) reads.push(request.url()); };
+    const recordReads = (request: Request) => { if (isRead(request)) reads.push(request.url()); };
     page.on("request", recordReads);
     await form.getByRole("link", { name: en.reply_target_link, exact: true }).click();
     await expect.poll(() => new URL(page.url()).hash).toBe(`#c-${f.replyId}`);
-    const contents = page.getByRole("navigation", { name: en.reading_toc });
-    if (await contents.locator("summary").isVisible()) await contents.locator("summary").click();
     await contents.getByRole("link").nth(1).click();
     await expect.poll(() => new URL(page.url()).hash).toBe(await contents.getByRole("link").nth(1).getAttribute("href"));
     await contents.getByRole("link").first().click();
     await expect.poll(() => new URL(page.url()).hash).toBe("");
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+    await rail.getByRole("link", { name: en.reply_write_title, exact: true }).click();
+    await expect.poll(() => new URL(page.url()).hash).toBe("#reply");
     await expect(textarea).toHaveValue(draftBeforeMove);
     await expect(form.locator('input[name="parentId"]')).toHaveValue(String(f.replyId));
     expect(reads).toEqual([]);
     page.off("request", recordReads);
+    await page.setViewportSize(narrow);
     // Quoting the topic again preserves the selected reply target.
     await selectPassage(page, body, 40);
     await page.getByRole("button", { name: en.quote_reply, exact: true }).click();
@@ -224,6 +230,24 @@ test("long originals and translations stay readable at desktop and phone widths"
     await expect(posted.getByRole("link", { name: messagePattern(en.reply_parent_link, { handle: /[a-z0-9_]+/ }), exact: true })).toHaveCount(0);
     await expect(posted.locator("blockquote").first()).toContainText(passage);
     await expect(form.locator('textarea[name="body"]')).toBeEmpty();
+    // The title must not discard the read that follows a save: its result would never appear.
+    await page.setViewportSize({ width: 1366, height: 900 });
+    let answer!: () => void;
+    const held = new Promise<void>(resolve => { answer = resolve; });
+    const holdRead = async (route: Route) => {
+      if (isRead(route.request())) await held;
+      await route.continue().catch(() => {});
+    };
+    const topicData = (url: URL) => url.pathname === `/t/${f.topicId}.data`;
+    await page.route(topicData, holdRead);
+    const read = page.waitForRequest(isRead);
+    await rail.getByRole("button", { name: en.saved_add, exact: true }).click();
+    await read;
+    await contents.getByRole("link").first().click();
+    answer();
+    await expect(rail.getByRole("button", { name: en.saved_remove, exact: true })).toBeVisible();
+    await expect.poll(() => new URL(page.url()).hash).toBe("");
+    await page.unroute(topicData, holdRead);
     await page.goto(`/t/${f.placeholderId}`);
     await expect(page.getByText(en.entry_hidden_placeholder, { exact: true })).toBeVisible();
     await expect(page.locator("[data-reading-body]")).toHaveCount(0);

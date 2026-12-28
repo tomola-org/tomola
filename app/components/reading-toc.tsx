@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type RefObject, type ReactNode } from "react";
-import { Link, useLocation } from "react-router";
+import { useContext, useEffect, useRef, useState, type MouseEvent, type RefObject, type ReactNode } from "react";
+import { Link, UNSAFE_DataRouterContext, useLocation, useNavigate } from "react-router";
 import { pathWithoutNoticeParams } from "~/lib/notice-params";
 import type { ReadingInfo } from "~/lib/reading";
 import { m } from "~/paraglide/messages.js";
@@ -7,6 +7,9 @@ import { m } from "~/paraglide/messages.js";
 export function ReadingToc({ title, headings, lang, bodyRef, actions, actionMenu }: { title: { text: string; lang: string }; headings: ReadingInfo["headings"]; lang: string; bodyRef: RefObject<HTMLDivElement | null>; actions?: ReactNode; actionMenu?: ReactNode }) {
   const sidebar = useRef<HTMLDivElement>(null);
   const { pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
+  const start = pathWithoutNoticeParams(pathname, search);
   // The heading being read, "" for the part above the first heading, or null while the side column is not shown.
   const [current, setCurrent] = useState<string | null>(null);
   useEffect(() => {
@@ -63,11 +66,19 @@ export function ReadingToc({ title, headings, lang, bodyRef, actions, actionMenu
   }, [current, headings]);
   const hasHeadings = headings.length >= 3;
   if (!hasHeadings && !actions) return null;
+  // Moving to the start replaces a read or a submission still under way, so let the page be read again then; otherwise its result would never appear.
+  function toStart(event: MouseEvent) {
+    if (!router || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const { navigation, revalidation, fetchers } = router.state;
+    if (navigation.state === "idle" && revalidation === "idle" && ![...fetchers.values()].some(fetcher => fetcher.state !== "idle")) return;
+    event.preventDefault();
+    void navigate(start, { replace: !hash });
+  }
   const links = (fixed = false) => (
     <ol dir="auto" lang={lang} className="space-y-2">
-      {/* The way back to the start, and to the address without a section. Nothing on the page is read again, so unsent writing stays. */}
+      {/* The way back to the start, and to the address without a section. The page is not read again. */}
       <li>
-        <Link to={pathWithoutNoticeParams(pathname, search)} defaultShouldRevalidate={false} dir="auto" lang={title.lang} aria-current={fixed && current === "" ? "location" : undefined} className={fixed ? "reading-toc-link" : "underline [overflow-wrap:anywhere]"}>{title.text}</Link>
+        <Link to={start} defaultShouldRevalidate={false} onClick={toStart} dir="auto" lang={title.lang} aria-current={fixed && current === "" ? "location" : undefined} className={fixed ? "reading-toc-link" : "underline [overflow-wrap:anywhere]"}>{title.text}</Link>
       </li>
       {headings.map(heading => (
         <li key={heading.id} className={heading.depth === 3 ? "reading-toc-sub ps-5" : undefined}>

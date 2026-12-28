@@ -5,6 +5,9 @@ import { SaveButton } from "~/components/save-button";
 import type { SourceLang } from "~/lib/languages";
 import { m } from "~/paraglide/messages.js";
 
+// Going back to the form does not change which post is being answered; the other links to #reply choose it.
+export const KEEP_REPLY_TARGET = { keepReplyTarget: true };
+
 type OpenAndShareProps = { topicId: number; originalLang: SourceLang; readingLang: SourceLang; siteOrigin: string; mdUrl: string; mdPath: string; reader: boolean };
 
 function OpenAndShare({ topicId, originalLang, readingLang, siteOrigin, mdUrl, mdPath, reader, inline = false }: OpenAndShareProps & { inline?: boolean }) {
@@ -29,6 +32,6 @@ export function TopicActions({ topicId, saved, returnTo, canReply = false, ...op
       <OpenAndShare topicId={topicId} {...openAndShare} />
     </div>
     {save}
-    {canReply && <Link to={`${returnTo}#reply`} className="ui-meta underline">{m.reply_write_title()}</Link>}
+    {canReply && <Link to={`${returnTo}#reply`} state={KEEP_REPLY_TARGET} className="ui-meta underline">{m.reply_write_title()}</Link>}
   </div>;
 }

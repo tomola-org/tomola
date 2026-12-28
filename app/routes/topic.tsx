@@ -705,11 +705,12 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
     if (replyAccepted) startTransition(() => setClearedReply(postedReply));
   }, [postedReply, replyAccepted]);
   const replyFailed = actionData?.intent === "reply" && Boolean(actionData.error);
-  // A real navigation replaces the target, including clearing it on the same URL (a move to #reply).
+  // A real navigation replaces the target, and so does a link to #reply that chooses it on the same URL.
   // Refused replies, fetcher revalidation and other moves within the page, which read nothing again, preserve the target chosen by quoting.
   const previousData = useRef(loaderData);
   const resetReplyTarget = useEffectEvent(() => {
-    if ((previousData.current === loaderData && location.hash !== "#reply") || replyFailed || replyTarget === loaderData.replyTarget) return;
+    const movedWithin = previousData.current === loaderData && (location.hash !== "#reply" || location.state?.keepReplyTarget);
+    if (movedWithin || replyFailed || replyTarget === loaderData.replyTarget) return;
     startTransition(() => setReplyTarget(loaderData.replyTarget));
   });
   useEffect(() => {
