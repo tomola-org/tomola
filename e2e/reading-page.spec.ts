@@ -59,16 +59,24 @@ test("long originals and translations stay readable at desktop and phone widths"
         await expect(topic.locator("[data-reading-time]")).toBeVisible();
         await expect(toc).toHaveCount(1);
         if (await toc.locator("summary").isVisible() && !(await toc.locator("details").evaluate(details => (details as HTMLDetailsElement).open))) await toc.locator("summary").click();
-        const first = toc.getByRole("link").first();
+        const links = toc.getByRole("link");
+        const start = links.first();
+        await expect(start).toHaveText(await topic.getByRole("heading", { level: 1 }).innerText());
+        const first = links.nth(1);
         await expect(first).toBeVisible();
-        const visible = toc.getByRole("link");
         const expectedHeading = await body.locator("h2").first().innerText();
         await expect(first).toHaveText(expectedHeading);
         const href = await first.getAttribute("href");
         await first.click();
         expect(new URL(page.url()).hash).toBe(href);
         await expect(body.locator(href!)).toBeInViewport();
-        expect(await visible.count()).toBe(6);
+        // The title leads back to the start and to the address without a section, keeping the version being read.
+        const { pathname, search } = new URL(page.url());
+        await start.click();
+        await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+        await expect(page).toHaveURL(url => url.href === `${url.origin}${pathname}${search}`);
+        await expect(body).toHaveAttribute("lang", version === "original" ? "ja" : "en");
+        expect(await links.count()).toBe(7);
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
         if (process.env.E2E_EVIDENCE_DIR) {
           fs.mkdirSync(process.env.E2E_EVIDENCE_DIR, { recursive: true });
@@ -142,6 +150,24 @@ test("long originals and translations stay readable at desktop and phone widths"
     const targetHref = await form.getByRole("link", { name: en.reply_target_link, exact: true }).getAttribute("href");
     expect(new URL(targetHref!, page.url()).search).toBe(new URL(page.url()).search);
     expect(await textarea.inputValue()).toContain(formatMessage(en.quote_source_original, { language: en.language_name_en }));
+    // Moving within the page reads nothing again and keeps the draft and its target.
+    const draftBeforeMove = await textarea.inputValue();
+    const reads: string[] = [];
+    const recordReads = (request: Request) => { if (new URL(request.url()).pathname === `/t/${f.topicId}.data`) reads.push(request.url()); };
+    page.on("request", recordReads);
+    await form.getByRole("link", { name: en.reply_target_link, exact: true }).click();
+    await expect.poll(() => new URL(page.url()).hash).toBe(`#c-${f.replyId}`);
+    const contents = page.getByRole("navigation", { name: en.reading_toc });
+    if (await contents.locator("summary").isVisible()) await contents.locator("summary").click();
+    await contents.getByRole("link").nth(1).click();
+    await expect.poll(() => new URL(page.url()).hash).toBe(await contents.getByRole("link").nth(1).getAttribute("href"));
+    await contents.getByRole("link").first().click();
+    await expect.poll(() => new URL(page.url()).hash).toBe("");
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+    await expect(textarea).toHaveValue(draftBeforeMove);
+    await expect(form.locator('input[name="parentId"]')).toHaveValue(String(f.replyId));
+    expect(reads).toEqual([]);
+    page.off("request", recordReads);
     // Quoting the topic again preserves the selected reply target.
     await selectPassage(page, body, 40);
     await page.getByRole("button", { name: en.quote_reply, exact: true }).click();
@@ -217,10 +243,15 @@ test("public and no-JavaScript readers retain contents links and never get quote
       await page.goto(`/t/${f.topicId}?orig=${f.topicId}&lang=en`);
       const toc = page.getByRole("navigation", { name: en.reading_toc });
       await toc.locator("summary").click();
-      const href = await toc.getByRole("link").first().getAttribute("href");
-      await toc.getByRole("link").first().click();
+      const address = page.url();
+      const href = await toc.getByRole("link").nth(1).getAttribute("href");
+      await toc.getByRole("link").nth(1).click();
       expect(new URL(page.url()).hash).toBe(href);
       await expect(page.locator(href!)).toBeInViewport();
+      // Without scripts, the browser reads the page again and the list is folded.
+      await toc.getByRole("link").first().click();
+      await expect(page).toHaveURL(address);
+      await expect.poll(() => page.getByRole("heading", { level: 1 }).evaluate(heading => heading.getBoundingClientRect().top)).toBeGreaterThan(0);
       await readTopicTranslation(page.locator(`#p-${f.topicId}`));
       await expect(page.locator("[data-reading-body]")).toHaveAttribute("lang", "en");
       await expect(page.locator("[data-quote-entry]")).toHaveCount(0);

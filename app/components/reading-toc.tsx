@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type RefObject, type ReactNode } from "react";
+import { Link, useLocation } from "react-router";
+import { pathWithoutNoticeParams } from "~/lib/notice-params";
 import type { ReadingInfo } from "~/lib/reading";
 import { m } from "~/paraglide/messages.js";
 
-export function ReadingToc({ headings, lang, bodyRef, actions, actionMenu }: { headings: ReadingInfo["headings"]; lang: string; bodyRef: RefObject<HTMLDivElement | null>; actions?: ReactNode; actionMenu?: ReactNode }) {
+export function ReadingToc({ title, headings, lang, bodyRef, actions, actionMenu }: { title: { text: string; lang: string }; headings: ReadingInfo["headings"]; lang: string; bodyRef: RefObject<HTMLDivElement | null>; actions?: ReactNode; actionMenu?: ReactNode }) {
   const sidebar = useRef<HTMLDivElement>(null);
+  const { pathname, search, hash } = useLocation();
+  // The heading being read, "" for the part above the first heading, or null while the side column is not shown.
   const [current, setCurrent] = useState<string | null>(null);
   useEffect(() => {
     if (headings.length < 3 || !bodyRef.current) return;
@@ -14,14 +18,14 @@ export function ReadingToc({ headings, lang, bodyRef, actions, actionMenu }: { h
       // Match the existing anchor landing position, including a small rounding tolerance.
       const first = elements.find(element => element !== null);
       const edge = first ? parseFloat(getComputedStyle(first).scrollMarginTop) || 0 : 0;
-      let active: string | null = null;
+      let active = "";
       for (const element of elements) {
         if (element && element.getBoundingClientRect().top <= edge + 1) active = element.id;
       }
       // A fragment can land below the top edge when the page cannot scroll any farther.
       // Honor that visible destination without moving the page beyond its natural limit.
       if (scrollY + innerHeight >= document.documentElement.scrollHeight - 1) {
-        const destination = elements.find(element => element && `#${element.id}` === location.hash);
+        const destination = elements.find(element => element && `#${element.id}` === hash);
         const top = destination?.getBoundingClientRect().top ?? -Infinity;
         if (destination && top > edge + 1 && top < innerHeight) active = destination.id;
       }
@@ -33,7 +37,6 @@ export function ReadingToc({ headings, lang, bodyRef, actions, actionMenu }: { h
     update();
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
-    window.addEventListener("hashchange", schedule);
     const resize = new ResizeObserver(schedule);
     resize.observe(bodyRef.current);
     return () => {
@@ -41,9 +44,8 @@ export function ReadingToc({ headings, lang, bodyRef, actions, actionMenu }: { h
       resize.disconnect();
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
-      window.removeEventListener("hashchange", schedule);
     };
-  }, [headings, bodyRef]);
+  }, [headings, bodyRef, hash]);
   useEffect(() => {
     function reveal() {
       const panel = sidebar.current?.querySelector("nav");
@@ -63,6 +65,10 @@ export function ReadingToc({ headings, lang, bodyRef, actions, actionMenu }: { h
   if (!hasHeadings && !actions) return null;
   const links = (fixed = false) => (
     <ol dir="auto" lang={lang} className="space-y-2">
+      {/* The way back to the start, and to the address without a section. Nothing on the page is read again, so unsent writing stays. */}
+      <li>
+        <Link to={pathWithoutNoticeParams(pathname, search)} defaultShouldRevalidate={false} dir="auto" lang={title.lang} aria-current={fixed && current === "" ? "location" : undefined} className={fixed ? "reading-toc-link" : "underline [overflow-wrap:anywhere]"}>{title.text}</Link>
+      </li>
       {headings.map(heading => (
         <li key={heading.id} className={heading.depth === 3 ? "reading-toc-sub ps-5" : undefined}>
           <a href={`#${heading.id}`} aria-current={fixed && heading.id === current ? "location" : undefined} className={fixed ? "reading-toc-link" : "underline [overflow-wrap:anywhere]"}>{heading.text}</a>

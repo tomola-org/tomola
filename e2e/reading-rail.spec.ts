@@ -402,7 +402,7 @@ test("reading frames center on wide screens and share space with contents on nar
       await photograph(page, `layout-${name}-${width}`);
       if (width >= breakpoint) {
         const sidebar = page.locator(".reading-toc-sidebar");
-        const destination = sidebar.locator("nav").getByRole("link").nth(1);
+        const destination = sidebar.locator("nav").getByRole("link").nth(2);
         await destination.click();
         await expect(sidebar.locator("ol")).toHaveCSS("direction", lang === "ar" ? "rtl" : "ltr");
         await expect(sidebar.locator('[aria-current="location"]')).toHaveAttribute("href", await destination.getAttribute("href") ?? "");
@@ -575,8 +575,9 @@ test("the sticky contents follow sections and scroll independently after version
     const sidebar = topic.locator(".reading-toc-sidebar");
     const active = sidebar.locator('[aria-current="location"]');
     await expect(topic.locator(".reading-toc-sidebar [data-reading-actions]").getByRole("button", { name: en.open_in_ai, exact: true })).toBeVisible();
+    const title = topic.getByRole("heading", { level: 1 });
     await page.evaluate(() => scrollTo(0, 0));
-    await expect(active).toHaveCount(0);
+    await expect(active).toHaveText(await title.innerText());
     for (const version of ["original", "translation", "original"] as const) {
       if (version === "translation") await readTopicTranslation(topic);
       else if (await body.getAttribute("lang") !== "ja") await topic.getByRole("link", { name: en.show_original, exact: true }).evaluate(link => (link as HTMLElement).click());
@@ -587,12 +588,20 @@ test("the sticky contents follow sections and scroll independently after version
       await expect(active).toHaveCount(1);
       await expect(active).toHaveAttribute("href", `#${id}`);
       await expect(active).toHaveText(await section.innerText());
-      const next = sidebar.locator("nav").getByRole("link").nth(3);
+      const next = sidebar.locator("nav").getByRole("link").nth(4);
       await next.click();
       await expect(active).toHaveAttribute("href", await next.getAttribute("href") ?? "");
       await expectContentsIndicator(page);
       expect(new URL(page.url()).hash).toBe(await next.getAttribute("href"));
       await expect(topic.locator(".reading-toc-folded [aria-current]")).toHaveCount(0);
+      // The title leads back to the start, in the same address without the section.
+      const search = new URL(page.url()).search;
+      await sidebar.locator("nav").getByRole("link").first().click();
+      await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+      await expect(page).toHaveURL(url => url.href === `${url.origin}/t/${f.topicId}${search}`);
+      await expect(active).toHaveCount(1);
+      await expect(active).toHaveText(await title.innerText());
+      await expectContentsIndicator(page);
     }
     // A hidden sidebar must not announce a current location, including on resize.
     await page.setViewportSize({ width: 390, height: 900 });
@@ -605,7 +614,7 @@ test("the sticky contents follow sections and scroll independently after version
     await narrowSection.evaluate(heading => heading.scrollIntoView());
     await expect(active).toHaveAttribute("href", `#${await narrowSection.getAttribute("id")}`);
     await page.evaluate(() => scrollTo(0, 0));
-    await expect(active).toHaveCount(0);
+    await expect(active).toHaveText(await title.innerText());
 
     // Give this independent fixture its own tab and session scroll-restoration history.
     await page.close();
@@ -633,8 +642,9 @@ test("the sticky contents follow sections and scroll independently after version
     await expect(current).toBeInViewport();
     await expect(page.locator("[data-reading-body] h2").last()).toBeInViewport();
     await page.evaluate(() => scrollTo(0, 0));
-    await expect(current).toHaveCount(0);
-    const firstLink = panel.getByRole("link").first();
+    await expect(current).toHaveText(await page.getByRole("heading", { level: 1 }).innerText());
+    await expect(current).toBeInViewport();
+    const firstLink = panel.getByRole("link").nth(1);
     await firstLink.click();
     await expect(current).toHaveAttribute("href", await firstLink.getAttribute("href") ?? "");
     await page.locator("[data-reading-body] h2").last().evaluate(heading => heading.scrollIntoView());

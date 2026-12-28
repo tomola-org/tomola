@@ -80,7 +80,7 @@ describe("TranslatedEntry (server render)", () => {
     for (const shown of ["original", "translation", "older"] as const) {
       const display: EntryDisplay = { shown, pending: false, translation: tr };
       const reading = readingVersions(source, "ja", display);
-      const html = renderToStaticMarkup(createElement(StaticRouter, { location: "/t/5" }, createElement(TranslatedEntry, {
+      const html = renderToStaticMarkup(createElement(StaticRouter, { location: "/t/5?lang=en&edited=5" }, createElement(TranslatedEntry, {
         id: 5, kind: "topic", lang: "ja", title: "Source title", html: source, display, reading,
         meta: info => createElement("div", { "data-author": "" }, info && info.minutes >= 3 ? m.reading_minutes({ minutes: info.minutes }) : null),
         toolsBefore: createElement("span", { "data-question": "" }),
@@ -95,6 +95,11 @@ describe("TranslatedEntry (server render)", () => {
       } else {
         expect(html).toContain('aria-label="' + m.reading_toc() + '"');
         expect(html).toContain('href="#p-5-h-3"');
+        // The contents open with the title shown: the way back to the page's own address.
+        const start = html.match(/<ol\b[^>]*>(?:<!-- -->)?<li>(<a\b[^>]*>)([^<]*)<\/a>/)!;
+        expect(start[2]).toBe(shown === "original" ? "Source title" : "Translated title");
+        expect(start[1]).toContain('href="/t/5?lang=en"');
+        expect(start[1]).toContain(`lang="${shown === "original" ? "ja" : "en"}"`);
         expect(html).toContain(m.reading_minutes({ minutes: reading[shown]!.minutes }));
         expect(html).toContain(shown === "original" ? "Source one" : "Translated one");
       }

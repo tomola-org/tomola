@@ -153,6 +153,10 @@ export function TranslatedEntry({
   const shownHeadline = showing?.headline ?? showingOlder?.headline ?? null;
   const sourceTag = display.sourceTag ?? (lang === "other" ? "" : lang);
   const bodyTag = reported?.lang ?? sourceTag;
+  const heading = {
+    text: title === null ? (reported ? shownHeadline : headline) || m.headline_empty() : shownTitle?.text ?? title,
+    lang: title === null || shownTitle ? bodyTag : sourceTag,
+  };
   const bodyHtml = showing?.html ?? showingOlder?.html ?? html;
   const quoteVersion = showingOlder || (showing?.kind === "human" && !showing.versions) ? "older" : showing?.kind === "primary" && display.needsCurrent ? "primary-older" : showing?.kind ?? "original";
   const waitingNotice = readingLanguage
@@ -271,8 +275,8 @@ export function TranslatedEntry({
     <>
       {showHeading && kind === "topic" && (
         // Keep a structural heading without repeating the start of a titleless post on screen.
-        <h1 dir="auto" lang={title === null || shownTitle ? bodyTag : sourceTag} className={title === null ? "sr-only" : reading ? "reading-title" : "text-2xl font-bold"}>
-          {title === null ? (reported ? shownHeadline : headline) || m.headline_empty() : shownTitle?.text ?? title}
+        <h1 dir="auto" lang={heading.lang} className={title === null ? "sr-only" : reading ? "reading-title" : "text-2xl font-bold"}>
+          {heading.text}
         </h1>
       )}
       {typeof meta === "function" ? meta(info, reading ? readingControls : replyControls, { ...view, lang: readLang }, languageMenu) : meta}
@@ -288,7 +292,7 @@ export function TranslatedEntry({
           <BodyTranslationWait key={location.pathname + location.search} entryId={id} notice={waitingNotice} meanwhile={reported ? "previous" : tr ? "chosen" : "original"} paused={display.wait?.kind === "stopped"} />
         </Suspense>
       ))}
-      {(info || readingActions) && <ReadingToc headings={info?.headings ?? []} lang={bodyTag} bodyRef={bodyRef} {...readingActions?.(readLang)} />}
+      {(info || readingActions) && <ReadingToc title={heading} headings={info?.headings ?? []} lang={bodyTag} bodyRef={bodyRef} {...readingActions?.(readLang)} />}
       <div ref={bodyRef} dir="auto" lang={bodyTag} className={reading ? "longread" : "longread longread-compact"} data-reading-body={reading ? "" : undefined} data-quote-entry={quotable ? id : undefined} data-quote-kind={quotable ? kind : undefined} data-quote-handle={quotable ? quoteHandle : undefined} data-quote-version={quotable ? quoteVersion : undefined} data-quote-language={quotable ? languageLabel(readLang, langCode) : undefined} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
       {readingMark && <div ref={endRef} aria-hidden="true" className="h-px -mt-2" />}
       {footer?.(reported)}

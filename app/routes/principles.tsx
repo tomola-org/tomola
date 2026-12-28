@@ -71,7 +71,7 @@ export default function Principles({ loaderData }: Route.ComponentProps) {
           <Link to="/principles?lang=ja" className="underline">{m.principles_original_link()}</Link>
         </p>
       )}
-      <ReadingToc headings={headings} lang={shown} bodyRef={bodyRef} />
+      <ReadingToc title={{ text: page.title, lang: shown }} headings={headings} lang={shown} bodyRef={bodyRef} />
       <article ref={bodyRef} lang={shown} dir={principlesDirection(shown)} className="space-y-6">
         <h1 className="reading-title">{page.title}</h1>
         <div className="longread" dangerouslySetInnerHTML={{ __html: page.introHtml }} />

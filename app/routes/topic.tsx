@@ -705,15 +705,17 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
     if (replyAccepted) startTransition(() => setClearedReply(postedReply));
   }, [postedReply, replyAccepted]);
   const replyFailed = actionData?.intent === "reply" && Boolean(actionData.error);
-  // A real navigation replaces the target, including clearing it on the same URL.
-  // Refused replies and fetcher revalidation preserve the target chosen by quoting.
+  // A real navigation replaces the target, including clearing it on the same URL (a move to #reply).
+  // Refused replies, fetcher revalidation and other moves within the page, which read nothing again, preserve the target chosen by quoting.
+  const previousData = useRef(loaderData);
   const resetReplyTarget = useEffectEvent(() => {
-    if (replyFailed || replyTarget === loaderData.replyTarget) return;
+    if ((previousData.current === loaderData && location.hash !== "#reply") || replyFailed || replyTarget === loaderData.replyTarget) return;
     startTransition(() => setReplyTarget(loaderData.replyTarget));
   });
   useEffect(() => {
     resetReplyTarget();
   }, [loaderData.replyTarget?.id, loaderData.replyTarget?.href, loaderData.replyTarget?.handle, location.key, replyFailed]);
+  useEffect(() => { previousData.current = loaderData; }, [loaderData]);
   useDropNoticeParams(loaderData.edited !== null || (topic.placeholder === null && topic.posted) || replies.some(r => r.placeholder === null && r.posted));
   const replyInput = actionData?.intent === "reply" && "input" in actionData ? actionData.input as { body: string; lang: string } : undefined;
   const readView = useMemo<ReplyReadView & { initializedDetails: Set<number> }>(() => ({ initializedDetails: new Set<number>() }), [topic.id, page]);
