@@ -1,6 +1,7 @@
 import fs from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { deferred } from "../tests/helpers/deferred";
+import { test } from "./editor-fixture";
 import { enMessages as m, messageTitleField, state, restoreMember, waitForClientRoute, waitForFormReady } from "./helpers";
 
 const fixture = () => JSON.parse(fs.readFileSync(`${state().dir}/load-more.json`, "utf8")) as { path: string; ids: number[]; before: string };
