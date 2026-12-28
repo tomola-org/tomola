@@ -59,10 +59,11 @@ test("long originals and translations stay readable at desktop and phone widths"
         await expect(topic.locator("[data-reading-time]")).toBeVisible();
         await expect(toc).toHaveCount(1);
         if (await toc.locator("summary").isVisible() && !(await toc.locator("details").evaluate(details => (details as HTMLDetailsElement).open))) await toc.locator("summary").click();
-        const links = toc.getByRole("link");
-        const start = links.first();
+        // The side column shows the title above the contents; the folded list begins with it.
+        const start = (sidebarVisible ? topic.locator(".reading-toc-sidebar") : toc).getByRole("link").first();
         await expect(start).toHaveText(await topic.getByRole("heading", { level: 1 }).innerText());
-        const first = links.nth(1);
+        const sections = toc.locator('a[href^="#"]');
+        const first = sections.first();
         await expect(first).toBeVisible();
         const expectedHeading = await body.locator("h2").first().innerText();
         await expect(first).toHaveText(expectedHeading);
@@ -76,7 +77,7 @@ test("long originals and translations stay readable at desktop and phone widths"
         await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
         await expect(page).toHaveURL(url => url.href === `${url.origin}${pathname}${search}`);
         await expect(body).toHaveAttribute("lang", version === "original" ? "ja" : "en");
-        expect(await links.count()).toBe(7);
+        expect(await sections.count()).toBe(6);
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
         if (process.env.E2E_EVIDENCE_DIR) {
           fs.mkdirSync(process.env.E2E_EVIDENCE_DIR, { recursive: true });
@@ -154,7 +155,8 @@ test("long originals and translations stay readable at desktop and phone widths"
     const narrow = page.viewportSize()!;
     await page.setViewportSize({ width: 1366, height: 900 });
     const rail = page.locator(".reading-toc-sidebar");
-    const contents = rail.getByRole("navigation", { name: en.reading_toc });
+    const start = rail.getByRole("link").first();
+    const section = rail.getByRole("navigation", { name: en.reading_toc }).getByRole("link").first();
     const draftBeforeMove = await textarea.inputValue();
     const isRead = (request: Request) => request.method() === "GET" && new URL(request.url()).pathname === `/t/${f.topicId}.data`;
     const reads: string[] = [];
@@ -162,9 +164,9 @@ test("long originals and translations stay readable at desktop and phone widths"
     page.on("request", recordReads);
     await form.getByRole("link", { name: en.reply_target_link, exact: true }).click();
     await expect.poll(() => new URL(page.url()).hash).toBe(`#c-${f.replyId}`);
-    await contents.getByRole("link").nth(1).click();
-    await expect.poll(() => new URL(page.url()).hash).toBe(await contents.getByRole("link").nth(1).getAttribute("href"));
-    await contents.getByRole("link").first().click();
+    await section.click();
+    await expect.poll(() => new URL(page.url()).hash).toBe(await section.getAttribute("href"));
+    await start.click();
     await expect.poll(() => new URL(page.url()).hash).toBe("");
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
     await rail.getByRole("link", { name: en.reply_write_title, exact: true }).click();
@@ -239,7 +241,7 @@ test("long originals and translations stay readable at desktop and phone widths"
     const sending = await hold("POST");
     await page.getByRole("button", { name: en.submit_reply, exact: true }).click();
     await sending.request;
-    await contents.getByRole("link").first().click();
+    await start.click();
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
     sending.release();
     await expect(page).toHaveURL(url => url.pathname === `/t/${f.topicId}` && /^\d+$/.test(url.searchParams.get("posted") ?? "") && url.hash === `#c-${url.searchParams.get("posted")}`);
@@ -257,7 +259,7 @@ test("long originals and translations stay readable at desktop and phone widths"
     const reading = await hold("GET");
     await rail.getByRole("button", { name: en.saved_add, exact: true }).click();
     await reading.request;
-    await contents.getByRole("link").first().click();
+    await start.click();
     await expect.poll(() => new URL(page.url()).hash).toBe("");
     reading.release();
     await expect(rail.getByRole("button", { name: en.saved_remove, exact: true })).toBeVisible();

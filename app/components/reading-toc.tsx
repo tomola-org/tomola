@@ -52,8 +52,10 @@ export function ReadingToc({ title, headings, lang, bodyRef, actions, actionMenu
   useEffect(() => {
     function reveal() {
       const panel = sidebar.current?.querySelector("nav");
-      const link = panel?.querySelector('[aria-current="location"]');
-      if (!panel || !link || !panel.getClientRects().length) return;
+      if (!panel?.getClientRects().length) return;
+      if (current === "") panel.scrollTop = 0;
+      const link = panel.querySelector('[aria-current="location"]');
+      if (!link) return;
       const bounds = panel.getBoundingClientRect();
       const target = link.getBoundingClientRect();
       // Scroll only the contents panel; scrollIntoView would also move the article.
@@ -79,12 +81,13 @@ export function ReadingToc({ title, headings, lang, bodyRef, actions, actionMenu
       void Promise.resolve(navigate(start, { replace: !hash, defaultShouldRevalidate: false })).then(() => router.revalidate());
     }
   }
+  // The way back to the start, and to the address without a section. The page is not read again.
+  const startLink = (fixed = false) => (
+    <Link to={start} defaultShouldRevalidate={false} onClick={toStart} dir="auto" lang={title.lang} aria-current={fixed && current === "" ? "location" : undefined} className={fixed ? "reading-toc-link" : "underline [overflow-wrap:anywhere]"}>{title.text}</Link>
+  );
   const links = (fixed = false) => (
     <ol dir="auto" lang={lang} className="space-y-2">
-      {/* The way back to the start, and to the address without a section. The page is not read again. */}
-      <li>
-        <Link to={start} defaultShouldRevalidate={false} onClick={toStart} dir="auto" lang={title.lang} aria-current={fixed && current === "" ? "location" : undefined} className={fixed ? "reading-toc-link" : "underline [overflow-wrap:anywhere]"}>{title.text}</Link>
-      </li>
+      {!fixed && <li>{startLink()}</li>}
       {headings.map(heading => (
         <li key={heading.id} className={heading.depth === 3 ? "reading-toc-sub ps-5" : undefined}>
           <a href={`#${heading.id}`} aria-current={fixed && heading.id === current ? "location" : undefined} className={fixed ? "reading-toc-link" : "underline [overflow-wrap:anywhere]"}>{heading.text}</a>
@@ -102,6 +105,8 @@ export function ReadingToc({ title, headings, lang, bodyRef, actions, actionMenu
       </nav>}
       <div className="reading-toc-track">
         <div ref={sidebar} className="reading-toc-sidebar ui-help text-muted-foreground">
+          {/* Above the list and outside its scrolling, so that the title stays in view however long the list is. */}
+          {hasHeadings && <p className="mb-3">{startLink(true)}</p>}
           {hasHeadings && <nav aria-label={m.reading_toc()}>
             <p className="mb-3 font-semibold">{m.reading_toc()}</p>
             {links(true)}
