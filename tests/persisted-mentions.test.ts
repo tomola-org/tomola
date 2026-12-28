@@ -180,6 +180,25 @@ it("keeps signed bytes and numbered translations when a surviving occurrence los
   expect(await db.select().from(memberSignatures)).toEqual([]);
 });
 
+it("keeps the live signature and translation when identical text returns in another language", async () => {
+  const { db, id } = await setup("Same text");
+  const [original] = await db.select().from(entries);
+  for (const [body, lang] of [["Other", "ja"], [original.body, "en"]] as const) {
+    expect((await editEntry(db, "author", id, { title: original.title, body, lang })).ok).toBe(true);
+  }
+  const [current] = await db.select().from(entries);
+  expect(current.sourceHash).not.toBe(original.sourceHash);
+  await db.insert(memberSignatures).values({ userId: "author", entryId: id, sourceHash: current.sourceHash, operation: "post-topic",
+    payload: JSON.stringify({ body: original.body }), payloadHash: "fixture", challenge: "fixture", credentialId: "fixture", publicKey: "fixture",
+    rpId: "localhost", origin: "http://localhost", assertion: {}, authenticatorData: "fixture", clientDataJson: "{}", signature: "fixture" });
+  await db.insert(translations).values({ entryId: id, sourceHash: current.sourceHash, mentionRevision: current.mentionRevision,
+    field: "body", lang: "fr", kind: "human", text: "Current" });
+  const [first] = await db.select().from(entryRevisions).orderBy(entryRevisions.id);
+  expect(await deleteEntryRevision(db, "author", id, first.id)).toEqual({ ok: true });
+  expect(await db.select().from(memberSignatures)).toMatchObject([{ sourceHash: current.sourceHash }]);
+  expect(await db.select().from(translations)).toMatchObject([{ text: "Current" }]);
+});
+
 it("removes a retained pre-correction copy on the last withdrawal even with complete snapshots", async () => {
   const { db, id } = await setup();
   const [original] = await db.select().from(entries);

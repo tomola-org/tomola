@@ -43,13 +43,12 @@ SELECT entry_id, first_revision, last_revision FROM (
 -- be assigned to a withdrawn version or a surviving version.
 DO $$
 BEGIN
-  IF EXISTS (
-    SELECT FROM public.entry_revisions r WHERE r.deleted_at IS NOT NULL AND (
-      EXISTS (SELECT FROM public.member_signatures t WHERE t.entry_id = r.entry_id AND t.source_hash IS NULL)
-      OR EXISTS (SELECT FROM public.translation_revisions t WHERE t.entry_id = r.entry_id AND t.source_hash IS NULL)
-      OR EXISTS (SELECT FROM public.translations t WHERE t.entry_id = r.entry_id AND t.mention_revision IS NULL AND t.source_hash IS NULL)
-    )
-  ) THEN RAISE EXCEPTION 'Resolve unidentified copies of withdrawn sources before migration'; END IF;
+  -- Check before the first future withdrawal too. Account actions with no
+  -- post reference have a separate lifetime and never belong to a post.
+  IF EXISTS (SELECT FROM public.member_signatures WHERE entry_id IS NOT NULL AND source_hash IS NULL)
+     OR EXISTS (SELECT FROM public.translation_revisions WHERE source_hash IS NULL)
+     OR EXISTS (SELECT FROM public.translations WHERE mention_revision IS NULL AND source_hash IS NULL)
+  THEN RAISE EXCEPTION 'Resolve unidentified post copies before migration'; END IF;
 END $$;
 --> statement-breakpoint
 -- Queue just the pre-upgrade requests that need application-level citation
