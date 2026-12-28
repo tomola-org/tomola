@@ -105,8 +105,9 @@ describe("operator rows follow OPERATOR_EMAILS", () => {
     const rows = () => db.select({ userId: roles.userId, role: roles.role, lang: roles.lang }).from(roles).where(eq(roles.role, "operator"));
     // Nonoperators cannot enter.
     await ensureOperatorRow(db, { id: "mem", email: "mem@example.com" }, env);
+    await ensureOperatorRow(db, { id: "op", email: "op@example.com" }, { ...env, TOMOLA_PROCESS: "reviewer" });
     expect(await rows()).toEqual([]);
-    await ensureOperatorRow(db, { id: "op", email: "op@example.com" }, env);
+    await ensureOperatorRow(db, { id: "op", email: "op@example.com" }, { ...env, TOMOLA_PROCESS: "web" });
     await ensureOperatorRow(db, { id: "op", email: "op@example.com" }, env);
     expect(await rows()).toEqual([{ userId: "op", role: "operator", lang: null }]);
     // Startup synchronization removes unlisted operator rows and inserts missing listed ones; leave moderator rows untouched.

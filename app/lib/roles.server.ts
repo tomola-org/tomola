@@ -58,6 +58,9 @@ const ensured = new WeakMap<Db, Set<string>>();
 
 // Insert missing operator row for users in OPERATOR_EMAILS; no-op for nonoperators. Called on login/session load.
 export async function ensureOperatorRow(db: Db, account: { id: string; email: string }, env: Record<string, string | undefined> = process.env): Promise<void> {
+  // Only the web process synchronizes appointments. A reviewer may verify
+  // an existing appointment but has no authority to create one.
+  if (env.TOMOLA_PROCESS && env.TOMOLA_PROCESS !== "web") return;
   if (!isOperatorEmail(account.email, env)) return;
   let seen = ensured.get(db);
   if (!seen) ensured.set(db, (seen = new Set()));
