@@ -1,3 +1,4 @@
+import { sourceHash } from "~/lib/source-hash.server";
 import { eq, sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { entries, entryMentionSnapshots, entryRevisions, jobs, memberSignatures, profiles, translationRevisions, translations, user } from "~/lib/db/schema";
@@ -177,6 +178,24 @@ it("keeps signed bytes and numbered translations when a surviving occurrence los
   expect(await db.select().from(translations)).toEqual([]);
   expect(await db.select().from(translationRevisions)).toEqual([]);
   expect(await db.select().from(memberSignatures)).toEqual([]);
+});
+
+it("removes a retained pre-correction copy on the last withdrawal even with complete snapshots", async () => {
+  const { db, id } = await setup();
+  const [original] = await db.select().from(entries);
+  const hash = sourceHash(original.title, original.body, "en");
+  expect(hash).not.toBe(original.sourceHash);
+  await db.insert(memberSignatures).values({ userId: "author", entryId: id, sourceHash: hash, operation: "post-topic",
+    payload: JSON.stringify({ body: original.body }), payloadHash: "fixture", challenge: "fixture", credentialId: "fixture", publicKey: "fixture",
+    rpId: "localhost", origin: "http://localhost", assertion: {}, authenticatorData: "fixture", clientDataJson: "{}", signature: "fixture" });
+  await db.insert(translationRevisions).values({ entryId: id, sourceHash: hash, field: "body", lang: "fr", kind: "human", text: "Old", reason: "human_edit", createdAt: now });
+  await db.insert(jobs).values({ kind: "translate_entry", status: "failed", payload: { entryId: id, sourceHash: hash, paidTranslationCalls: { text: "Old copy" } } });
+  expect((await editEntry(db, "author", id, { title: original.title, body: "C" })).ok).toBe(true);
+  const [revision] = await db.select().from(entryRevisions);
+  expect(await deleteEntryRevision(db, "author", id, revision.id)).toEqual({ ok: true });
+  expect(await db.select().from(memberSignatures)).toEqual([]);
+  expect(await db.select().from(translationRevisions)).toEqual([]);
+  expect(JSON.stringify(await db.select().from(jobs))).not.toContain("Old copy");
 });
 
 it("recovers missing bindings without linking a reused handle even on subsequent edits", async () => {

@@ -44,9 +44,29 @@ it("imports known source numbers, discards withdrawn copies and accepts a legacy
       from entries cross join unnest(array['running','failed']) state`);
     await query(`insert into jobs(kind,status,payload) select 'translation_retry_marker','done',
       jsonb_build_object('entryId',id,'sourceHash','retired','automaticRetryCount',3) from entries`);
-    const beforeEntry = await query("select id, body, created_at, updated_at from entries");
+    // Refuse ambiguous attribution before losing any of the original data.
+    for (const [table, column, value] of [
+      ["member_signatures", "source_hash", "'retired'"],
+      ["translation_revisions", "source_hash", "'retired'"],
+      ["translations", "mention_revision", "0"],
+    ]) {
+      await query(`update ${table} set ${column} = null`);
+      await expect(migrate(migrationsFolder())).rejects.toThrow();
+      await query(`update ${table} set ${column} = ${value}`);
+    }
+    for (const [revision, withdrawn] of [[1, true], [3, true], [3, false], [4, false]] as const) {
+      await query(`insert into entry_revisions(entry_id, editor_id, body, mention_revision, deleted_at)
+        select id, author_id, 'ambiguous', ${revision}, ${withdrawn ? "now()" : "null"} from entries`);
+      await expect(migrate(migrationsFolder())).rejects.toThrow();
+      await query("delete from entry_revisions where body = 'ambiguous'");
+    }
+    await query(`insert into entries(kind, author_id, lang, body, mention_revision, deleted_at)
+      values ('topic','author','en','',2,now())`);
+    await query(`insert into entry_revisions(entry_id,editor_id,body,mention_revision)
+      select id,author_id,'',0 from entries cross join generate_series(1,2) where body = ''`);
+    const beforeEntry = await query("select id, body, created_at, updated_at from entries order by id");
     await migrate(migrationsFolder());
-    expect(await query("select id, body, created_at, updated_at from entries")).toEqual(beforeEntry);
+    expect(await query("select id, body, created_at, updated_at from entries order by id")).toEqual(beforeEntry);
     expect(await query("select revision, body from entry_mention_snapshots order by revision"))
       .toEqual([{ revision: 2, body: "" }, { revision: 3, body: "" }]);
     expect(await query("select id from translations")).toHaveLength(0);
@@ -54,9 +74,9 @@ it("imports known source numbers, discards withdrawn copies and accepts a legacy
     expect(await query("select id from translation_revisions")).toHaveLength(0);
     expect(await query("select kind from jobs")).toEqual([{ kind: "translation_retry_marker" }]);
     await expect(query(`insert into entry_mention_snapshots(entry_id,revision,body,bindings)
-      select id,0,'withdrawn','[]' from entries`)).rejects.toThrow();
+      select id,0,'withdrawn','[]' from entries where deleted_at is null`)).rejects.toThrow();
     await query(`insert into translations(entry_id, field, lang, kind, text, mention_revision)
-      select id, 'body', 'ja', 'primary', 'live', 3 from entries`);
+      select id, 'body', 'ja', 'primary', 'live', 3 from entries where deleted_at is null`);
     expect(await query("select revision from revision_control.translation_uses where active")).toEqual([{ revision: 3 }]);
     await migrate(migrationsFolder());
     expect(await query("select text from translations")).toEqual([{ text: "live" }]);

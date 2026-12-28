@@ -7,7 +7,8 @@ BEGIN
   IF EXISTS (
     SELECT FROM public.entry_revisions r JOIN public.entries e ON e.id = r.entry_id
     WHERE NOT (e.deleted_at IS NOT NULL AND e.source_hash IS NULL AND e.body = '')
-    GROUP BY r.entry_id, r.mention_revision HAVING count(*) > 1
+    GROUP BY r.entry_id, r.mention_revision, e.mention_revision
+    HAVING count(*) > 1 OR r.mention_revision >= e.mention_revision OR r.mention_revision < 0
   ) THEN RAISE EXCEPTION 'Resolve duplicate source numbers before migration'; END IF;
 END $$;
 --> statement-breakpoint
@@ -37,6 +38,19 @@ SELECT entry_id, first_revision, last_revision FROM (
   WHERE r.mention_revision < e.mention_revision
     AND NOT (e.deleted_at IS NOT NULL AND e.source_hash IS NULL AND e.body = '')
 ) ranges WHERE deleted_at IS NOT NULL AND first_revision <= last_revision;
+--> statement-breakpoint
+-- An old copy with neither a source number nor a hash cannot safely
+-- be assigned to a withdrawn version or a surviving version.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT FROM public.entry_revisions r WHERE r.deleted_at IS NOT NULL AND (
+      EXISTS (SELECT FROM public.member_signatures t WHERE t.entry_id = r.entry_id AND t.source_hash IS NULL)
+      OR EXISTS (SELECT FROM public.translation_revisions t WHERE t.entry_id = r.entry_id AND t.source_hash IS NULL)
+      OR EXISTS (SELECT FROM public.translations t WHERE t.entry_id = r.entry_id AND t.mention_revision IS NULL AND t.source_hash IS NULL)
+    )
+  ) THEN RAISE EXCEPTION 'Resolve unidentified copies of withdrawn sources before migration'; END IF;
+END $$;
 --> statement-breakpoint
 -- Queue just the pre-upgrade requests that need application-level citation
 -- handling. Empty this list transactionally with the corresponding cleanup.

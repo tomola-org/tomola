@@ -137,12 +137,10 @@ export async function deleteEntryRevision(db: Db, userId: string, entryId: numbe
       .from(entryMentionSnapshots).where(and(eq(entryMentionSnapshots.entryId, entryId), between(entryMentionSnapshots.revision, first, last))) : [];
     const snapshot = snapshots.find(row => row.revision === last);
     const hashes = new Set(snapshots.flatMap(row => row.hash ? [row.hash] : []));
-    const legacyHash = sourceHash(revision.title, revision.body);
-    hashes.add(legacyHash);
-    if (snapshots.length !== last - first + 1 || snapshots.some(row => !row.hash)) {
-      // Old imports can lack a language marker; never infer a recipient from a hash.
-      for (const lang of SOURCE_LANGS) hashes.add(sourceHash(revision.title, revision.body, lang));
-    }
+    // The upgrade may have retained a pre-correction hash for identical
+    // surviving text even when this occurrence has a complete snapshot.
+    hashes.add(sourceHash(revision.title, revision.body));
+    for (const lang of SOURCE_LANGS) hashes.add(sourceHash(revision.title, revision.body, lang));
     // Older readers see an ordinary deletion. Keep the frozen mention targets
     // with the private text so a reversal cannot redirect reused handles.
     // In isolated mode the withdrawal trigger captures the previous row

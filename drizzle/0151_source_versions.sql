@@ -68,7 +68,7 @@ BEGIN
     SELECT version_id INTO STRICT v FROM revision_control.entry_versions
       WHERE entry_id = NEW.id AND last_revision IS NULL;
     IF EXISTS (SELECT FROM revision_control.entry_versions WHERE entry_id = NEW.id AND version_id = v AND erased)
-        AND (NOT purged OR OLD.mention_revision <> NEW.mention_revision OR OLD.title IS DISTINCT FROM NEW.title) THEN
+        AND (NOT purged OR OLD.mention_revision <> NEW.mention_revision OR (NEW.title IS NOT NULL AND OLD.title IS DISTINCT FROM NEW.title)) THEN
       RAISE EXCEPTION 'Erased source cannot be restored' USING ERRCODE = '23514';
     END IF;
     IF NEW.mention_revision = OLD.mention_revision THEN
