@@ -201,6 +201,15 @@ export async function listInvitations(db: Db, opts: { limit?: number; now?: Date
   }));
 }
 
+// The issuer's own history. Account identities linked to recipient addresses are operator-only data.
+// Delivery status belongs to the operator page that sends email and can resolve an interrupted send.
+export async function listIssuedInvitations(db: Db, createdBy: string, { delivery = false } = {}) {
+  const rows = await listInvitations(db, { createdBy, includeUnresolved: delivery });
+  return rows.map(({ id, email, status, deliveryStatus, createdAt, expiresAt }) => ({
+    id, email, status, deliveryStatus: delivery ? deliveryStatus : null, createdAt: createdAt.toISOString(), expiresAt: expiresAt.toISOString() }));
+}
+export type IssuedInvitation = Awaited<ReturnType<typeof listIssuedInvitations>>[number];
+
 export async function revokeInvitation(db: Db, actorId: string, id: string, opts: { operator?: boolean; now?: Date } = {}): Promise<boolean> {
   const rows = await db.update(invitations).set({ revokedAt: opts.now ?? new Date(), deliveryLocale: null })
     .where(and(eq(invitations.id, id), opts.operator ? undefined : eq(invitations.createdBy, actorId), isNull(invitations.usedAt), isNull(invitations.revokedAt)))

@@ -9,11 +9,12 @@ import { createDevTransport, createMemoryMailbox } from "~/lib/mail/transports.s
 import { suspendedEmailHash } from "~/lib/suspended-email.server";
 import { DELETED_MEMBER_EMAIL } from "~/lib/deleted-member";
 import { operatorConfig } from "~/lib/operator-config.server";
-import InvitesNew, { action, loader } from "~/routes/invites-new";
+import InvitesBulk, { action, loader } from "~/routes/invites-bulk";
+import InvitesNew, { action as memberAction, loader as memberLoader } from "~/routes/invites-new";
 import { m } from "~/paraglide/messages.js";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
 import { renderInRouter } from "./helpers/render-in-router";
-import { expectModerationReauthentication, withStaleSession } from "./helpers/reauth";
+import { expectModerationReauthentication, expectOperatorPageReauthentication, withStaleSession } from "./helpers/reauth";
 import { createVillage } from "~/lib/village-management.server";
 import { routeElement } from "./helpers/route-fixtures";
 
@@ -38,19 +39,31 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 afterAll(() => { h.restore(); globalMail.__tomolaMailer = savedMailer; });
-const post = (form: Record<string, string | string[]>, as = "bulk_operator") => action(h.args(h.request("/invites/new", { as, form })));
+const post = (form: Record<string, string | string[]>, as = "bulk_operator") => action(h.args(h.request("/invites/bulk", { as, form })));
+const postMember = (form: Record<string, string | string[]>, as: string) => memberAction(h.args(h.request("/invites/new", { as, form })));
 const pending = () => h.db.select().from(invitations).where(and(eq(invitations.createdBy, h.ids.bulk_operator), isNull(invitations.usedAt)));
 const allowance = async () => (await h.db.select().from(rateLimits).where(eq(rateLimits.key, `member:invitation:${h.ids.bulk_operator}`)))[0]?.count ?? 0;
 
-it.each(["/invites/new?lang=en", "/invites/new.data?lang=en&_routes=routes%2Finvites-new"])("offers member invitations until the operator verifies on %s", async path => {
-  const load = (as: string) => loader(h.args(h.request(path, { as })));
-  expect(await load("bulk_operator")).toMatchObject({ operator: true });
+it.each(["/invites/new?lang=en", "/invites/new.data?lang=en&_routes=routes%2Finvites-new"])("shows a listed operator the same page before and after verification on %s", async path => {
+  await createInvitation(h.db, { createdBy: h.ids.bulk_operator, email: "history@example.com", deliveryLocale: "en" });
+  const load = (as: string) => memberLoader(h.args(h.request(path, { as })));
+  const verified = await load("bulk_operator");
+  expect(verified).toMatchObject({ operatorTabs: true, invitations: [{ email: "history@example.com", deliveryStatus: null }] });
   await withStaleSession(h, "bulk_operator", async () => {
-    expect(await load("bulk_operator")).toMatchObject({ operator: false, canVerifyOperator: true });
+    expect(await load("bulk_operator")).toEqual(verified);
+    expect(await postMember({ email: "stale_operator@example.com" }, "bulk_operator")).toMatchObject({ error: null, url: expect.stringContaining("/invite/") });
   });
-  await withStaleSession(h, "bulk_member", async () => {
-    expect(await load("bulk_member")).toMatchObject({ operator: false });
+  expect(box.sent).toEqual([]);
+  expect(await load("bulk_member")).toMatchObject({ operatorTabs: false });
+});
+
+it.each(["/invites/bulk?lang=en", "/invites/bulk.data?lang=en&_routes=routes%2Finvites-bulk"])("opens the bulk page only to a verified operator on %s", async path => {
+  const open = (as: string) => h.outcome(() => loader(h.args(h.request(path, { as }))));
+  expect(await open("bulk_operator")).toMatchObject({ status: 200 });
+  await withStaleSession(h, "bulk_operator", async () => {
+    expectOperatorPageReauthentication(await open("bulk_operator"), "/invites/bulk?lang=en");
   });
+  expect(await open("bulk_member")).toMatchObject({ status: 404 });
 });
 
 it("keeps the issuer's live interrupted sends reachable beyond the history limit", async () => {
@@ -66,7 +79,7 @@ it("keeps the issuer's live interrupted sends reachable beyond the history limit
     { ...invitation("another"), deliveryStatus: "pending", createdBy: h.ids.bulk_member },
     ...Array.from({ length: 200 }, (_, i) => ({ ...invitation(`recent_${i}`), createdAt: new Date() })),
   ]);
-  const result = await loader(h.args(h.request("/invites/new", { as: "bulk_operator" })));
+  const result = await loader(h.args(h.request("/invites/bulk", { as: "bulk_operator" })));
   const ids = result.invitations.map(row => row.id);
   expect(ids).toHaveLength(202);
   expect(ids).toContain("queued");
@@ -78,10 +91,7 @@ it("keeps the issuer's live interrupted sends reachable beyond the history limit
 it("requires a recent sign-in before sending a batch of operator invitations", async () => {
   const form = { email: "reauth_invite_a@example.com\nreauth_invite_b@example.com", sendEmail: "1", mailLocale: "en" };
   await withStaleSession(h, "bulk_operator", async () => {
-    expectModerationReauthentication(await h.outcome(() => post({ email: form.email })), "/invites/new", "operator");
-    expectModerationReauthentication(await h.outcome(() => post({ email: "single@example.com", sendEmail: "1" })), "/invites/new", "operator");
-    expectModerationReauthentication(await h.outcome(() => post({ email: "single@example.com", mailLocale: "en" })), "/invites/new", "operator");
-    expectModerationReauthentication(await h.outcome(() => post(form)), "/invites/new", "operator");
+    expectModerationReauthentication(await h.outcome(() => post(form)), "/invites/bulk", "operator");
     expect(await pending()).toEqual([]);
     expect(await allowance()).toBe(0);
     expect(box.sent).toEqual([]);
@@ -117,7 +127,7 @@ it("bounds the pasted bytes across fields before removing duplicates", async () 
 
 it("reports all available slots without partly issuing an oversized batch", async () => {
   expect(await post({ email: Array.from({ length: 21 }, (_, i) => `batch_${i}@example.com`).join("\n"), sendEmail: "1", mailLocale: "en" }))
-    .toMatchObject({ data: { error: "bulk_rate_limited", eligibleCount: 21, remaining: 20 }, init: { status: 429 } });
+    .toMatchObject({ data: { error: "rate_limited", eligibleCount: 21, remaining: 20 }, init: { status: 429 } });
   expect(await pending()).toEqual([]);
   expect(await allowance()).toBe(0);
   expect(box.sent).toEqual([]);
@@ -151,10 +161,10 @@ it("rejects an over-budget batch atomically and reports the unchanged remaining 
   for (let i = 0; i < 19; i++) await hitMemberLimit(h.db, "invitation", h.ids.bulk_operator);
   const email = "budget_a@example.com\nbulk_registered@example.com\nBUDGET_A@example.com\nbudget_b@example.com";
   const out = await post({ email, sendEmail: "1", mailLocale: "en" });
-  expect(out).toMatchObject({ data: { error: "bulk_rate_limited", eligibleCount: 2, remaining: 1 }, init: { status: 429 } });
+  expect(out).toMatchObject({ data: { error: "rate_limited", eligibleCount: 2, remaining: 1 }, init: { status: 429 } });
   if (!("data" in out)) throw new Error("Expected an invitation error");
-  const loaderData = await loader(h.args(h.request("/invites/new", { as: "bulk_operator" })));
-  const html = await renderInRouter(() => routeElement(InvitesNew, { loaderData, actionData: out.data }), "/invites/new");
+  const loaderData = await loader(h.args(h.request("/invites/bulk", { as: "bulk_operator" })));
+  const html = await renderInRouter(() => routeElement(InvitesBulk, { loaderData, actionData: out.data }), "/invites/bulk");
   expect(html).toContain(m.invites_bulk_remaining({ count: 2, remaining: 1 }));
   expect(await pending()).toEqual([]);
   expect(await allowance()).toBe(19);
@@ -287,41 +297,49 @@ it("redacts invitation content in the development transport", async () => {
   for (const text of ["/invite/", "Private note", "bulk_dev@example.com"]) expect(lines[0]).not.toContain(text);
 });
 
-it.each(["1", ""])("rejects forged operator requests from members when restriction is %s", async setting => {
+it.each(["1", ""])("refuses bulk requests outside the operator page when restriction is %s", async setting => {
   vi.stubEnv("OPERATOR_ONLY_INVITATIONS", setting);
   const forms: Array<Record<string, string | string[]>> = [{ email: "forged_a@example.com\nforged_b@example.com" },
     { email: "forged_a@example.com;FORGED_A@example.com" }, { email: "forged_a@example.com", sendEmail: "1" },
-    { email: "forged_a@example.com", sendEmail: "0" }, { email: ["forged_a@example.com", "forged_b@example.com"] }, { email: "forged_a@example.com", mailLocale: "ja" }];
+    { email: "forged_a@example.com", sendEmail: "0" }, { email: ["forged_a@example.com", "forged_b@example.com"] }, { email: "forged_a@example.com", mailLocale: "ja" },
+    { intent: "reissue", id: "forged", confirm: "1" }];
   for (const form of forms) {
-    expect(await h.outcome(() => post(form, "bulk_member"))).toMatchObject({ status: 400 });
+    for (const as of ["bulk_member", "bulk_operator"]) expect(await h.outcome(() => postMember(form, as))).toMatchObject({ status: 400 });
+    expect(await h.outcome(() => post(form, "bulk_member"))).toMatchObject({ status: 404 });
   }
   expect(await h.db.select().from(invitations).where(eq(invitations.email, "forged_a@example.com"))).toEqual([]);
   expect(await h.db.select().from(rateLimits).where(eq(rateLimits.key, `member:invitation:${h.ids.bulk_member}`))).toEqual([]);
+  expect(await allowance()).toBe(0);
   expect(box.sent).toEqual([]);
 });
 
-it("keeps an unrestricted member's single-address invitation and manual link", async () => {
-  expect(await post({ email: "bulk_member_manual@example.com" }, "bulk_member")).toMatchObject({ error: null, url: expect.stringContaining("/invite/") });
+it.each(["bulk_member", "bulk_operator"])("makes one manual link without sending email for %s", async as => {
+  expect(await postMember({ email: `${as}_manual@example.com` }, as)).toMatchObject({ error: null, url: expect.stringContaining("/invite/") });
   expect(box.sent).toEqual([]);
 });
 
-it("offers only enabled mail languages, rejects a disabled choice, and separates member and operator forms", async () => {
+it("offers only enabled mail languages on the bulk page, rejects a disabled choice, and gives members and operators the same single form", async () => {
   expect(await post({ email: "bulk_disabled@example.com", sendEmail: "1", mailLocale: "fr" })).toMatchObject({ init: { status: 400 } });
   expect(await pending()).toEqual([]);
-  for (const operator of [true, false]) {
-    const loaderData = await loader(h.args(h.request("/invites/new", { as: operator ? "bulk_operator" : "bulk_member" })));
-    expect(loaderData.mailLanguages).toEqual(operator ? ["ja", "en"] : []);
+  const bulkData = await loader(h.args(h.request("/invites/bulk", { as: "bulk_operator" })));
+  expect(bulkData.mailLanguages).toEqual(["ja", "en"]);
+  const bulk = await renderInRouter(() => routeElement(InvitesBulk, { loaderData: bulkData }), "/invites/bulk");
+  expect(bulk).toContain('name="sendEmail"');
+  expect(bulk).toMatch(/<textarea[^>]*name="email"/);
+  for (const as of ["bulk_operator", "bulk_member"]) {
+    const loaderData = await memberLoader(h.args(h.request("/invites/new", { as })));
     const html = await renderInRouter(() => routeElement(InvitesNew, { loaderData }), "/invites/new");
-    expect(html.includes('name="sendEmail"')).toBe(operator);
-    expect(/<textarea[^>]*name="email"/.test(html)).toBe(operator);
+    expect(html).not.toContain('name="sendEmail"');
+    expect(html).toMatch(/<input[^>]*name="email"/);
+    for (const href of ["/invites/bulk", "/invites/shared"]) expect(html.includes(`href="${href}"`)).toBe(as === "bulk_operator");
   }
 });
 
 it.each([1, 2])("shows message sharing only for a single result with a link, given %i results", async count => {
-  const loaderData = await loader(h.args(h.request("/invites/new", { as: "bulk_operator" })));
+  const loaderData = await loader(h.args(h.request("/invites/bulk", { as: "bulk_operator" })));
   const actionData = await post({ email: Array.from({ length: count }, (_, i) => `bulk_manual_${i}@example.com`).join("\n"), sendEmail: "0" });
   if (actionData instanceof Response) throw new Error(`Unexpected redirect: ${actionData.status}`);
-  const html = await renderInRouter(() => routeElement(InvitesNew, { loaderData, actionData: "data" in actionData ? actionData.data : actionData }), "/invites/new");
+  const html = await renderInRouter(() => routeElement(InvitesBulk, { loaderData, actionData: "data" in actionData ? actionData.data : actionData }), "/invites/bulk");
   expect(html.includes('id="invitation-message"')).toBe(count === 1);
   expect(html.includes(m.invites_copy_message())).toBe(count === 1);
   expect(box.sent).toEqual([]);
@@ -341,7 +359,7 @@ it("recovers the unsent tail after a lost receipt without resending the uncertai
     await h.db.execute(sql`drop function stop_receipt()`);
   }
   expect(box.sent.map(mail => mail.to)).toEqual(emails.slice(0, 2));
-  const history = await loader(h.args(h.request("/invites/new", { as: "bulk_operator" })));
+  const history = await loader(h.args(h.request("/invites/bulk", { as: "bulk_operator" })));
   const rows = emails.map(email => history.invitations.find(row => row.email === email)!);
   expect(rows.map(row => row.deliveryStatus)).toEqual(["sent", "unknown", "pending"]);
   for (const row of rows) expect(row.status).toBe("valid");
@@ -367,17 +385,17 @@ it("requires confirmation, fresh operator authority, ownership and available all
   const invitation = await createInvitation(h.db, { createdBy: h.ids.bulk_operator, email: "awaiting@example.com", deliveryLocale: "en" });
   const form = { intent: "reissue", id: invitation.id, confirm: "1" };
   expect(await h.outcome(() => post({ ...form, confirm: "" }))).toMatchObject({ status: 400 });
-  expect(await h.outcome(() => post(form, "bulk_member"))).toMatchObject({ status: 400 });
+  expect(await h.outcome(() => post(form, "bulk_member"))).toMatchObject({ status: 404 });
   vi.stubEnv("OPERATOR_EMAILS", "bulk_operator@example.com,bulk_member@example.com");
   expect(await post(form, "bulk_member")).toMatchObject({ error: "changed" });
   await withStaleSession(h, "bulk_operator", async () => {
-    expectModerationReauthentication(await h.outcome(() => post(form)), "/invites/new", "operator");
+    expectModerationReauthentication(await h.outcome(() => post(form)), "/invites/bulk", "operator");
     expect(await pending()).toMatchObject([{ id: invitation.id, revokedAt: null, deliveryStatus: "pending" }]);
     expect(box.sent).toEqual([]);
   });
   expect(await allowance()).toBe(0);
   for (let i = 0; i < 20; i++) await hitMemberLimit(h.db, "invitation", h.ids.bulk_operator);
-  expect(await post(form)).toMatchObject({ data: { error: "bulk_rate_limited", eligibleCount: 1, remaining: 0 }, init: { status: 429 } });
+  expect(await post(form)).toMatchObject({ data: { error: "rate_limited", eligibleCount: 1, remaining: 0 }, init: { status: 429 } });
   expect(await findValidInvitationByToken(h.db, invitation.token)).toMatchObject({ deliveryStatus: "pending" });
   expect(box.sent).toHaveLength(0);
 });

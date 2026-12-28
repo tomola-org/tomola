@@ -225,7 +225,7 @@ describe("the operator's invitation list", () => {
     const form = new Request(url, { method: "POST", headers: { "Sec-Fetch-Dest": "document" } });
     const fetch = new Request(url, { method: "POST", headers: { "Sec-Fetch-Dest": "empty" } });
     for (const route of [await import("~/routes/admin-invitations"), await import("~/routes/invites-new"),
-      await import("~/routes/invites-shared"), await import("~/routes/auth-recover-passkeys")]) {
+      await import("~/routes/invites-bulk"), await import("~/routes/invites-shared"), await import("~/routes/auth-recover-passkeys")]) {
       const headers = route.headers();
       const html = () => new Response("<html></html>", { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
       for (const [request, response, policy] of [

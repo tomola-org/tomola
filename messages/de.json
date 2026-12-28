@@ -3407,7 +3407,8 @@
   "nushi_workshop_return": "Kehren Sie zum Editor zurück und erklären Sie Ihre Annahmen mit Ihren eigenen Worten.",
   "nushi_private_report_consent": "Ich stimme zu, diese Frage oder diesen Entwurf sowie die Antwort und das Ziel zur Überprüfung an die Betreiber zu senden und für {days} Tage zu speichern.",
   "nushi_back_village": "Zurück zum Dorf",
-  "invites_use_operator": "Mehrere Personen auf einmal einladen oder Einladungs-E-Mails von tomola senden (Identitätsbestätigung als Betreiber erforderlich)",
+  "invites_tab_one": "Eine Person einladen",
+  "invites_tab_bulk": "Mehrere Personen einladen",
   "reauth_for_operator": "Bestätigen Sie Ihre Identität als {who}, um Betreiberfunktionen zu nutzen.",
   "operator_contact_admin": "Es ist keine Bestätigungsmethode verfügbar. Wenden Sie sich an den Server-Administrator.",
   "operator_last_method": "Betreiber müssen mindestens einen nutzbaren Passkey oder ein verknüpftes Google-Konto behalten."

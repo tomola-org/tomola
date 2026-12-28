@@ -9,7 +9,7 @@ test("an operator sends a batch and shares a single manually created invitation"
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { writes.clipboard = text; } } });
     Object.defineProperty(navigator, "share", { configurable: true, value: async ({ text }: { text: string }) => { writes.shared = text; } });
   });
-  await useMember(page, "invite_bulk_operator@example.com", "/invites/new");
+  await useMember(page, "invite_bulk_operator@example.com", "/invites/bulk");
   await waitForClientRoute(page);
   const delivery = page.getByRole("group", { name: m.invites_bulk_delivery, exact: true });
   const sendEmail = delivery.getByRole("radio", { name: m.invites_bulk_send_email, exact: true });

@@ -35,10 +35,10 @@ test("an operator shares capped links, enrollment stays bound across tabs, and c
   await useMember(page, "shared_link_operator@example.com", "/invites/new");
   const m = await uiMessages(page);
   const tabs = page.getByRole("navigation", { name: m.invites_title, exact: true });
-  const emailTab = tabs.getByRole("link", { name: m.invites_by_email, exact: true });
+  const firstTab = tabs.getByRole("link", { name: m.invites_tab_one, exact: true });
   const sharedTab = tabs.getByRole("link", { name: m.shared_invites_title, exact: true });
   await expect(page).toHaveTitle(m.invites_title);
-  await expect(emailTab).toHaveAttribute("aria-current", "page");
+  await expect(firstTab).toHaveAttribute("aria-current", "page");
   await expect(sharedTab).not.toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: m.shared_invites_create, exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -47,12 +47,12 @@ test("an operator shares capped links, enrollment stays bound across tabs, and c
   await expect(page).toHaveURL(/\/invites\/shared$/);
   await expect(page).toHaveTitle(m.shared_invites_title);
   await expect(sharedTab).toHaveAttribute("aria-current", "page");
-  await expect(emailTab).not.toHaveAttribute("aria-current", "page");
-  await expect(page.getByLabel(m.invites_bulk_emails, { exact: true })).toHaveCount(0);
+  await expect(firstTab).not.toHaveAttribute("aria-current", "page");
+  await expect(page.getByLabel(m.invites_email, { exact: true })).toHaveCount(0);
   await expect(page.getByText(m.shared_invites_uses_empty, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await emailTab.click();
-  await expect(emailTab).toHaveAttribute("aria-current", "page");
+  await firstTab.click();
+  await expect(firstTab).toHaveAttribute("aria-current", "page");
   await sharedTab.click();
 
   const privateHeaders = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" };
@@ -190,5 +190,5 @@ test("a member sees only the individual invitation page", async ({ page }) => {
   const m = await uiMessages(page);
   await expect(page.getByLabel(m.invites_email, { exact: true })).toBeVisible();
   await expect(page.getByRole("navigation", { name: m.invites_title, exact: true })).toHaveCount(0);
-  expect((await page.goto("/invites/shared"))?.status()).toBe(404);
+  for (const path of ["/invites/bulk", "/invites/shared"]) expect((await page.goto(path))?.status()).toBe(404);
 });

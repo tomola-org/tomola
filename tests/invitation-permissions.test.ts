@@ -5,7 +5,7 @@ import { createInvitation, findValidInvitationByToken } from "~/lib/invitations.
 import { loader as memberLoader } from "~/routes/member-layout";
 import { action, loader } from "~/routes/invites-new";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
-import { expectModerationReauthentication, withStaleSession } from "./helpers/reauth";
+import { expectModerationReauthentication, expectOperatorPageReauthentication, withStaleSession } from "./helpers/reauth";
 
 let h: RouteHarness;
 beforeAll(async () => {
@@ -37,11 +37,12 @@ it("allows operators to load, create and revoke invitations while restricted", a
   const as = "invite_operator";
   expect(await h.outcome(() => loader(h.args(h.request("/invites/new", { as }))))).toMatchObject({ status: 200 });
   const created = await action(h.args(h.request("/invites/new", { as, form: { email: "operator_recipient@example.com" } })));
-  expect(created).toMatchObject({ error: null, results: [{ email: "operator_recipient@example.com", status: "created", url: expect.stringContaining("/invite/") }] });
+  expect(created).toMatchObject({ error: null, url: expect.stringContaining("/invite/") });
   const [row] = await h.db.select().from(invitations).where(eq(invitations.email, "operator_recipient@example.com"));
   expect(row.createdBy).toBe(h.ids[as]);
   const revoke = () => action(h.args(h.request("/invites/new", { as, form: { intent: "revoke", id: row.id } })));
   await withStaleSession(h, as, async () => {
+    expectOperatorPageReauthentication(await h.outcome(() => loader(h.args(h.request("/invites/new", { as })))), "/invites/new");
     expectModerationReauthentication(await h.outcome(revoke), "/invites/new", "operator");
     expect((await h.db.select().from(invitations).where(eq(invitations.id, row.id)))[0].revokedAt).toBeNull();
   });

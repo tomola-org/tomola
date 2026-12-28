@@ -90,7 +90,14 @@ describe("login return destination", () => {
     expect(await submit()).toMatchObject({ status: 303, location });
     expect(await load("returner")).toMatchObject({ status: 404 });
     expect(await submit("returner")).toMatchObject({ status: 404 });
-    expect(reauthenticationCancelPath(next, "operator")).toBe("/");
+    // The first invitation tab opens without verification unless invitations are limited to operators.
+    for (const page of [next, "/invites/bulk?reverified=1"]) {
+      vi.stubEnv("OPERATOR_ONLY_INVITATIONS", "");
+      expect(reauthenticationCancelPath(page, "operator")).toBe("/invites/new");
+      vi.stubEnv("OPERATOR_ONLY_INVITATIONS", "1");
+      expect(reauthenticationCancelPath(page, "operator")).toBe("/");
+    }
+    vi.unstubAllEnvs();
   });
 
   it.each([

@@ -55,9 +55,8 @@ test("an invited member logs in with a magic link, sets up a profile and posts a
 test("the member invites another member in a different home area, who signs up", async () => {
   await useMember(operator, "forum_operator@example.com", "/invites/new");
   await waitForClientRoute(operator);
-  await operator.getByRole("radio", { name: enMessages.invites_bulk_link_only, exact: true }).check();
-  await operator.getByLabel(enMessages.invites_bulk_emails, { exact: true }).fill("somchai@example.com");
-  await operator.getByRole("button", { name: enMessages.invites_bulk_submit, exact: true }).click();
+  await operator.getByLabel(enMessages.invites_email, { exact: true }).fill("somchai@example.com");
+  await operator.getByRole("button", { name: enMessages.invites_submit, exact: true }).click();
   const invite = await operator.locator("code").innerText();
   expect(invite).toContain("/invite/");
   expect(await operator.getByLabel(enMessages.invites_message_label, { exact: true }).inputValue()).toContain(invite);

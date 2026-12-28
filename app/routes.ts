@@ -190,6 +190,7 @@ export default [
       route("settings/media", "routes/settings-media.tsx"),
       route("drafts", "routes/drafts.tsx"),
       route("invites/new", "routes/invites-new.tsx"),
+      route("invites/bulk", "routes/invites-bulk.tsx"),
       route("invites/shared", "routes/invites-shared.tsx"),
       route("admin/connection", "routes/admin-connection.tsx"),
       route("admin/usage", "routes/admin-usage.tsx"),

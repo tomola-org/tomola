@@ -128,7 +128,7 @@ test("retrying shared invite creation clears the re-verification notice", async 
   }
 });
 
-test("an operator re-verifies before opening the shared invite form and can then create a link", async ({ page }) => {
+test("an operator sees the same invitation page after verification expires, and re-verifies only to open an operator tab", async ({ page }) => {
   const handle = "reauth_invite_operator";
   const email = `${handle}@example.com`;
   const destination = "/invites/shared";
@@ -138,14 +138,29 @@ test("an operator re-verifies before opening the shared invite form and can then
     await installPasskey(page, email);
     await useMember(page, email, "/invites/new");
     await waitForClientRoute(page);
+    const tabs = page.getByRole("navigation", { name: m.invites_title, exact: true });
+    const form = page.getByRole("main").locator("form");
+    const names = [m.invites_tab_one, m.invites_tab_bulk, m.shared_invites_title];
+    await expect(tabs.getByRole("link")).toHaveText(names);
+    await expect(form).toHaveCount(1);
+    const fields = await form.ariaSnapshot();
     fs.writeFileSync(clock, String(25 * 3_600_000));
+    await page.reload();
+    await waitForClientRoute(page);
+    await expect(tabs.getByRole("link")).toHaveText(names);
+    expect(await form.ariaSnapshot()).toBe(fields);
+    await tabs.getByRole("link", { name: m.invites_tab_bulk, exact: true }).click();
+    await expect(page).toHaveURL(url => url.pathname === "/login" && url.searchParams.get("reauth") === "operator" && url.searchParams.get("next") === "/invites/bulk");
+    await page.getByRole("link", { name: m.reauth_cancel, exact: true }).click();
+    await expect(page).toHaveURL("/invites/new");
+    await waitForClientRoute(page);
     const document = await page.request.get(`${destination}?lang=en`, { maxRedirects: 0 });
     expect(document.status()).toBe(302);
     expect(document.headers().location).toBe("/login?reauth=operator&next=%2Finvites%2Fshared%3Flang%3Den");
     await page.getByRole("link", { name: m.shared_invites_title, exact: true }).click();
     await expect(page).toHaveURL(url => url.pathname === "/login" && url.searchParams.get("reauth") === "operator" && url.searchParams.get("next") === destination);
     await expect(page.getByText(formatMessage(m.reauth_for_operator, { who: `@${handle}` }), { exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: m.reauth_cancel, exact: true })).toHaveAttribute("href", "/");
+    await expect(page.getByRole("link", { name: m.reauth_cancel, exact: true })).toHaveAttribute("href", "/invites/new");
     await verifyIdentity(page);
     await expect(page).toHaveURL(destination);
     await waitForClientRoute(page);

@@ -19,8 +19,10 @@ export function reauthenticationCancelPath(next: string, mode: Reauthentication)
   const local = safeLocalPath(next);
   const url = new URL(local, "https://return.invalid");
   // An operator-only destination would immediately reopen the verification screen.
-  if (mode === "operator" && /^\/(?:admin|mod|invites\/shared)(?:\/|$)/i.test(url.pathname)) return "/";
-  if (mode === "operator" && /^\/invites\/new\/?$/i.test(url.pathname) && operatorOnlyInvitations()) return "/";
+  if (mode === "operator" && /^\/(?:admin|mod)(?:\/|$)/i.test(url.pathname)) return "/";
+  if (mode === "operator" && /^\/invites\/(?:new|bulk|shared)\/?$/i.test(url.pathname) && operatorOnlyInvitations()) return "/";
+  // The ordinary invitation page needs no verification, so go back to the first tab.
+  if (mode === "operator" && /^\/invites\/(?:bulk|shared)\/?$/i.test(url.pathname)) return "/invites/new";
   if (mode === "operator" && /^\/t\/\d+\/edit\/?$/i.test(url.pathname)) return url.pathname.replace(/\/edit\/?$/i, "");
   if (!url.searchParams.has(REAUTH_RETURN_PARAM)) return local;
   url.searchParams.delete(REAUTH_RETURN_PARAM);
