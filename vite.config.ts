@@ -32,13 +32,20 @@ export default defineConfig(({ command }) => ({
     tailwindcss(),
     reactRouter(),
     {
-      name: "group-small-client-messages",
+      name: "group-client-chunks",
       apply: "build",
       applyToEnvironment: environment => environment.name === "client",
       outputOptions: options => ({
         ...options,
         codeSplitting: {
           groups: [
+            {
+              // Every route needs React and the router for hydration. Keep
+              // them in one cacheable file without pulling in page code.
+              name: "framework",
+              test: /\/node_modules\/(?:react|react-dom|react-router|scheduler)\//,
+              priority: 2,
+            },
             {
               name: "shell-messages",
               test: /\/app\/paraglide\/messages\/(?:error_body_unavailable|footer_connect|site_name)\.js$/,
