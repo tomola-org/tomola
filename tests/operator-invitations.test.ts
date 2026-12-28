@@ -100,6 +100,20 @@ it("requires a recent sign-in before sending a batch of operator invitations", a
   expect(box.sent).toHaveLength(2);
 });
 
+it("lets a suspended operator revoke an invitation but not create or reissue one", async () => {
+  const invitation = await createInvitation(h.db, { createdBy: h.ids.bulk_operator, email: "suspended_issuer@example.com", deliveryLocale: "en" });
+  const suspend = (until: Date | null) => h.db.update(profiles).set({ suspendedUntil: until }).where(eq(profiles.userId, h.ids.bulk_operator));
+  await suspend(new Date(Date.now() + 86_400_000));
+  try {
+    const forms: Record<string, string>[] = [{ email: "suspended_new@example.com", sendEmail: "1", mailLocale: "en" }, { intent: "reissue", id: invitation.id, confirm: "1" }];
+    for (const form of forms) expect(await h.outcome(() => post(form))).toMatchObject({ status: 302, location: "/suspended" });
+    expect(await pending()).toMatchObject([{ id: invitation.id, revokedAt: null }]);
+    expect(box.sent).toEqual([]);
+    expect(await post({ intent: "revoke", id: invitation.id })).toEqual({ error: null });
+    expect(await pending()).toMatchObject([{ id: invitation.id, revokedAt: expect.any(Date) }]);
+  } finally { await suspend(null); }
+});
+
 it("splits whitespace, commas and semicolons, normalizes case, and deduplicates", () => {
   expect(parseInvitationEmails([" A@EXAMPLE.COM\n b@example.com, a@example.com;\tc@example.com ", "B@example.com"]))
     .toEqual(["a@example.com", "b@example.com", "c@example.com"]);
