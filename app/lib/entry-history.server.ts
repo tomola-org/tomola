@@ -1,11 +1,11 @@
-import type { SessionEvidence } from "~/lib/auth/login-reauthentication.server";
+import { readSessionEvidence, type SessionEvidence } from "~/lib/auth/login-reauthentication.server";
 import { and, asc, between, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { isSharedVillageKind } from "./villages";
 import { villagesEnabled } from "./villages-enabled.server";
 import type { Db } from "./db/client.server";
 import { entries, entryEmbeddings, entryMentionSnapshots, entryRevisions, jobs, memberSignatures, translationReports, translationRevisions, translations, user, topicMoves, villages } from "./db/schema";
-import { hasOpenEntryAppeal, hasReviewCopy, isolatedReviewCopies, protectedRevision, reviewContents } from "./revision-protection.server";
+import { canReadReviewData, hasOpenEntryAppeal, hasReviewCopy, isolatedReviewCopies, protectedRevision, reviewContents } from "./revision-protection.server";
 import { discardPaidTranslationCalls } from "./jobs/paid-translation.server";
 import { eraseRevisionNushiCopies } from "./nushi-retention.server";
 import { SOURCE_LANGS } from "./languages";
@@ -46,13 +46,13 @@ export type EntryHistory = {
 
 // The index never carries text. Review copies can only be selected explicitly
 // on the reviewer's history screen and never participate in comparisons.
-export function readEntryHistory(db: Db, id: number, viewerId: string | null, evidence: SessionEvidence, version?: string, screen = false): Promise<EntryHistory | null> {
+export function readEntryHistory(db: Db, id: number, viewerId: string | null, evidence: SessionEvidence, version?: string, screen = false, sessionId?: string): Promise<EntryHistory | null> {
   // One snapshot keeps current text, revision times and tombstones consistent
   // without introducing reader locks into the topic → reply write order.
-  return db.transaction(tx => readHistory(tx, id, viewerId, version, screen, evidence), { isolationLevel: "repeatable read", accessMode: "read only" });
+  return db.transaction(tx => readHistory(tx, id, viewerId, version, screen, evidence, sessionId), { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
-async function readHistory(db: Db, id: number, viewerId: string | null, version: string | undefined, screen: boolean, evidence: SessionEvidence): Promise<EntryHistory | null> {
+async function readHistory(db: Db, id: number, viewerId: string | null, version: string | undefined, screen: boolean, evidence: SessionEvidence, sessionId?: string): Promise<EntryHistory | null> {
   const [row] = await db.select({
     entry: { kind: entries.kind, authorId: entries.authorId, lang: entries.lang, threadId: entries.threadId, hiddenAt: entries.hiddenAt, createdAt: entries.createdAt },
     topic: { authorId: rootTopic.authorId, lang: rootTopic.lang, hiddenAt: rootTopic.hiddenAt },
@@ -68,11 +68,16 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
   if (screen && viewerId && (hidden || (!owner && row.openAppeal))) {
     const [account] = await db.select({ id: user.id, email: user.email }).from(user).where(eq(user.id, viewerId));
     if (!account) return null;
+    if (!owner && isolatedReviewCopies()) {
+      evidence = await readSessionEvidence(db, viewerId, sessionId);
+      if (!evidence) return null;
+    }
     const viewer = await getViewer(db, account, evidence);
     if (entry.hiddenAt && !canSeeHidden(viewer, entry) || topic.hiddenAt && !canSeeHidden(viewer, topic)) return null;
     // Access to a hidden topic alone does not grant review of its replies.
     canReview = !owner && canSeeHidden(viewer, entry);
     operator = viewer.scope.operator;
+    if (canReview && isolatedReviewCopies() && !await canReadReviewData(db, viewerId, operator, sessionId, "history")) return null;
   }
   const revisions = await db.select({ id: entryRevisions.id,
     editedAt: entryRevisions.editedAt, deletedAt: entryRevisions.deletedAt, protected: protectedRevision,
@@ -86,7 +91,7 @@ async function readHistory(db: Db, id: number, viewerId: string | null, version:
     const i = versions.findIndex(v => v.id === version);
     if (i < 0) return null;
     if (versions[i].reviewCopy && viewerId && canReview) {
-      const copy = reviewContents(viewerId, operator, { purpose: "history" });
+      const copy = reviewContents(viewerId, operator, { purpose: "history" }, sessionId);
       const [text] = await db.select({
         title: sql<string | null>`${copy}->>'title'`,
         body: sql<string | null>`${copy}->>'body'`,

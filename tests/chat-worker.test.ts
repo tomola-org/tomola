@@ -43,3 +43,28 @@ it("logs fixed chat-loop errors at most once per minute across concurrent runs",
     await vi.advanceTimersByTimeAsync(1000); expect(error).toHaveBeenCalledTimes(2);
   } finally { error.mockRestore(); }
 });
+
+it.each(["web", "reviewer", "worker", "cleaner"])("isolates claims, recovery and secondary loops in %s", async TOMOLA_PROCESS => {
+  vi.useFakeTimers();
+  const run = vi.fn(async (_db: Db, _handlers: JobHandlers, _opts?: RunOptions) => stats);
+  const translationRun = vi.fn(async () => stats), chatRun = vi.fn(async () => stats);
+  const handler = async () => {};
+  worker = startWorker({
+    env: { TOMOLA_PROCESS, VILLAGES: "1", VILLAGE_CHAT: "1" }, signals: false, getDb: async () => ({} as Db),
+    handlers: { cleanup_jobs: handler, send_digest: handler, translate_entry: handler },
+    chatHandlers: { chat: handler }, run, translationRun, chatRun,
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  if (TOMOLA_PROCESS === "web" || TOMOLA_PROCESS === "reviewer") {
+    expect(worker).toBeNull();
+    expect(run).not.toHaveBeenCalled();
+  } else {
+    expect(run).toHaveBeenCalledTimes(1);
+    const [, handlers, options] = run.mock.calls[0];
+    const cleaner = TOMOLA_PROCESS === "cleaner";
+    expect(Object.keys(handlers)).toEqual([cleaner ? "cleanup_jobs" : "send_digest"]);
+    expect(options?.recoverKinds).toEqual(cleaner ? ["cleanup_jobs"] : ["send_digest", "translate_entry", "chat"]);
+  }
+  expect(translationRun.mock.calls.length > 0).toBe(TOMOLA_PROCESS === "worker");
+  expect(chatRun.mock.calls.length > 0).toBe(TOMOLA_PROCESS === "worker");
+});

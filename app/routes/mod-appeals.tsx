@@ -12,7 +12,7 @@ import { FixBeforeNow } from "~/components/fix-before-now";
 import { Pagination } from "~/components/pagination";
 import { reasonLabel } from "~/components/reason-label";
 import { decideAppeal, listOpenAppeals, MAX_DECISION_NOTE, type DecideError } from "~/lib/appeals.server";
-import { redirectUnverifiedOperator, requireModerator } from "~/lib/auth/session.server";
+import { loginManagementSession, redirectUnverifiedOperator, requireModerator } from "~/lib/auth/session.server";
 import { formString } from "~/lib/entry-form.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
@@ -27,9 +27,10 @@ export function meta({}: Route.MetaArgs) {
 }
 
 async function loaderImplementation({ request }: Route.LoaderArgs) {
+  if (process.env.TOMOLA_PROCESS === "web") throw data("Not found", { status: 404 });
   const { user, db, scope } = await requireModerator(request);
   await enforceMemberLimit(db, "mod-appeals", user.id);
-  const result = await listOpenAppeals(db, { id: user.id, scope }, { page: parsePage(request) });
+  const result = await listOpenAppeals(db, { id: user.id, scope, sessionId: await loginManagementSession(request) }, { page: parsePage(request) });
   // Review outcome display (done): upheld, overturned (action reversed), overturned-nochange (overturned but nothing remained to restore).
   const done = new URL(request.url).searchParams.get("done");
   return {
@@ -49,6 +50,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
 export async function action({ request }: Route.ActionArgs) {
   // Reject changes from cross-site POSTs (CSRF), checking before authentication or input parsing (csrf.server.ts convention).
   assertSameOrigin(request);
+  if (process.env.TOMOLA_PROCESS === "web") throw data("Not found", { status: 404 });
   const { user, db, scope } = await requireModerator(request);
   await enforceMemberLimit(db, "mod-appeals", user.id);
   const form = await request.formData();
@@ -56,7 +58,7 @@ export async function action({ request }: Route.ActionArgs) {
   const decision = formString(form, "intent") === "overturn" ? "overturned" : formString(form, "intent") === "uphold" ? "upheld" : null;
   if (decision === null) throw data("Bad request", { status: 400 });
   let res;
-  try { res = await decideAppeal(db, { id: user.id, scope }, appealId, { decision, note: formString(form, "note") }); }
+  try { res = await decideAppeal(db, { id: user.id, scope, sessionId: await loginManagementSession(request) }, appealId, { decision, note: formString(form, "note") }); }
   catch (error) {
     if (!(error instanceof MarkdownBusyError)) throw error;
     return data({ error: "rate_limited" as const, appealId, note: formString(form, "note") }, { status: 503, headers: { "Retry-After": "1" } });

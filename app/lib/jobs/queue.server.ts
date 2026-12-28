@@ -187,6 +187,8 @@ export type RunOptions = {
   canClaim?: () => boolean;
   // The main loop recovers abandoned work; concurrent chat runners skip it.
   recover?: boolean;
+  // A split worker only requeues abandoned jobs from its own process.
+  recoverKinds?: string[];
   now?: Date;
   // Maximum jobs executed per call, default 20.
   limit?: number;
@@ -210,7 +212,7 @@ const withoutPayloadKey = (key: "paidTranslationCalls" | "discardPaidTranslation
   sql`case when jsonb_typeof(${jobs.payload}) = 'object' then ${jobs.payload} - ${key}::text else ${jobs.payload} end`;
 
 // Recover stale running jobs.
-async function recoverStuck(db: Db, now: Date): Promise<number> {
+async function recoverStuck(db: Db, now: Date, kinds?: string[]): Promise<number> {
   const rows = await db
     .update(jobs)
     .set({
@@ -221,7 +223,7 @@ async function recoverStuck(db: Db, now: Date): Promise<number> {
       payload: sql`case when ${jobs.attempts} >= ${jobs.maxAttempts} then ${withoutPayloadKey("paidTranslationCalls")} else ${jobs.payload} end`,
       updatedAt: now,
     })
-    .where(and(eq(jobs.status, "running"), isNotNull(jobs.lockedAt), lt(jobs.lockedAt, new Date(now.getTime() - STUCK_AFTER_MS))))
+    .where(and(kinds && inArray(jobs.kind, kinds), eq(jobs.status, "running"), isNotNull(jobs.lockedAt), lt(jobs.lockedAt, new Date(now.getTime() - STUCK_AFTER_MS))))
     .returning({ id: jobs.id });
   return rows.length;
 }
@@ -264,7 +266,7 @@ export async function runDueJobs(db: Db, handlers: JobHandlers, opts: RunOptions
   const limit = opts.limit ?? 20;
   const stats: RunStats = { ran: 0, done: 0, retried: 0, failed: 0, deferred: 0, recovered: 0 };
   await flushJobCompletions(db);
-  if (opts.recover !== false) stats.recovered = await recoverStuck(db, opts.now ?? new Date());
+  if (opts.recover !== false) stats.recovered = await recoverStuck(db, opts.now ?? new Date(), opts.recoverKinds);
   const kinds = Object.keys(handlers);
   if (kinds.length === 0) return stats;
 

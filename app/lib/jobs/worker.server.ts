@@ -13,7 +13,7 @@ import { chatJobHandlers } from "./chat-translation-jobs.server";
 import { villageChatEnabled } from "../village-chat-enabled.server";
 import { resumeBudgetWaits } from "./budget-wait.server";
 import { chatTranslationConcurrency } from "../llm/config.server";
-import { ensureCleanupScheduledThrottled } from "./maintenance-jobs.server";
+import { CLEANUP_JOBS_JOB, ensureCleanupScheduledThrottled } from "./maintenance-jobs.server";
 import { ensureDigestScheduledThrottled } from "./notification-jobs.server";
 import { scheduleYoutubeScan } from "./video-card-jobs.server";
 import { flushJobCompletions, runDueJobs, type JobHandlers, type RunOptions, type RunStats } from "./queue.server";
@@ -81,7 +81,14 @@ export function startWorker(opts: WorkerOptions = {}): Worker | null {
   if (!isWorkerEnabled(opts.env)) return null;
   if (g.__tomolaWorker) return g.__tomolaWorker;
 
-  const allHandlers = opts.handlers ?? jobHandlers;
+  const role = (opts.env ?? process.env).TOMOLA_PROCESS;
+  const cleaner = role === "cleaner";
+  const registered = opts.handlers ?? jobHandlers;
+  const allHandlers = cleaner || role === "worker"
+    ? Object.fromEntries(Object.entries(registered).filter(([kind]) => (kind === CLEANUP_JOBS_JOB) === cleaner))
+    : registered;
+  const recoverKinds = cleaner ? [CLEANUP_JOBS_JOB] : role === "worker"
+    ? [...Object.keys(allHandlers), ...Object.keys(opts.chatHandlers ?? chatJobHandlers)] : undefined;
   const translationKinds: ReadonlySet<string> = new Set(TRANSLATION_JOB_KINDS);
   const translationHandlers = Object.fromEntries(Object.entries(allHandlers).filter(([kind]) => translationKinds.has(kind)));
   const handlers = Object.keys(translationHandlers).length
@@ -107,6 +114,10 @@ export function startWorker(opts: WorkerOptions = {}): Worker | null {
   const run =
     opts.run ??
     (async (db: Db, h: JobHandlers, o?: RunOptions) => {
+      if (cleaner) {
+        await ensureCleanupScheduledThrottled(db);
+        return runDueJobs(db, h, o);
+      }
       await flushSettlements(db);
       if (!budgetWaitsResumed) {
         await resumeBudgetWaits(db);
@@ -120,7 +131,7 @@ export function startWorker(opts: WorkerOptions = {}): Worker | null {
       await expireNushiRequests(db);
       await expireChatNushiRequests(db);
       await ensureDigestScheduledThrottled(db);
-      await ensureCleanupScheduledThrottled(db);
+      if (role !== "worker") await ensureCleanupScheduledThrottled(db);
       await ensureTranslationRecoveryScheduledThrottled(db);
       return runDueJobs(db, h, { ...o, signal: abort.signal });
     });
@@ -136,11 +147,11 @@ export function startWorker(opts: WorkerOptions = {}): Worker | null {
     try {
       const db = await open();
       if (!canClaim()) {
-        await flushSettlements(db);
+        if (!cleaner) await flushSettlements(db);
         await flushJobCompletions(db);
         return;
       }
-      await run(db, handlers, { canClaim, signal: abort.signal, executionSignal: executionAbort.signal });
+      await run(db, handlers, { canClaim, recoverKinds, signal: abort.signal, executionSignal: executionAbort.signal });
     } catch (error) {
       // Avoid logging every second during failures such as DB unavailability.
       const now = Date.now();
@@ -186,7 +197,7 @@ export function startWorker(opts: WorkerOptions = {}): Worker | null {
   }, opts.intervalMs ?? 1000) : undefined;
   translationTimer?.unref();
 
-  const chatEnabled = villageChatEnabled(opts.env);
+  const chatEnabled = !cleaner && villageChatEnabled(opts.env);
   const concurrency = chatEnabled ? chatTranslationConcurrency(opts.env) : 0;
   const chatRun = opts.chatRun ?? runDueJobs;
   const chatTimer = chatEnabled ? setInterval(() => {

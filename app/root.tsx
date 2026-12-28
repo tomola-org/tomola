@@ -9,7 +9,7 @@ import { operatorConfig } from "~/lib/operator-config.server";
 import { operatorCopy } from "~/lib/operator-settings";
 import { footerNotices } from "~/lib/notices.server";
 import { shellLabels } from "~/lib/shell-labels.server";
-import { safeErrorText } from "~/lib/error-text.server";
+import { startBackgroundServices } from "~/lib/background.server";
 import type { ShouldRevalidateFunctionArgs } from "react-router";
 import { skipRevalidationFor } from "~/lib/stance-ui";
 import { villageChatEnabled } from "~/lib/village-chat-enabled.server";
@@ -47,14 +47,11 @@ import { prepareUiLocale } from "~/lib/http/member-locale.server";
 import { prepareSearchUiLocale } from "~/lib/http/search-locale.server";
 import { searchIndexingMiddleware } from "~/lib/search-indexing.server";
 import { securityHeadersMiddleware } from "~/lib/http/security-headers.server";
-import { startWorker } from "~/lib/jobs/worker.server";
-import { syncOperatorRolesOnce } from "~/lib/roles.server";
 import { sourceUrl } from "~/lib/source-url";
 import { revision } from "~/lib/revision";
 import { maintenanceMiddleware } from "~/lib/maintenance.server";
 import { homeTrialEnabled } from "~/lib/home-trial.server";
 import { villagesEnabled } from "~/lib/villages-enabled.server";
-import { ensureDevelopmentVillagesOnce } from "~/lib/villages.server";
 import { publicReading } from "~/lib/public-reading.server";
 import { testSiteEnabled } from "~/lib/site-stage.server";
 import { TestSiteNoticeContext } from "~/lib/test-site-notice";
@@ -87,17 +84,8 @@ export const middleware: MiddlewareFunction[] = [
     /^\/?(?:robots\.txt|sitemap\.xml|v\/:slug\/embed)$/.test(ctx.pattern) ? next() : middleware(ctx, next)),
 ];
 
-// Start one job worker on the process's first load (startWorker uses globalThis to prevent duplicate startup;
-// WORKER_ENABLED=false disables it). Worker startup failure must not block pages.
-// Synchronize operator role rows with OPERATOR_EMAILS once per process, removing operators not listed.
 export async function loader({ request, context }: Route.LoaderArgs) {
-  try {
-    startWorker();
-  } catch (error) {
-    console.error("[worker] failed to start:", safeErrorText(error));
-  }
-  syncOperatorRolesOnce(getDb);
-  ensureDevelopmentVillagesOnce(getDb);
+  startBackgroundServices();
   // The footer's link to the source code (SOURCE_URL; null when it is empty). A bad value is refused at startup, so this never throws in a running server.
   let source: string | null = null;
   try {

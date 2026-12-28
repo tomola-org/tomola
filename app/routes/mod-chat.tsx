@@ -9,7 +9,7 @@ import { Field, FieldLabel } from "~/components/ui/field";
 import { Textarea } from "~/components/ui/textarea";
 import { Input } from "~/components/ui/input";
 import { reasonLabel } from "~/components/reason-label";
-import { redirectUnverifiedOperator, requireMember, requireModerator } from "~/lib/auth/session.server";
+import { loginManagementSession, redirectUnverifiedOperator, requireMember, requireModerator } from "~/lib/auth/session.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
 import { parseId, parseIdOrNull } from "~/lib/params.server";
@@ -75,7 +75,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       const result = await suspendMember(db, actor, { userId: metadata.authorId, reportId: item.id, days: formString(form, "days"), reason: formString(form, "reason"), note: formString(form, "note") });
       if (!result.ok) return data({ error: result.error }, { status: 400, headers: CHAT_PRIVATE_HEADERS });
     } else if (item.kind === "appeal" && (intent === "uphold" || intent === "overturn")) {
-      const result = await decideAppeal(db, actor, item.id, { decision: intent === "uphold" ? "upheld" : "overturned", note: formString(form, "note") });
+      const result = await decideAppeal(db, { ...actor, sessionId: await loginManagementSession(request) }, item.id, { decision: intent === "uphold" ? "upheld" : "overturned", note: formString(form, "note") }, { chatOnly: true });
       if (!result.ok && result.error === "forbidden") await redirectUnverifiedOperator(request);
       if (!result.ok) return data({ error: result.error }, { status: 400, headers: CHAT_PRIVATE_HEADERS });
       throw redirect(`/mod/appeals?done=${result.status === "upheld" ? "upheld" : result.reversed ? "overturned" : "overturned-nochange"}`);

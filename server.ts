@@ -22,6 +22,7 @@ import { trustedProxyHops } from "./app/lib/http/client-ip.server.ts";
 import { formatAccessLog } from "./server/access-log.ts";
 import { describeBackground } from "./server/background.ts";
 import { bodyLimit, maxRequestBodyBytes } from "./server/body-limit.ts";
+import { routeRuntime, runtimeProcess } from "./server/runtime.ts";
 import { createShutdown } from "./server/shutdown.ts";
 import { setStaticHeaders } from "./server/static-headers.ts";
 
@@ -38,6 +39,7 @@ function positiveInt(name: string, fallback: number): number {
 type Background = { readinessResponse: () => Promise<Response>; startBackgroundServices?: (opts: { signals?: boolean }) => { stop(): Promise<unknown> } | null; initializeMarkdown?: (opts?: { workerFile: string }) => Promise<unknown>; stopVillageChat?: () => void; stopMarkdown?: () => Promise<unknown> };
 
 async function main() {
+  const runtime = runtimeProcess(process.env);
   const port = process.env.PORT?.trim() ? Number(process.env.PORT) : 3000;
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT must be a port number (got "${process.env.PORT}")`);
   const host = process.env.HOST?.trim() || undefined;
@@ -90,13 +92,16 @@ async function main() {
   // Apply these only to static responses; the app sets headers, including CSP, on React Router responses itself (app/lib/http/security-headers.server.ts).
   // Applying globally would duplicate headers as "nosniff, nosniff". Static files get no CSP, which is irrelevant to non-document responses.
   // Do not long-cache /sw.js or its manifest; no-cache requires revalidation before use.
-  const staticHeaders = (res: express.Response, file: string) => setStaticHeaders(res, clientDir, file, process.env);
-  const publicPath = new URL(build.publicPath, "http://localhost").pathname;
-  app.use(path.posix.join(publicPath, "assets"), express.static(path.join(clientDir, "assets"), { immutable: true, maxAge: "1y", setHeaders: staticHeaders }));
-  app.use(publicPath, express.static(clientDir, { maxAge: "1h", setHeaders: staticHeaders }));
+  if (runtime.kind === "combined" || runtime.kind === "web") {
+    const staticHeaders = (res: express.Response, file: string) => setStaticHeaders(res, clientDir, file, process.env);
+    const publicPath = new URL(build.publicPath, "http://localhost").pathname;
+    app.use(path.posix.join(publicPath, "assets"), express.static(path.join(clientDir, "assets"), { immutable: true, maxAge: "1y", setHeaders: staticHeaders }));
+    app.use(publicPath, express.static(clientDir, { maxAge: "1h", setHeaders: staticHeaders }));
+  }
 
   // Request-body limit: MAX_REQUEST_BODY_BYTES, default 2 MiB, directly before the React Router handler (server/body-limit.ts).
   app.use(bodyLimit(maxBodyBytes));
+  app.use(routeRuntime(runtime));
   app.all("/{*splat}", createRequestHandler({ build, mode: process.env.NODE_ENV }));
 
   // Upstream proxies such as Caddy reuse Keep-Alive connections for a long time (Caddy defaults to two minutes). Keep them longer; otherwise a proxy may send to a closing connection and receive 502.
@@ -113,6 +118,7 @@ async function main() {
   // Background workers: handle signals here, not in the worker.
   const hasStarter = typeof background.startBackgroundServices === "function";
   const worker = (hasStarter ? background.startBackgroundServices?.({ signals: false }) : null) ?? null;
+  if ((runtime.kind === "worker" || runtime.kind === "cleaner") && !worker) throw new Error("Background worker failed to start");
   const status = describeBackground({ hasStarter, worker, env: process.env });
   log(status.level === "warn" ? `WARNING: ${status.message}` : status.message);
 
