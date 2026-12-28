@@ -2,7 +2,7 @@ import { safeErrorText } from "../app/lib/error-text.server.ts";
 // Translate interface messages from messages/en.json with ja.json reference into the other software languages through the project's LLM layer (Gemini/Claude).
 //
 //   pnpm i18n:translate                  Add missing keys for each target language to messages/<language>.json using the primary engine by default, selectable with --engine.
-//   pnpm i18n:translate --engine claude --model claude-sonnet-5-5   Choose engine (gemini | claude; fake needs --allow-fake) and model. Defaults: primary from TRANSLATION_PRIMARY or GEMINI_API_KEY availability; I18N_MODEL or engine default gemini-3.8-flash/claude-sonnet-5-5.
+//   pnpm i18n:translate --engine claude --model claude-sonnet-5-5   Choose engine (gemini | claude; fake needs --allow-fake) and model. Defaults: primary from TRANSLATION_PRIMARY or GEMINI_API_KEY availability; I18N_MODEL or engine default gemini-helium/claude-sonnet-5-5.
 //   pnpm i18n:translate --lang fr,de     Restrict languages.
 //   pnpm i18n:translate --limit 5        Translate only the first N missing keys per language for a trial.
 //   pnpm i18n:translate --batch-size 250 Keys per call, default 40. --max-calls N caps calls and stops when exceeded, for keys with small daily free quotas.
@@ -41,10 +41,10 @@ import { OPERATOR_ONLY_KEYS } from "../app/lib/i18n/operator-keys";
 import { computeReviewCounts, serializeReviewCounts } from "../app/lib/i18n/review-counts";
 import { addCheck, markVerified, unverifiedCounts, unverifiedKeys, VERIFIED_FILE } from "../app/lib/i18n/verification";
 import type { Lang } from "../app/lib/languages";
-import { modelMatchesProvider, primaryEngineId } from "../app/lib/llm/config.server";
+import { modelMatchesProvider, primaryEngineId, type EngineDeps } from "../app/lib/llm/config.server";
 import { createJsonCompleter, DEFAULT_I18N_MODELS } from "../app/lib/llm/completion.server";
 import { LlmError } from "../app/lib/llm/errors.server";
-import { costMicro } from "../app/lib/llm/pricing.server";
+import { costMicro, priceEnvName, priceFor } from "../app/lib/llm/pricing.server";
 import type { EngineId } from "../app/lib/llm/types";
 import { ALLOW_FAKE_FLAG } from "../app/lib/script-guards";
 
@@ -92,7 +92,7 @@ function parseArgs(argv: string[]) {
       args.engine = engine;
     } else if (a === "--model") {
       args.model = (argv[++i] ?? "").trim();
-      if (!args.model) throw new Error("--model takes a model name");
+      if (!args.model || args.model.startsWith("--")) throw new Error("--model takes a model name");
     }
     else if (a === "--drop-stale") args.dropStale = true;
     else if (a === "--stale") args.stale = true;
@@ -126,7 +126,7 @@ function parseArgs(argv: string[]) {
   return args;
 }
 
-export async function runI18n(argv: string[], env: NodeJS.ProcessEnv = process.env, output: CliOutput = cliOutput): Promise<number> {
+export async function runI18n(argv: string[], env: NodeJS.ProcessEnv = process.env, output: CliOutput = cliOutput, deps: EngineDeps = {}): Promise<number> {
   // I18N_MESSAGES_DIR: message directory for tests, default messages/.
   const messagesDir = path.resolve(env.I18N_MESSAGES_DIR ?? path.join(import.meta.dirname, "../messages"));
   // I18N_REVIEW_COUNTS_FILE: where --emit-review-counts writes (tests; the default is the file the production server reads).
@@ -272,16 +272,22 @@ export async function runI18n(argv: string[], env: NodeJS.ProcessEnv = process.e
     return 0;
   }
   for (const p of plans) output.log(`${p.locale}: ${p.keys.length} ${args.stale ? "stale " : ""}key(s) to translate`);
-  // Engine/model: --engine or primary from TRANSLATION_PRIMARY/GEMINI_API_KEY availability; --model or I18N_MODEL or the engine's default.
+  // Share the primary engine, but keep interface-message quality independent of post translation settings.
   const engine: EngineId = args.engine ?? primaryEngineId(env);
-  const model = args.model ?? env.I18N_MODEL?.trim() ?? DEFAULT_I18N_MODELS[engine];
-  const modelName = model === "" ? DEFAULT_I18N_MODELS[engine] : model;
+  const envModel = env.I18N_MODEL?.trim() || undefined;
+  const modelName = args.model ?? envModel ?? DEFAULT_I18N_MODELS[engine];
+  const modelSource = args.model ? "--model" : envModel ? "I18N_MODEL" : "default";
   if (!modelMatchesProvider(engine, modelName)) throw new Error(`the model "${modelName}" is not a ${engine} model: pass --model with a ${engine} model name (or --engine for the provider of that model)`);
+  const priceSource = engine === "fake" ? "free" : priceFor(modelName, env, engine).source;
+  const costUsd = (input: number, output: number) => costMicro(engine, modelName, input, output, env) / 1e6;
   const sourceChars = plans.reduce((n, p) => n + p.keys.reduce((c, k) => c + messageText(source[k]).length + (reference[k] ? messageText(reference[k]).length : 0), 0), 0);
   // Estimate input from source/reference/instructions: roughly 12 tokens per key plus 1,500 per-call instruction tokens. Output tokens approximate twice the source character count; thinking tokens are separate.
   const estIn = Math.ceil(sourceChars / 3) + plans.length * 15 * 1500;
   const estOut = Math.ceil(sourceChars * 1.2);
-  output.log(`engine ${engine}, model ${modelName}; estimated about ${estIn} input and ${estOut}+ output tokens (about $${(costMicro(engine, modelName, estIn, estOut) / 1e6).toFixed(2)} before thinking tokens)`);
+  output.log(`engine ${engine}, model ${modelName}; estimated about ${estIn} input and ${estOut}+ output tokens (about $${costUsd(estIn, estOut).toFixed(2)} before thinking tokens); model from ${modelSource}, price ${priceSource}`);
+  if (priceSource === "fallback") {
+    output.warn(`[i18n] ${modelName} is missing from the price table and no valid ${priceEnvName(modelName)} is set. Using ${engine}'s highest listed input and output prices as a conservative fallback.`);
+  }
   if (args.dryRun) return 0;
 
   if (engine === "fake" && !args.allowFake) {
@@ -293,7 +299,7 @@ export async function runI18n(argv: string[], env: NodeJS.ProcessEnv = process.e
   // Require the chosen engine's key here, stopping before any calls if absent.
   const completer = (() => {
     try {
-      return createJsonCompleter(engine, modelName, env);
+      return createJsonCompleter(engine, modelName, env, deps);
     } catch (error) {
       if (error instanceof LlmError && error.code === "config") throw new Error(error.message);
       throw error;
@@ -302,7 +308,7 @@ export async function runI18n(argv: string[], env: NodeJS.ProcessEnv = process.e
   let inputTokens = 0;
   let outputTokens = 0;
   let calls = 0;
-  const spentUsd = () => costMicro(engine, modelName, inputTokens, outputTokens) / 1e6;
+  const spentUsd = () => costUsd(inputTokens, outputTokens);
   // Wait and retry the same call for transient failures (busy 503, rate-limit 429, disconnects). Do not count these toward per-key attempts.
   const transient = (error: unknown) => /\b(429|500|502|503|504|529)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE|ECONNRESET|ETIMEDOUT|fetch failed|overloaded|rate_limit/i.test(safeErrorText(error));
   const complete = async (req: { system: string; user: string; maxOutputTokens: number }) => {

@@ -2,6 +2,7 @@ import { LlmError } from "./errors.server";
 import { claudeComplete, createClaudeClient } from "./engines/claude.server";
 import { createGeminiClient, geminiComplete } from "./engines/gemini.server";
 import type { EngineDeps } from "./config.server";
+import modelDefaults from "./model-defaults.json";
 import { LANG_NAMES } from "./prompt.server";
 import type { EngineId, LlmEnv } from "./types";
 import { LANGS, type Lang } from "~/lib/languages";
@@ -21,13 +22,9 @@ export type JsonCompleter = {
 
 const value = (env: LlmEnv, name: string) => env[name]?.trim() || undefined;
 
-// Default interface-message models: Gemini gemini-3.8-flash, Claude claude-sonnet-5-5 (few messages; prioritize translation quality).
+// Interface messages use gemini-helium or claude-sonnet-5-5 for quality, independently of post translation.
 // Override with I18N_MODEL or --model.
-export const DEFAULT_I18N_MODELS: Record<EngineId, string> = {
-  gemini: "gemini-3.8-flash",
-  claude: "claude-sonnet-5-5",
-  fake: "fake-i18n",
-};
+export const DEFAULT_I18N_MODELS: Record<EngineId, string> = modelDefaults.i18nDefaults;
 
 // Fake translations prepend a language marker and native-script characters to satisfy check heuristics. Preserve source {input} and newlines.
 const FAKE_PREFIX: Record<Lang, string> = {

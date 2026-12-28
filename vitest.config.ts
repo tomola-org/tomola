@@ -1,29 +1,16 @@
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { cn } from "cn/vite";
+import { priceEnvName } from "./app/lib/llm/price-env.ts";
 import { cnBuildOptions } from "./scripts/cn-build.ts";
 
 // Clear LLM_PRICE_<model> overrides too, so development-machine environment values cannot change cost-calculation tests,
 // including both known model names and names currently present in the environment.
+const data = JSON.parse(fs.readFileSync(new URL("./app/lib/llm/model-defaults.json", import.meta.url), "utf8"));
 const priceOverrides = Object.fromEntries(
   [
-    "LLM_PRICE_GEMINI_3_1_FLASH_LITE",
-    "LLM_PRICE_GEMINI_3_5_FLASH_LITE",
-    "LLM_PRICE_GEMINI_3_5_FLASH",
-    "LLM_PRICE_GEMINI_2_5_FLASH_LITE",
-    "LLM_PRICE_CLAUDE_HAIKU_4_5",
-    "LLM_PRICE_CLAUDE_SONNET_5_5",
-    "LLM_PRICE_CLAUDE_SONNET_5",
-    "LLM_PRICE_CLAUDE_SONNET_4_6",
-    "LLM_PRICE_CLAUDE_OPUS_5_5",
-    "LLM_PRICE_CLAUDE_OPUS_5",
-    "LLM_PRICE_CLAUDE_OPUS_4_8",
-    "LLM_PRICE_CLAUDE_OPUS_4_7",
-    "LLM_PRICE_CLAUDE_FABLE_5_1",
-    "LLM_PRICE_CLAUDE_FABLE_5",
-    "LLM_PRICE_CLAUDE_MYTHOS_5_1",
-    "LLM_PRICE_CLAUDE_MYTHOS_5",
-    "LLM_PRICE_GEMINI_EMBEDDING_001",
+    ...Object.keys(data.prices).map(priceEnvName),
     ...Object.keys(process.env).filter((name) => name.startsWith("LLM_PRICE_")),
   ].map((name) => [name, ""]),
 );
