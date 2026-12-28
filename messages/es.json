@@ -3463,7 +3463,7 @@
   "nushi_workshop_return": "Vuelva al editor y explique sus premisas con sus propias palabras.",
   "nushi_private_report_consent": "Acepto enviar esta pregunta o borrador, junto con su respuesta y destino, a los operadores para su revisión y almacenamiento durante {days} días.",
   "nushi_back_village": "Volver a la aldea",
-  "invites_use_operator": "Usar las funciones de gestión",
+  "invites_use_operator": "Invitar a varias personas a la vez o enviar correos de invitación desde tomola (funciones de gestión; requiere verificar la identidad)",
   "reauth_for_operator": "Confirma tu identidad como {who} para usar las funciones de gestión.",
   "operator_contact_admin": "No hay ningún método de verificación disponible. Contacta con quien administra el servidor.",
   "operator_last_method": "Quienes gestionan el sitio deben conservar al menos una llave de acceso o una cuenta de Google vinculada que puedan usar."

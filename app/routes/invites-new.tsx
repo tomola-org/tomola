@@ -126,7 +126,6 @@ export default function InvitesNew({ actionData, loaderData }: Route.ComponentPr
   return (
     <main className="space-y-4">
       <h1 className="text-2xl font-bold">{m.invites_title()}</h1>
-      {loaderData.canVerifyOperator && <Link className="link-ui" to={reauthenticationPath("/invites/new", "operator")}>{m.invites_use_operator()}</Link>}
       {loaderData.operator && <InvitationTabs current="email" />}
       <Form ref={formRef} method="post" className="space-y-2">
         <Field className="min-w-0 w-auto"><FieldLabel className="block">
@@ -188,6 +187,8 @@ export default function InvitesNew({ actionData, loaderData }: Route.ComponentPr
       </section>}
       {actionData?.url && <InvitationLink key={actionData.url} url={actionData.url} />}
       {actionData?.url && <p className="ui-help text-muted-foreground">{m.invites_once()}</p>}
+      {/* Below the form, so the ordinary invitation reads as the main action of this page. */}
+      {loaderData.canVerifyOperator && <p className="ui-help"><Link className="link-prose" to={reauthenticationPath("/invites/new", "operator")}>{m.invites_use_operator()}</Link></p>}
       {/* The list has a heading only when there is something in it; an empty list says nothing. */}
       {loaderData.invitations.length > 0 && <section className="space-y-2">
         <h2 className="text-xl font-semibold">{m.invites_history()}</h2>
