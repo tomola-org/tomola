@@ -38,6 +38,13 @@ describe.skipIf(!REAL_PG_URL)('upgrade a populated historical PostgreSQL databas
       await pool.query(`INSERT INTO translations (entry_id, field, lang, kind, text) VALUES ($1, 'body', 'en', 'primary', 'Historical translation')`, [topic]);
       await pool.query(`INSERT INTO jobs (kind, payload) VALUES ('send_notification_email', '{"fixture":1}'), ('translate_title', '{"fixture":2}'), ('embed_entry', '{"fixture":3}')`);
       const before = (await pool.query(`SELECT id, kind, thread_id, title, body, author_id FROM entries ORDER BY id`)).rows;
+      // This historical row lacks both identifiers. Refuse the upgrade, then
+      // supply the known source from the fixture and verify a clean retry.
+      await expect(migrateDatabase({ kind: 'pg', url: scratch.url })).rejects.toMatchObject({
+        cause: { code: 'P0001', message: expect.stringContaining('unidentified post copies') },
+      });
+      expect((await pool.query('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations')).rows[0].n).toBe(entries.length);
+      await pool.query('UPDATE translations SET mention_revision = 0 WHERE entry_id = $1', [topic]);
       const started = performance.now();
       await migrateDatabase({ kind: 'pg', url: scratch.url });
       expect((await pool.query(`SELECT id, kind, thread_id, title, body, author_id FROM entries ORDER BY id`)).rows).toEqual(before);

@@ -113,10 +113,16 @@ describe("the Insightful button and its count", () => {
     const loaderHooks = ["useLoaderData", "useRouteLoaderData", "useMatches", "useActionData"] as const;
     const guards = loaderHooks.map(name => vi.mocked(routerHooks[name]).mockImplementation(() => { throw new Error("Reactions must use the state passed by their parent"); }));
     try {
-      await render(createElement("div", null, ...[5, 5, 6].map((entryId, key) => createElement(EntryReactions, { key, entryId, canVote: true, anchor: `#c-${entryId}`, reactions: some }))));
-      const keys = fetcher.mock.calls.map(([options]) => options?.key);
-      expect(keys.filter(key => key?.startsWith("vote-"))).toEqual(["vote-5", "vote-5", "vote-6"]);
-      expect(keys.filter(key => key?.startsWith("stance-"))).toEqual(["stance-12", "stance-12", "stance-12"]);
+      const draw = (stanceToken: string) => render(createElement("div", null, ...[5, 5, 6].map((entryId, key) =>
+        createElement(EntryReactions, { key, entryId, stanceToken, canVote: true, anchor: `#c-${entryId}`, reactions: some }))));
+      // A reload after withdrawal must not reuse the old stance response on the same question.
+      for (const token of ["a".repeat(43), "b".repeat(43)]) {
+        fetcher.mockClear();
+        await draw(token);
+        const keys = fetcher.mock.calls.map(([options]) => options?.key);
+        expect(keys.filter(key => key?.startsWith("vote-"))).toEqual(["vote-5", "vote-5", "vote-6"]);
+        expect(keys.filter(key => key === token)).toHaveLength(3);
+      }
       for (const guard of guards) expect(guard).not.toHaveBeenCalled();
     } finally {
       fetcher.mockClear();

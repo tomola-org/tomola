@@ -52,7 +52,9 @@ it("imports known source numbers, discards withdrawn copies and accepts a legacy
       ["translations", "mention_revision", "0"],
     ]) {
       await query(`update ${table} set ${column} = null`);
-      await expect(migrate(migrationsFolder())).rejects.toThrow();
+      await expect(migrate(migrationsFolder())).rejects.toMatchObject({
+        cause: { code: "P0001", message: expect.stringContaining("unidentified post copies") },
+      });
       await query(`update ${table} set ${column} = ${value}`);
     }
     await query(`insert into entry_revisions (entry_id, editor_id, body, mention_revision, deleted_at)
@@ -60,7 +62,9 @@ it("imports known source numbers, discards withdrawn copies and accepts a legacy
     for (const [revision, withdrawn] of [[-1, false], [1, true], [3, true], [3, false], [4, false]] as const) {
       await query(`insert into entry_revisions(entry_id, editor_id, body, mention_revision, deleted_at)
         select id, author_id, 'ambiguous', ${revision}, ${withdrawn ? "now()" : "null"} from entries`);
-      await expect(migrate(migrationsFolder())).rejects.toThrow();
+      await expect(migrate(migrationsFolder())).rejects.toMatchObject({
+        cause: { code: "P0001", message: expect.stringContaining("duplicate source numbers") },
+      });
       await query("delete from entry_revisions where body = 'ambiguous'");
     }
     await query(`insert into member_signatures (user_id,operation,payload,payload_hash,
@@ -80,7 +84,7 @@ it("imports known source numbers, discards withdrawn copies and accepts a legacy
     expect(await query("select id from translation_revisions")).toHaveLength(0);
     expect(await query("select kind from jobs")).toEqual([{ kind: "translation_retry_marker" }]);
     await expect(query(`insert into entry_mention_snapshots(entry_id,revision,body,bindings)
-      select id,0,'withdrawn','[]' from entries where deleted_at is null`)).rejects.toThrow();
+      select id,0,'withdrawn','[]' from entries where deleted_at is null`)).rejects.toMatchObject({ code: "23514" });
     await query(`insert into translations(entry_id, field, lang, kind, text, mention_revision)
       select id, 'body', 'ja', 'primary', 'live', 3 from entries where deleted_at is null`);
     expect(await query("select revision from revision_control.translation_uses where active")).toEqual([{ revision: 3 }]);
