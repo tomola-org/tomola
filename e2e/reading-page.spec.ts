@@ -222,7 +222,26 @@ test("long originals and translations stay readable at desktop and phone widths"
     await selectPassage(page, page.locator(`#c-${f.replyId} [data-quote-entry]`), 100);
     await page.getByRole("button", { name: en.quote_reply, exact: true }).click();
     await expect(form.locator('input[name="parentId"]')).toHaveValue(String(f.replyId));
+    // The title must not cut off a reply being sent.
+    await page.setViewportSize({ width: 1366, height: 900 });
+    const topicData = (url: URL) => url.pathname === `/t/${f.topicId}.data`;
+    const hold = async (method: string) => {
+      let answer!: () => void;
+      const held = new Promise<void>(resolve => { answer = resolve; });
+      const handler = async (route: Route) => {
+        if (route.request().method() === method) await held;
+        await route.continue().catch(() => {});
+      };
+      await page.route(topicData, handler);
+      return { request: page.waitForRequest(request => request.method() === method && topicData(new URL(request.url()))),
+        release: answer, stop: () => page.unroute(topicData, handler) };
+    };
+    const sending = await hold("POST");
     await page.getByRole("button", { name: en.submit_reply, exact: true }).click();
+    await sending.request;
+    await contents.getByRole("link").first().click();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+    sending.release();
     await expect(page).toHaveURL(url => url.pathname === `/t/${f.topicId}` && /^\d+$/.test(url.searchParams.get("posted") ?? "") && url.hash === `#c-${url.searchParams.get("posted")}`);
     const postedId = new URL(page.url()).hash;
     const posted = page.locator(postedId);
@@ -230,24 +249,21 @@ test("long originals and translations stay readable at desktop and phone widths"
     await expect(posted.getByRole("link", { name: messagePattern(en.reply_parent_link, { handle: /[a-z0-9_]+/ }), exact: true })).toHaveCount(0);
     await expect(posted.locator("blockquote").first()).toContainText(passage);
     await expect(form.locator('textarea[name="body"]')).toBeEmpty();
-    // The title must not discard the read that follows a save: its result would never appear.
-    await page.setViewportSize({ width: 1366, height: 900 });
-    let answer!: () => void;
-    const held = new Promise<void>(resolve => { answer = resolve; });
-    const holdRead = async (route: Route) => {
-      if (isRead(route.request())) await held;
-      await route.continue().catch(() => {});
-    };
-    const topicData = (url: URL) => url.pathname === `/t/${f.topicId}.data`;
-    await page.route(topicData, holdRead);
-    const read = page.waitForRequest(isRead);
+    await sending.stop();
+    // Nor discard the read that follows a save: its result would never appear. The reply target stays here too.
+    await selectPassage(page, page.locator(`#c-${f.replyId} [data-quote-entry]`), 100);
+    await page.getByRole("button", { name: en.quote_reply, exact: true }).click();
+    await expect(form.locator('input[name="parentId"]')).toHaveValue(String(f.replyId));
+    const reading = await hold("GET");
     await rail.getByRole("button", { name: en.saved_add, exact: true }).click();
-    await read;
+    await reading.request;
     await contents.getByRole("link").first().click();
-    answer();
-    await expect(rail.getByRole("button", { name: en.saved_remove, exact: true })).toBeVisible();
     await expect.poll(() => new URL(page.url()).hash).toBe("");
-    await page.unroute(topicData, holdRead);
+    reading.release();
+    await expect(rail.getByRole("button", { name: en.saved_remove, exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+    await expect(form.locator('input[name="parentId"]')).toHaveValue(String(f.replyId));
+    await reading.stop();
     await page.goto(`/t/${f.placeholderId}`);
     await expect(page.getByText(en.entry_hidden_placeholder, { exact: true })).toBeVisible();
     await expect(page.locator("[data-reading-body]")).toHaveCount(0);

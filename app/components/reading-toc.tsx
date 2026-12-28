@@ -66,13 +66,18 @@ export function ReadingToc({ title, headings, lang, bodyRef, actions, actionMenu
   }, [current, headings]);
   const hasHeadings = headings.length >= 3;
   if (!hasHeadings && !actions) return null;
-  // Moving to the start replaces a read or a submission still under way, so let the page be read again then; otherwise its result would never appear.
   function toStart(event: MouseEvent) {
     if (!router || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const { navigation, revalidation, fetchers } = router.state;
-    if (navigation.state === "idle" && revalidation === "idle" && ![...fetchers.values()].some(fetcher => fetcher.state !== "idle")) return;
-    event.preventDefault();
-    void navigate(start, { replace: !hash });
+    // Do not cut off a reply being sent: the page would keep its text as if it had not been posted.
+    if (navigation.formAction) {
+      event.preventDefault();
+      scrollTo(0, 0);
+    } else if (navigation.state !== "idle" || revalidation !== "idle" || [...fetchers.values()].some(fetcher => fetcher.state !== "idle")) {
+      // Moving discards a read under way, and its result would never appear. Move first and then read again, so that the move alone changes nothing on the page.
+      event.preventDefault();
+      void Promise.resolve(navigate(start, { replace: !hash, defaultShouldRevalidate: false })).then(() => router.revalidate());
+    }
   }
   const links = (fixed = false) => (
     <ol dir="auto" lang={lang} className="space-y-2">
