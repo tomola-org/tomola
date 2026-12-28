@@ -1,4 +1,8 @@
+import modelDefaults from "./model-defaults.json";
+import { priceEnvName } from "./price-env";
 import type { EngineId, LlmEnv } from "./types";
+
+export { priceEnvName };
 
 // Prices are integer nanodollars per input/output token.
 // Equivalent to USD per million tokens multiplied by 1000 ($0.10/million = 100; $5/million = 5000).
@@ -10,37 +14,11 @@ const usdPerMTok = (input: number, output: number): Price => ({
   outputNano: Math.round(output * 1000),
 });
 
-// USD per million tokens, input/output.
-export const PRICE_TABLE: Record<string, Price> = {
-  // Former light-model default; retained for historical usage and explicit overrides.
-  "gemini-3.1-flash-lite": usdPerMTok(0.25, 1.5),
-  // Shared light-model default.
-  "gemini-3.5-flash-lite": usdPerMTok(0.3, 2.5),
-  // Historical price for old usage records; current API calls to this model route to gemini-3.6-flash.
-  "gemini-3.5-flash": usdPerMTok(1.5, 9),
-  // $1.50/$7.50 input/output from 2027-01-01 (https://aistudio.google.com/docs/pricing, checked 2026-11-04); ignore the 2026 discount for conservative estimates.
-  // Default model for explicitly enabled Gemini secondary and judge roles.
-  "gemini-3.6-flash": usdPerMTok(1.5, 7.5),
-  "gemini-3.8-flash": usdPerMTok(1.5, 7.5),
-  "claude-haiku-4-5": usdPerMTok(1, 5),
-  // Higher-tier Claude translation model for report retries/comparisons. Prices from claude-api documentation as of 2026-09-25, provisional until live verification.
-  // Unlisted models use the provider's highest listed price, conservatively (see FALLBACK). Override changes with LLM_PRICE_<name>.
-  "claude-sonnet-5-5": usdPerMTok(2, 10),
-  "claude-sonnet-5": usdPerMTok(2, 10),
-  "claude-sonnet-4-6": usdPerMTok(3, 15),
-  "claude-opus-5-5": usdPerMTok(4, 20),
-  "claude-opus-5": usdPerMTok(5, 25),
-  "claude-opus-4-8": usdPerMTok(5, 25),
-  "claude-opus-4-7": usdPerMTok(5, 25),
-  "claude-fable-5-1": usdPerMTok(10, 50),
-  "claude-fable-5": usdPerMTok(10, 50),
-  "claude-mythos-5-1": usdPerMTok(10, 50),
-  "claude-mythos-5": usdPerMTok(10, 50),
-  // Embedding for semantic search, charged for input only.
-  "gemini-embedding-001": usdPerMTok(0.15, 0),
-  // Former default retained to estimate costs in existing deployments.
-  "gemini-2.5-flash-lite": usdPerMTok(0.1, 0.4),
-};
+// The table includes historical rates for past usage (e.g. gemini-3.5-flash).
+// Use list prices in USD per million tokens, excluding temporary discounts.
+export const PRICE_TABLE: Record<string, Price> = Object.fromEntries(
+  Object.entries(modelDefaults.prices).map(([name, entry]) => [name, usdPerMTok(entry.input, entry.output)]),
+);
 
 // Estimate unlisted models lacking LLM_PRICE_<name> using the provider's highest listed prices, identified by claude-/gemini- prefix or the called engine,
 // maximizing input and output separately. Unknown models are not necessarily cheaper; avoid undercounting that weakens budget protection.
@@ -54,11 +32,6 @@ export function fallbackPriceFor(model: string, provider?: string): Price {
 }
 
 export type PriceSource = "env" | "table" | "fallback";
-
-// Build an environment-variable name: `gemini-2.5-flash-lite` → `LLM_PRICE_GEMINI_2_5_FLASH_LITE`.
-export function priceEnvName(model: string): string {
-  return `LLM_PRICE_${model.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "")}`;
-}
 
 // Environment value: `<input>,<output>` (USD/million tokens, e.g. `0.30,2.50`). Unparseable values return null.
 export function parsePriceEnv(raw: string | undefined): Price | null {

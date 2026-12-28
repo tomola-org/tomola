@@ -1,4 +1,5 @@
-import { invokeI18n, type CliResult } from "./helpers/cli";
+import { captureCli, invokeI18n, type CliResult } from "./helpers/cli";
+import { runI18n } from "../scripts/i18n-translate";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -40,13 +41,13 @@ describe("createJsonCompleter: the engines of pnpm i18n:translate", () => {
   it("uses the default Gemini interface-message model with JSON output and low thinking", async () => {
     const stub = geminiStub(frenchOf);
     const completer = createJsonCompleter("gemini", DEFAULT_I18N_MODELS.gemini, {}, { geminiClient: stub.client });
-    expect(completer).toMatchObject({ engine: "gemini", model: "gemini-3.8-flash" });
+    expect(completer).toMatchObject({ engine: "gemini", model: "gemini-helium" });
     const controller = new AbortController();
     const out = await completer.complete({ system: "SYS", user: JSON.stringify({ a: { en: "Hello" } }), maxOutputTokens: 1234, signal: controller.signal });
     expect(JSON.parse(out.text)).toEqual({ a: "[fr] Hello" });
     expect(out).toMatchObject({ inputTokens: 100, outputTokens: 50 });
     const params = stub.generateContent.mock.calls[0][0] as { model: string; config: Record<string, unknown> };
-    expect(params.model).toBe("gemini-3.8-flash");
+    expect(params.model).toBe("gemini-helium");
     expect(params.config).toMatchObject({ systemInstruction: "SYS", maxOutputTokens: 1234, responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "LOW" } });
     controller.abort();
     expect((params.config.abortSignal as AbortSignal).aborted).toBe(true);
@@ -165,12 +166,14 @@ describe("pnpm i18n:translate with the engine and model options, and the native-
       expect(none.status).toBe(1);
       expect(none.stderr).toContain("GEMINI_API_KEY is not set");
       expect(none.stderr).toContain("--allow-fake");
-      // Gemini is default when GEMINI_API_KEY exists.
-      const gem = (await exec(["--stale", "--dry-run", "--lang", "fr"], { GEMINI_API_KEY: "k" }));
+      // Select the primary engine without inheriting its post translation model.
+      const gem = await exec(["--stale", "--dry-run", "--lang", "fr"], { GEMINI_API_KEY: "k", TRANSLATION_GEMINI_MODEL: "gemini-3.5-flash-lite" });
       expect(gem.status, gem.stderr).toBe(0);
-      expect(gem.stdout).toContain("engine gemini, model gemini-3.8-flash");
+      expect(gem.stdout).toContain("engine gemini, model gemini-helium");
+      expect(gem.stdout).toContain("model from default, price table");
+      expect(gem.stderr).toBe("");
       // TRANSLATION_PRIMARY=claude makes the primary engine the default.
-      const primary = (await exec(["--stale", "--dry-run", "--lang", "fr"], { TRANSLATION_PRIMARY: "claude", ANTHROPIC_API_KEY: "a" }));
+      const primary = await exec(["--stale", "--dry-run", "--lang", "fr"], { TRANSLATION_PRIMARY: "claude", TRANSLATION_CLAUDE_MODEL: "claude-haiku-4-5", ANTHROPIC_API_KEY: "a" });
       expect(primary.stdout).toContain("engine claude, model claude-sonnet-5-5");
       // --engine and --model
       const claude = (await exec(["--stale", "--dry-run", "--lang", "fr", "--engine", "claude", "--model", "claude-opus-5-5"], { GEMINI_API_KEY: "k" }));
@@ -181,9 +184,6 @@ describe("pnpm i18n:translate with the engine and model options, and the native-
       const sonnet = (await exec(["--stale", "--dry-run", "--engine", "claude", "--model", "claude-sonnet-5-5"]));
       const opus = (await exec(["--stale", "--dry-run", "--engine", "claude", "--model", "claude-opus-5-5"]));
       expect(cost(opus.stdout)).toBeGreaterThanOrEqual(cost(sonnet.stdout));
-      // I18N_MODEL overrides the engine default model; --model overrides both.
-      expect((await exec(["--stale", "--dry-run", "--lang", "fr"], { GEMINI_API_KEY: "k", I18N_MODEL: "gemini-3.1-flash-lite" })).stdout).toContain("model gemini-3.1-flash-lite");
-      expect((await exec(["--stale", "--dry-run", "--lang", "fr", "--model", "gemini-3.5-flash-lite"], { GEMINI_API_KEY: "k", I18N_MODEL: "gemini-3.1-flash-lite" })).stdout).toContain("model gemini-3.5-flash-lite");
       // Reject model names from another provider.
       const mismatch = (await exec(["--stale", "--dry-run", "--engine", "claude", "--model", "gemini-3.5-flash"]));
       expect(mismatch.status).toBe(1);
@@ -196,6 +196,74 @@ describe("pnpm i18n:translate with the engine and model options, and the native-
       // Unknown engine.
       expect((await exec(["--stale", "--engine", "openai"])).status).toBe(1);
     }));
+  });
+
+  it("chooses --model before I18N_MODEL and ignores blank environment values", async () => {
+    await withDir(async (dir, exec) => {
+      touchEnglish(dir);
+      const args = ["--stale", "--dry-run", "--lang", "fr", "--engine", "gemini"];
+      const blank = await exec(args, { I18N_MODEL: "   " });
+      expect(blank.stdout).toContain("model gemini-helium;");
+      expect(blank.stdout).toContain("model from default, price table");
+      const env = { I18N_MODEL: " gemini-3.1-flash-lite " };
+      const configured = await exec(args, env);
+      expect(configured.stdout).toContain("model gemini-3.1-flash-lite;");
+      expect(configured.stdout).toContain("model from I18N_MODEL, price table");
+      const override = await exec([...args, "--model", "gemini-4-hydrogen"], env);
+      expect(override.stdout).toContain("model gemini-4-hydrogen;");
+      expect(override.stdout).toContain("model from --model, price table");
+    });
+  });
+
+  it("rejects a missing, blank or option-like --model value even when I18N_MODEL is set", async () => {
+    await withDir(async (_dir, exec) => {
+      for (const values of [[], [""], ["   "], ["--dry-run"], ["  --stale"]]) {
+        const result = await exec(["--model", ...values], { I18N_MODEL: "gemini-helium" });
+        expect(result.status, JSON.stringify(values)).toBe(1);
+        expect(result.stderr).toContain("--model takes a model name");
+      }
+    });
+  });
+
+  it("warns about fallback prices only when an unlisted model has no price override", async () => {
+    await withDir(async (dir, exec) => {
+      touchEnglish(dir);
+      const args = ["--stale", "--dry-run", "--engine", "gemini", "--model", "gemini-unlisted-example"];
+      const result = await exec(args);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("model from --model, price fallback");
+      expect(result.stderr).toContain("LLM_PRICE_GEMINI_UNLISTED_EXAMPLE");
+      expect(result.stderr).toMatch(/missing from the price table.*highest listed.*fallback/);
+      const priced = await exec(args, { LLM_PRICE_GEMINI_UNLISTED_EXAMPLE: "2,10" });
+      expect(priced.status).toBe(0);
+      expect(priced.stdout).toContain("model from --model, price env");
+      expect(priced.stderr).toBe("");
+    });
+  });
+
+  it("uses the injected price for the estimate, cumulative usage and cost limit", async () => {
+    await withDir(async (dir, exec) => {
+      fs.writeFileSync(path.join(dir, "en.json"), JSON.stringify({ ...en, d: "One", e: "Two", f: "Three" }));
+      const args = ["--engine", "gemini", "--lang", "fr", "--batch-size", "1", "--max-cost-usd", "0.0075"];
+      const env = { I18N_MESSAGES_DIR: dir, LLM_PRICE_GEMINI_HELIUM: "20,60" };
+      const stub = geminiStub(frenchOf);
+      vi.stubEnv("LLM_PRICE_GEMINI_HELIUM", "1,1");
+      try {
+        const estimate = await exec([...args, "--dry-run"], env);
+        expect(estimate.status, estimate.stderr).toBe(0);
+        expect(estimate.stdout).toContain("about $0.45 before thinking tokens");
+        expect(estimate.stdout).toContain("model from default, price env");
+        // Each response costs $0.005 for 100 input and 50 output tokens. Stop before the third batch.
+        const result = await captureCli(output => runI18n(args, env, output, { geminiClient: stub.client }));
+        expect(result.status).toBe(1);
+        expect(stub.generateContent).toHaveBeenCalledTimes(2);
+        expect(result.stdout).toContain("stopped: the cost passed the limit of $0.0075");
+        expect(result.stdout).toContain("usage: 2 call(s), 200 input tokens, 100 output tokens (including thinking) = $0.0100 with gemini/gemini-helium");
+        expect(read(dir, "fr")).not.toHaveProperty("f");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
   });
 
   it("with --engine fake --allow-fake it fills absent keys through the LLM layer, records source fingerprints and leaves other translations unchanged", { timeout: 240_000 }, async () => {
@@ -212,6 +280,8 @@ describe("pnpm i18n:translate with the engine and model options, and the native-
       expect(read(dir, "fr")).toEqual(before);
       const run = (await exec(["--lang", "fr,ko", "--engine", "fake", "--allow-fake"]));
       expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("model from default, price free");
+      expect(run.stderr).not.toContain("fallback");
       const hashes = JSON.parse(fs.readFileSync(path.join(dir, ".source-hashes.json"), "utf8"));
       for (const locale of ["fr", "ko"]) {
         const after = read(dir, locale);

@@ -6,10 +6,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "~/lib/db/client.server";
 import { jobs, llmUsage } from "~/lib/db/schema";
 import { runDueJobs, type JobHandler } from "~/lib/jobs/queue.server";
+import { DEFAULT_I18N_MODELS } from "~/lib/llm/completion.server";
 import type { EngineSet } from "~/lib/llm/config.server";
-import { createClaudeEngine, type ClaudeClient, type ClaudeMessage } from "~/lib/llm/engines/claude.server";
+import { createClaudeEngine, DEFAULT_CLAUDE_MODEL, type ClaudeClient, type ClaudeMessage } from "~/lib/llm/engines/claude.server";
 import { createFakeEngine, createFakeJudge } from "~/lib/llm/engines/fake.server";
-import { createGeminiEngine, type GeminiClient, type GeminiResponse } from "~/lib/llm/engines/gemini.server";
+import { DEFAULT_EMBEDDING_MODEL } from "~/lib/llm/engines/gemini-embedding.server";
+import { createGeminiEngine, DEFAULT_GEMINI_MODEL, DEFAULT_JUDGE_GEMINI_MODEL, DEFAULT_SECONDARY_GEMINI_MODEL, type GeminiClient, type GeminiResponse } from "~/lib/llm/engines/gemini.server";
 import { BudgetPausedError, LlmError } from "~/lib/llm/errors.server";
 import { formatUsdMicro } from "~/lib/llm/format";
 import { isDivergenceAvailable, judgeDivergence, translate } from "~/lib/llm/index.server";
@@ -44,11 +46,31 @@ describe("test environment", () => {
   it("has no LLM_PRICE_* overrides (vitest.config.ts empties them), so prices come from the table", () => {
     const set = Object.entries(process.env).filter(([name, value]) => name.startsWith("LLM_PRICE_") && value !== "");
     expect(set).toEqual([]);
+    for (const model of Object.keys(PRICE_TABLE)) expect(process.env[priceEnvName(model)], model).toBe("");
     expect(costMicro("gemini", "gemini-3.1-flash-lite", 1_000_000, 0)).toBe(250_000);
   });
 });
 
 describe("cost calculation (integer micro-USD)", () => {
+  it("has an exact price table entry for every built-in provider model default", () => {
+    const defaults = {
+      gemini: [DEFAULT_GEMINI_MODEL, DEFAULT_SECONDARY_GEMINI_MODEL, DEFAULT_JUDGE_GEMINI_MODEL, DEFAULT_EMBEDDING_MODEL, DEFAULT_I18N_MODELS.gemini],
+      claude: [DEFAULT_CLAUDE_MODEL, DEFAULT_I18N_MODELS.claude],
+    };
+    for (const [provider, models] of Object.entries(defaults)) {
+      for (const model of models) {
+        // A matching prefix can also resolve to "table", so check the exact name.
+        expect(Object.hasOwn(PRICE_TABLE, model), model).toBe(true);
+        expect(priceFor(model, {}, provider).source, model).toBe("table");
+      }
+    }
+  });
+
+  it.each(["gemini-helium", "gemini-4-hydrogen"])("prices %s at $1.50 input and $7.50 output per million tokens", model => {
+    expect(priceFor(model, {}, "gemini")).toEqual({ price: { inputNano: 1500, outputNano: 7500 }, source: "table" });
+    expect(costMicro("gemini", model, 1_000_000, 1_000_000, {})).toBe(9_000_000);
+  });
+
   it("prices the two built-in models per the spec table", () => {
     // gemini-2.5-flash-lite: $0.10 in / $0.40 out per 1M tokens
     expect(costMicro("gemini", "gemini-2.5-flash-lite", 1_000_000, 0)).toBe(100_000);
@@ -84,14 +106,14 @@ describe("cost calculation (integer micro-USD)", () => {
     expect(priceFor("mystery-model", {}).source).toBe("fallback");
     // Infer provider from the called engine: Claude's highest price, $10/$50, no cheaper than any Claude model in the table.
     expect(costMicro("claude", "mystery-model", 1_000_000, 1_000_000, {})).toBe(60_000_000);
-    expect(priceFor("claude-brand-new-9", {})).toEqual({ price: { inputNano: 10_000, outputNano: 50_000 }, source: "fallback" });
+    expect(priceFor("claude-unlisted-example", {})).toEqual({ price: { inputNano: 10_000, outputNano: 50_000 }, source: "fallback" });
     // Gemini uses its highest price, gemini-3.5-flash at $1.5/$9.
-    expect(priceFor("gemini-9-pro", {})).toEqual({ price: { inputNano: 1500, outputNano: 9000 }, source: "fallback" });
+    expect(priceFor("gemini-unlisted-example", {})).toEqual({ price: { inputNano: 1500, outputNano: 9000 }, source: "fallback" });
     expect(costMicro("gemini", "mystery-model", 1_000_000, 1_000_000, {})).toBe(10_500_000);
     // If neither engine nor name prefix identifies the provider, use the entire table's maximum.
     expect(priceFor("mystery-model", {}).price).toEqual({ inputNano: 10_000, outputNano: 50_000 });
     for (const [name, price] of Object.entries(PRICE_TABLE)) {
-      const fallback = priceFor(`${name.startsWith("claude-") ? "claude" : "gemini"}-unlisted-model`, {}).price;
+      const fallback = priceFor(`${name.startsWith("claude-") ? "claude" : "gemini"}-unlisted-example`, {}).price;
       expect(fallback.inputNano, name).toBeGreaterThanOrEqual(price.inputNano);
       expect(fallback.outputNano, name).toBeGreaterThanOrEqual(price.outputNano);
     }
@@ -133,8 +155,8 @@ describe("cost calculation (integer micro-USD)", () => {
   it("matches a dated snapshot to its table entry, but not a different model", () => {
     expect(priceFor("claude-haiku-4-5-20251001", {}).source).toBe("table");
     expect(priceFor("gemini-2.5-flash-lite-preview-09-2025", {}).source).toBe("table");
-    expect(priceFor("claude-haiku-4-50", {}).source).toBe("fallback");
-    expect(priceFor("gemini-2.5-flash", {}).source).toBe("fallback");
+    expect(priceFor("claude-haiku-4-5example", {}).source).toBe("fallback");
+    expect(priceFor("gemini-2.5-flash-lite".slice(0, -1), {}).source).toBe("fallback");
   });
 });
 
