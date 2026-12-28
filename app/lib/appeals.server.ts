@@ -14,15 +14,16 @@ import { decodeReadingCursor, encodeReadingCursor, READING_BATCH } from "./readi
 import { APPEALABLE_ACTIONS, MEMBER_ACTIONS, isAppealable, isReason, type AppealStatus, type ModerationAction, type ReportReason } from "~/lib/moderation";
 import { readMentionBindings, resolveSourceMentions } from "~/lib/mentions.server";
 import { latestEntryAction, lockEntry, lockMember } from "~/lib/moderation.server";
-import { reviewContents } from "~/lib/revision-protection.server";
+import { canReadReviewData, isolatedReviewCopies, reviewContents } from "~/lib/revision-protection.server";
 import { historyPath, revisionCounts } from "~/lib/entry-history.server";
 import { createAppealNotification } from "~/lib/notifications.server";
-import { inLanguageScope, inScope, isModerator, type ModScope } from "~/lib/roles.server";
+import { getModScope, inLanguageScope, inScope, isModerator, type ModScope } from "~/lib/roles.server";
 import { enqueueRestoredEmbeddings } from "~/lib/embeddings.server";
 import { touchAltOriginal } from "~/lib/questions.server";
 import { lockReferenceTopics, touchReferenceTopics } from "~/lib/related-discussions.server";
 import { enqueueTranslations, previousBodyTranslationLangs, replaceSegments } from "~/lib/translations.server";
 
+import { readSessionEvidence } from "~/lib/auth/login-reauthentication.server";
 import { lockVillageSlugClaims } from "~/lib/village-slugs.server";
 import { isVillageOwner, lockVillageActor, lockModeratedVillage, reverseVillageAction, villageAppealMetadata, type VillageMetadata } from "~/lib/village-moderation.server";
 
@@ -268,12 +269,26 @@ export type AppealCard = {
   before: PreFixText | null;
 };
 
+type Reviewer = { id: string; scope: ModScope; sessionId?: string };
+
+// Recheck authority after acquiring the appeal lock. Never let a stale page
+// grant previously assigned languages or upgrade a moderator to operator.
+async function currentReviewer(db: Db, reviewer: Reviewer, purpose: "queue" | "reverse") {
+  if (!isolatedReviewCopies()) return true;
+  const { id, scope, sessionId } = reviewer;
+  const login = await readSessionEvidence(db, id, sessionId);
+  if (!login) return false;
+  const actual = await getModScope(db, { id, email: login.email }, login);
+  if (scope.operator ? !actual.operator : !scope.langs.every(lang => actual.langs.includes(lang))) return false;
+  return canReadReviewData(db, id, scope.operator, sessionId, purpose);
+}
+
 // Pending appeals, oldest first. Return only to authorized reviewers (moderators/operators), omitting appeals where they took the action or are the appellant.
 // Do not expose the name of the person who took the action.
-export async function listOpenAppeals(db: Db, reviewer: { id: string; scope: ModScope }, opts: { page?: number; limit?: number } = {}): Promise<{ cards: AppealCard[]; page: number; hasNext: boolean }> {
+export async function listOpenAppeals(db: Db, reviewer: Reviewer, opts: { page?: number; limit?: number } = {}): Promise<{ cards: AppealCard[]; page: number; hasNext: boolean }> {
   const page = opts.page ?? 1;
   const limit = opts.limit ?? 20;
-  if (!isModerator(reviewer.scope)) return { cards: [], page, hasNext: false };
+  if (!isModerator(reviewer.scope) || !await currentReviewer(db, reviewer, "queue")) return { cards: [], page, hasNext: false };
   const rows = await db
     .select({
       id: appeals.id,
@@ -326,7 +341,7 @@ export async function listOpenAppeals(db: Db, reviewer: { id: string; scope: Mod
     villageIds.length ? db.select({ id: villageMembers.villageId }).from(villageMembers).where(and(inArray(villageMembers.villageId, villageIds), eq(villageMembers.userId, reviewer.id), eq(villageMembers.role, "owner"))) : Promise.resolve([]),
     villageIds.length ? db.select().from(villages).where(inArray(villages.id, villageIds)) : Promise.resolve([]),
     eventIds.length ? db.select().from(villageEvents).where(inArray(villageEvents.id, eventIds)) : Promise.resolve([]),
-    revisionIds.length ? db.select({ id: entryRevisions.id, entryId: entryRevisions.entryId, ...reviewText(reviewContents(reviewer.id, reviewer.scope.operator, { purpose: "queue" })) }).from(entryRevisions).where(inArray(entryRevisions.id, revisionIds)) : Promise.resolve([]),
+    revisionIds.length ? db.select({ id: entryRevisions.id, entryId: entryRevisions.entryId, ...reviewText(reviewContents(reviewer.id, reviewer.scope.operator, { purpose: "queue" }, reviewer.sessionId)) }).from(entryRevisions).where(inArray(entryRevisions.id, revisionIds)) : Promise.resolve([]),
     revisionCounts(db, entryIds),
   ]);
   const actionById = new Map(actions.map(a => [a.id, a]));
@@ -379,10 +394,10 @@ export type DecideError = "not_found" | "forbidden" | "own_action" | "own_appeal
 // For overturned, reverse the action only if its effect still persists. Return whether it was reversed in reversed.
 export async function decideAppeal(
   db: Db,
-  reviewer: { id: string; scope: ModScope },
+  reviewer: Reviewer,
   appealId: number,
   input: { decision: unknown; note: unknown },
-  opts: { now?: Date } = {},
+  opts: { now?: Date; chatOnly?: boolean } = {},
 ): Promise<{ ok: true; status: "upheld" | "overturned"; reversed: boolean } | { ok: false; error: DecideError }> {
   if (input.decision !== "upheld" && input.decision !== "overturned") return { ok: false, error: "invalid_decision" };
   const decision: "upheld" | "overturned" = input.decision;
@@ -398,6 +413,7 @@ export async function decideAppeal(
     const [source] = await db.select({ id: reports.chatMessageId }).from(reports).where(eq(reports.id, target.reportId)); sourceChatId = source?.id ?? null;
   }
   let chatSignal: { villageId: string; seq: number } | undefined;
+  const revoked = new Error("Review permission changed");
   const result = await db.transaction(async (tx) => {
     if (sourceChatId) await lockChatReportTarget(tx, sourceChatId);
     let reviewerHandle = "";
@@ -413,6 +429,8 @@ export async function decideAppeal(
     if (appeal.status !== "open") return { ok: false as const, error: "already_decided" as const };
     const action = await loadAction(tx, appeal.actionId);
     if (!action) return { ok: false as const, error: "not_found" as const };
+    if (opts.chatOnly && !action.chatMessageId) return { ok: false as const, error: "forbidden" as const };
+    if (!await currentReviewer(tx, reviewer, "reverse")) return { ok: false as const, error: "forbidden" as const };
     // The reviewer must differ from the person who took the action. Appellants cannot review their own appeals.
     if (action.actorId === reviewer.id) return { ok: false as const, error: "own_action" as const };
     if (appeal.appellantId === reviewer.id) return { ok: false as const, error: "own_appeal" as const };
@@ -457,7 +475,10 @@ export async function decideAppeal(
       reversed = chatChange?.reversed ?? false;
     } else if (decision === "overturned") reversed = action.targetVillageId !== null
       ? await reverseVillageAction(tx, { ...action, targetVillageId: action.targetVillageId }, reviewer.id, reviewerHandle, appeal.id, now)
-      : await withMarkdownRestore(() => reverseAction(tx, action, reviewer.id, reviewer.scope.operator, appeal.id, now));
+      : await withMarkdownRestore(() => reverseAction(tx, action, reviewer, appeal.id, now));
+    // Reversal may have waited for an entry lock. Roll back even the
+    // restoration itself if the reviewer's authority changed while waiting.
+    if (isolatedReviewCopies() && !await currentReviewer(tx, reviewer, "reverse")) throw revoked;
     await tx
       .update(appeals)
       .set({ status: decision, decidedBy: reviewer.id, decidedAt: now, decisionNote: note, reversed: decision === "overturned" ? reversed : null })
@@ -466,14 +487,18 @@ export async function decideAppeal(
     if (appeal.appellantId) await createAppealNotification(tx, { userId: appeal.appellantId, entryId: action.targetEntryId, actionId: action.id, appealId: appeal.id, now, ...(action.targetVillageId ? { villageId: action.targetVillageId } : {}) });
     if (chatChange) chatSignal = { villageId: chatChange.villageId, seq: await finishChatVisibility(tx, chatChange, now) };
     return { ok: true as const, status: decision, reversed };
+  }).catch(error => {
+    if (error !== revoked) throw error;
+    return { ok: false as const, error: "forbidden" as const };
   });
   if (result.ok && chatSignal) signalVillageChat(chatSignal.villageId, chatSignal.seq);
   return result;
 }
 
 // Reverse the action only if its effect still persists, returning whether it was reversed. Record the opposing action under the reviewer, with reason category other and explanation 「異議が通った」.
-async function reverseAction(db: Tx, action: LoadedAction, reviewerId: string, operator: boolean, appealId: number, now: Date): Promise<boolean> {
-  const copy = reviewContents(reviewerId, operator, { purpose: "reverse", appealId });
+async function reverseAction(db: Tx, action: LoadedAction, reviewer: Reviewer, appealId: number, now: Date): Promise<boolean> {
+  const reviewerId = reviewer.id;
+  const copy = reviewContents(reviewerId, reviewer.scope.operator, { purpose: "reverse", appealId }, reviewer.sessionId);
   const note = `Appeal #${appealId} overturned`;
   const record = async (type: ModerationAction, target: { entryId?: number; userId?: string }, revisionId?: number) => {
     const [row] = await db

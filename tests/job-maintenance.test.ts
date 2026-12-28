@@ -363,3 +363,16 @@ describe("cleanup_jobs", () => {
     expect(await ensureDailyJob(db, spec, new Date("2030-10-06T05:00:00Z"))).toMatchObject({ date: "2030-10-07", created: true });
   });
 });
+
+it("does not recover an abandoned cleanup job in the general worker or vice versa", async () => {
+  const db = await createTestDb();
+  const digest = await enqueueFixture(db, SEND_DIGEST_JOB, {}, { runAt: t0 });
+  const cleanup = await enqueueFixture(db, CLEANUP_JOBS_JOB, {}, { runAt: t0 });
+  await db.update(jobs).set({ status: "running", attempts: 1, lockedAt: t0 });
+  const now = new Date(t0.getTime() + STUCK_AFTER_MS + 1);
+  expect(await runDueJobs(db, {}, { now, recoverKinds: [CLEANUP_JOBS_JOB] })).toMatchObject({ recovered: 1 });
+  expect((await one(db, cleanup.id)).status).toBe("queued");
+  expect((await one(db, digest.id)).status).toBe("running");
+  expect(await runDueJobs(db, {}, { now, recoverKinds: [SEND_DIGEST_JOB] })).toMatchObject({ recovered: 1 });
+  expect((await one(db, digest.id)).status).toBe("queued");
+});

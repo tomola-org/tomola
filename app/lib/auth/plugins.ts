@@ -104,7 +104,9 @@ export function authPlugins(sendMagicLink: SendMagicLink, opts: { baseURL: strin
       if (!verification.authenticationInfo.userVerified) throw new APIError("UNAUTHORIZED", { code: "USER_VERIFICATION_REQUIRED", message: "User verification required" });
       markVerifiedLogin(ctx.context, { method: "passkey", at: new Date(), credentialId: verification.authenticationInfo.credentialID, backedUp: verification.authenticationInfo.credentialBackedUp });
     } } }),
-    jwt({ jwt: { issuer: `${site.origin}/api/auth` } }),
+    // The reviewer only authenticates browser cookies. get-session must not
+    // issue tokens there or require access to the OAuth signing keys.
+    jwt({ jwt: { issuer: `${site.origin}/api/auth` }, disableSettingJwtHeader: process.env.TOMOLA_PROCESS === "reviewer" }),
     mcp({
       loginPage: "/mcp/login",
       consentPage: "/mcp/consent",

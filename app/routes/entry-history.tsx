@@ -2,7 +2,7 @@ import { data, Form, Link, redirect } from "react-router";
 import type { Route } from "./+types/entry-history";
 import { BodyChange, DiffLegend, TitleChange } from "~/components/entry-diff";
 import { LocalTime } from "~/components/local-time";
-import { getOperatorEvidence, getReader, requireMember } from "~/lib/auth/session.server";
+import { getOperatorEvidence, loginManagementSession, getReader, requireMember } from "~/lib/auth/session.server";
 import { deleteEntryRevision, readEntryHistory } from "~/lib/entry-history.server";
 import { replyLocation } from "~/lib/entries.server";
 import { entryEditDiff } from "~/lib/entry-edit-diff.server";
@@ -19,8 +19,9 @@ export const middleware: Route.MiddlewareFunction[] = [async ({ request, params 
 }];
 
 export async function loader({ request, params }: Route.LoaderArgs) {
+  if (process.env.TOMOLA_PROCESS === "web") throw data("Not found", { status: 404 });
   const { db, user } = await getReader(request);
-  const history = await readEntryHistory(db, parseId(params.id), user?.id ?? null, await getOperatorEvidence(request), params.version, true);
+  const history = await readEntryHistory(db, parseId(params.id), user?.id ?? null, await getOperatorEvidence(request), params.version, true, await loginManagementSession(request));
   if (!history || (new URL(request.url).pathname.startsWith("/c/") !== (history.kind === "reply"))) throw data("Not found", { status: 404 });
   const back = history.kind === "topic" ? `/t/${history.id}` : await replyLocation(db, history.threadId, history.id);
   const selected = history.selected;

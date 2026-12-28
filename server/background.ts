@@ -5,7 +5,7 @@
 // No app alias ~/ here; server.ts imports this file directly.
 
 export function workerDisabledByEnv(env: Record<string, string | undefined>): boolean {
-  return /^(false|0|no|off)$/i.test(env.WORKER_ENABLED?.trim() ?? "");
+  return env.TOMOLA_PROCESS === "web" || env.TOMOLA_PROCESS === "reviewer" || /^(false|0|no|off)$/i.test(env.WORKER_ENABLED?.trim() ?? "");
 }
 
 export type BackgroundStatus = { level: "info" | "warn"; message: string };
@@ -19,6 +19,7 @@ export function describeBackground(opts: { hasStarter: boolean; worker: unknown;
     };
   }
   if (opts.worker) return { level: "info", message: "the job worker is running in this process" };
+  if (opts.env.TOMOLA_PROCESS === "web" || opts.env.TOMOLA_PROCESS === "reviewer") return { level: "info", message: "jobs run in dedicated processes" };
   if (workerDisabledByEnv(opts.env)) return { level: "info", message: "the job worker is not running in this process (WORKER_ENABLED=false)" };
   return {
     level: "warn",

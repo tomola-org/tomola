@@ -1,9 +1,10 @@
 import { and, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 import { enabledLangs } from "./enabled-langs.server";
 import type { Db, Tx } from "./db/client.server";
-import { entries, entryRevisions } from "./db/schema";
+import { entries, entryRevisions, profiles, roles, session, user } from "./db/schema";
 import { countRetentionRows, drainRetentionBatches, type RetentionResults } from "./retention-batch.server";
-import { RETENTION_BATCH_SIZE } from "./retention";
+import { operatorEmails } from "./operators.server";
+import { RETENTION, RETENTION_BATCH_SIZE } from "./retention";
 import { rootTopic, rootTopicOn } from "./visibility.server";
 
 // Set only after all writers, the dedicated reviewer and the cleanup process
@@ -18,11 +19,38 @@ export function hasReviewCopy() {
     : sql<boolean>`${entryRevisions.reviewCopy} is not null`;
 }
 
+// The authenticated session id is resolved from the signed browser cookie in
+// this process. A fresh login in another session must never authorize a read.
+function liveReviewSession(actor: string, operator: boolean, sessionId: string | undefined, purpose: "history" | "queue" | "reverse") {
+  if (!sessionId) return sql<boolean>`false`;
+  const permission = operator
+    ? sql`${inArray(sql`lower(trim(${user.email}))`, [...operatorEmails()])}
+        and exists (select 1 from ${roles} where ${roles.userId} = ${session.userId} and ${roles.role} = 'operator')
+        and ${session.reauthenticationMethod} in ('passkey', 'google')
+        and ${session.reauthenticatedAt} between statement_timestamp() - interval '24 hours' and statement_timestamp()`
+    : purpose === "reverse" ? sql`${session.createdAt} > statement_timestamp() - interval '24 hours'` : sql`true`;
+  return sql<boolean>`exists (select 1 from ${session}
+    join ${user} on ${user.id} = ${session.userId}
+    join ${profiles} on ${profiles.userId} = ${session.userId}
+    where ${session.id} = ${sessionId} and ${session.userId} = ${actor}
+      and ${session.expiresAt} > statement_timestamp()
+      and ${session.createdAt} > statement_timestamp() - ${RETENTION.sessionAbsoluteDays} * interval '24 hours'
+      and (${profiles.suspendedUntil} is null or ${profiles.suspendedUntil} <= statement_timestamp())
+      and ${permission})`;
+}
+
+export async function canReadReviewData(db: Db, actor: string, operator: boolean, sessionId: string | undefined, purpose: "history" | "queue" | "reverse") {
+  const [row] = await db.select({ id: profiles.userId }).from(profiles)
+    .where(and(eq(profiles.userId, actor), liveReviewSession(actor, operator, sessionId, purpose)));
+  return !!row;
+}
+
 export function reviewContents(actor: string, operator: boolean, request:
-    { purpose: "history" | "queue" } | { purpose: "reverse"; appealId: number }) {
+    { purpose: "history" | "queue" } | { purpose: "reverse"; appealId: number }, sessionId?: string) {
   if (!isolatedReviewCopies()) return sql`${entryRevisions.reviewCopy}`;
   const appeal = request.purpose === "reverse" ? request.appealId : null;
-  return sql`evidence.read_copy(${entryRevisions.id}, ${actor}, ${request.purpose}, ${appeal}, ${operator}, ${JSON.stringify(enabledLangs())}::jsonb)`;
+  return sql`case when ${liveReviewSession(actor, operator, sessionId, request.purpose)}
+    then evidence.read_copy(${entryRevisions.id}, ${actor}, ${request.purpose}, ${appeal}, ${operator}, ${JSON.stringify(enabledLangs())}::jsonb) end`;
 }
 
 // Only the dedicated maintenance connection may remove a private copy.
