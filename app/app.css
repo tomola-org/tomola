@@ -521,6 +521,14 @@ main:focus {
 .reading-toc-link:is(:hover, :focus-visible) {
   text-decoration: underline;
 }
+/* The title above the list does not scroll with it, so a very long one must leave the list room. The page shows it in full. */
+.reading-toc-sidebar > p > .reading-toc-link {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
 .reading-byline {
   display: grid;
   gap: .25rem;

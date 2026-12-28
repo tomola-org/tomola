@@ -652,6 +652,16 @@ test("the sticky contents follow sections and scroll independently after version
     await expect(start).toHaveAttribute("aria-current", "location");
     await expect(current).toHaveCount(0);
     await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBe(0);
+    // A very long title leaves the list room, also in a low window.
+    const shownTitle = await start.innerText();
+    await page.setViewportSize({ width: 1366, height: 650 });
+    await start.evaluate((link, text) => { link.firstChild!.nodeValue = text; }, "Long title ".repeat(18).trim());
+    const lineHeight = await start.evaluate(link => parseFloat(getComputedStyle(link).lineHeight));
+    expect((await start.boundingBox())!.height).toBeCloseTo(4 * lineHeight, 0);
+    await expect.poll(() => panel.evaluate(element => element.clientHeight)).toBeGreaterThan(4 * lineHeight);
+    await photograph(page, "long-title-low-window");
+    await start.evaluate((link, text) => { link.firstChild!.nodeValue = text; }, shownTitle);
+    await page.setViewportSize({ width: 1366, height: 900 });
     const firstLink = panel.getByRole("link").first();
     await firstLink.click();
     await expect(current).toHaveAttribute("href", await firstLink.getAttribute("href") ?? "");
