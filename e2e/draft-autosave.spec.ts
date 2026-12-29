@@ -333,7 +333,16 @@ for (const [recoveryState, scenario] of [["unavailable", "gate_abort"], ["still 
     // Undoing an edit can return to exactly what the server sent. A late
     // keeper must not put the intermediate edit back over that choice.
     const undo = recoveryState === "pending during undo";
-    if (undo) await body(page).fill("Saved before recovery failure");
+    if (undo) {
+      await body(page).fill("Saved before recovery failure");
+      const copies = await page.evaluate(key => ({
+        current: JSON.parse(localStorage.getItem(key)!).body,
+        older: Object.keys(localStorage).filter(k => k.startsWith(`${key}~older:`))
+          .map(k => JSON.parse(localStorage.getItem(k)!).body),
+      }), key);
+      expect(copies.current).toBe("Saved before recovery failure");
+      expect(copies.older).toContain("Earlier unsent device writing");
+    }
     release();
     await expect(form).toHaveAttribute("data-draft-recovery", "ready");
     await expect(body(page)).toHaveValue(undo ? "Saved before recovery failure" : "More writing during recovery failure");
