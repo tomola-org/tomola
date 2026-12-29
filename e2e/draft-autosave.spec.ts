@@ -288,8 +288,9 @@ for (const departure of ["pagehide", "visibility"] as const) test(`a draft keeps
   }
 });
 
-for (const unavailable of [true, false]) test(`a draft keeps device copies when recovery is ${unavailable ? "unavailable" : "still pending"}`, async ({ page }) => {
-  await open(page, unavailable ? "gate_abort" : "gate_edit");
+for (const [recoveryState, scenario] of [["unavailable", "gate_abort"], ["still pending", "gate_edit"], ["pending during undo", "gate_undo"]] as const) test(`a draft keeps device copies when recovery is ${recoveryState}`, async ({ page }) => {
+  const unavailable = recoveryState === "unavailable";
+  await open(page, scenario);
   await body(page).fill("Saved before recovery failure"); await saved(page);
   const id = await draftId(page);
   const version = Number(await page.locator('input[name="fromDraftVersion"]').inputValue());
@@ -329,9 +330,13 @@ for (const unavailable of [true, false]) test(`a draft keeps device copies when 
       expect(await page.evaluate(key => Object.keys(localStorage).filter(k => k.startsWith(`${key}~older:`))
         .map(k => JSON.parse(localStorage.getItem(k)!)).find(record => record.body === "Earlier unsent device writing")?.body, key)).toBe("Earlier unsent device writing");
     }
+    // Undoing an edit can return to exactly what the server sent. A late
+    // keeper must not put the intermediate edit back over that choice.
+    const undo = recoveryState === "pending during undo";
+    if (undo) await body(page).fill("Saved before recovery failure");
     release();
     await expect(form).toHaveAttribute("data-draft-recovery", "ready");
-    await expect(body(page)).toHaveValue("More writing during recovery failure");
+    await expect(body(page)).toHaveValue(undo ? "Saved before recovery failure" : "More writing during recovery failure");
   } finally {
     release(); await Promise.all(requests);
     await moduleRoute.dispose();

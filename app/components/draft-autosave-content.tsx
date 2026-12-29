@@ -134,7 +134,10 @@ export default function DraftAutosave({ owner, scope, startTitle = "", startBody
       // immediately, but first protect any writing the keeper has not restored.
       const draftFields = captured ?? snapshotOf(current);
       const deciding = !newTopic && form.dataset.draftRecovery !== "ready" && base === loaderBase;
-      if (deciding && draftFields === pristine) return;
+      // After protecting the previous device copy, returning to the
+      // original text is an edit too. Otherwise a late recovery restores
+      // the intermediate text the writer just removed.
+      if (deciding && !recoveryProtected && draftFields === pristine) return;
       if (!recoveryProtected || form.dataset.draftPreserve) {
         const previous = readLocalDraft(key);
         // A copy of the acknowledged server text is not unsent writing.
