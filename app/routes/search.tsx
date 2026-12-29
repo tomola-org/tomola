@@ -1,4 +1,4 @@
-import { searchVillageId } from "~/lib/search.server";
+import { resolveSearchVillage } from "~/lib/search.server";
 import { PendingText } from "~/components/pending-text";
 import { Badge } from "~/components/ui/badge";
 import { Tooltip, TooltipTrigger, TooltipContent } from "~/components/ui/tooltip";
@@ -63,10 +63,10 @@ type SearchState = {
   reader: boolean;
   next: string | null;
   paginated: boolean;
-  villageScope?: string | null;
+  villageScope?: "unavailable" | { value: string; name: string; title?: string; lang?: string };
   retryMinutes: number;
 };
-type SearchContext = Pick<SearchState, "lang" | "carryLang" | "reader" | "villageScope">;
+type SearchContext = Pick<SearchState, "lang" | "carryLang" | "reader">;
 const view = (state: SearchState["state"], q: string, extra: SearchContext & Partial<SearchState>): SearchState => ({
   state, q, hits: [], members: [], villages: [], literalOnly: false, next: null, paginated: false, retryMinutes: 0, ...extra,
 });
@@ -74,10 +74,19 @@ const view = (state: SearchState["state"], q: string, extra: SearchContext & Par
 export async function loader({ request }: Route.LoaderArgs) {
   const { user, db, profile } = await getReader(request);
   const params = new URL(request.url).searchParams;
-  const villageScope = params.get("village");
-  const context = { lang: displayLangFor(request, profile), carryLang: langCarry(request), villageScope, reader: !user };
+  const rawVillage = params.get("village");
+  const villageScope = rawVillage?.trim() || null;
+  const context = { lang: displayLangFor(request, profile), carryLang: langCarry(request), reader: !user };
+  const resolveScope = async () => {
+    if (!villageScope) return { context, villageId: undefined };
+    const village = await resolveSearchVillage(db, villageScope, { member: !!user, reader: villageReaderFor(request, profile) });
+    return {
+      context: { ...context, villageScope: village ? { value: villageScope, ...village.label } : "unavailable" as const },
+      villageId: village?.id,
+    };
+  };
   const raw = params.get("q") ?? "";
-  if (raw.trim() === "") return view("start", "", context);
+  if (raw.trim() === "") return view("start", "", (await resolveScope()).context);
   const checked = checkQuery(raw);
   if (!checked.ok) {
     if (checked.error === "too_long") {
@@ -101,8 +110,8 @@ export async function loader({ request }: Route.LoaderArgs) {
       headers: rateLimitHeaders(rate),
     });
   }
-  const villageId = villageScope ? await searchVillageId(db, villageScope) : null;
-  if (villageScope && !villageId) return view("results", checked.query, { ...context, paginated: !!after });
+  const { villageId, context: resolved } = await resolveScope();
+  if (villageScope && !villageId) return view("results", checked.query, resolved);
   const directory = villageScope === null && !after;
   const page = directory && villagesEnabled() ? await searchVillages(db, checked.query, context.lang, villageAfter) : null;
   const villages = page ? await localizeVillages(db, page.rows, villageReaderFor(request, profile)) : [];
@@ -120,7 +129,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     if (villageScope !== null) query.set("village", villageScope);
     next = `/search?${query}`;
   }
-  return view("results", checked.query, { ...context, hits, members, villages, villageNext, literalOnly: result.literalOnly, next, paginated: !!(after || next) });
+  return view("results", checked.query, { ...resolved, hits, members, villages, villageNext, literalOnly: result.literalOnly, next, paginated: !!(after || next) });
 }
 
 export default function Search({ loaderData }: Route.ComponentProps) {
@@ -129,11 +138,15 @@ export default function Search({ loaderData }: Route.ComponentProps) {
   const remainingHits = next ? hits.filter(hit => hit.matchKind === "semantic") : [];
   const language = new URLSearchParams();
   setCarriedLang(language, carryLang);
+  const scope = loaderData.villageScope;
+  const wholeSite = new URLSearchParams(language);
+  if (q) wholeSite.set("q", q);
+  const [before, after] = m.search_in_village({ name: "\u0000" }).split("\u0000");
   return (
     <main className="space-y-4">
       <PageHeader title={m.search_title()} purpose={reader ? m.search_public_purpose() : m.search_purpose()} />
       <Form method="get" action="/search" role="search" className="flex gap-2">
-        {loaderData.villageScope && <input type="hidden" name="village" value={loaderData.villageScope} />}
+        {scope && scope !== "unavailable" && <input type="hidden" name="village" value={scope.value} />}
         {[...language].map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
         <Input
           type="search"
@@ -148,6 +161,12 @@ export default function Search({ loaderData }: Route.ComponentProps) {
           {m.search_button()}
         </Button>
       </Form>
+      {scope && <p className="ui-help wrap-anywhere">
+        {scope === "unavailable" ? m.search_village_unavailable() : <>
+          {before}<bdi dir="auto" lang={scope.lang} title={scope.title}>{scope.name}</bdi>{after}
+        </>}{" "}
+        <Link className="link-ui" to={wholeSite.size ? `/search?${wholeSite}` : "/search"}>{m.search_clear_village()}</Link>
+      </p>}
       {state === "too_long" && <p role="alert">{m.search_error_too_long({ max: MAX_QUERY_LENGTH })}</p>}
       {state === "invalid" && <p role="alert">{m.search_error_invalid()}</p>}
       {state === "rate_limited" && <p role="alert">{m.search_rate_limited({ minutes: retryMinutes })}</p>}
@@ -169,14 +188,14 @@ export default function Search({ loaderData }: Route.ComponentProps) {
           </ul>
         </section>
       )}
-      {state === "results" && !loaderData.villageOnly && (
+      {state === "results" && scope !== "unavailable" && !loaderData.villageOnly && (
         <section className="space-y-2">
           <h2 className="heading-2">{paginated ? m.search_results_for_query({ q }) : m.search_results_for({ q, count: hits.length })}</h2>
           {literalOnly && <p role="status">{m.search_literal_only()}</p>}
           {hits.length === 0 ? <p className="ui-help text-muted-foreground">{m.search_no_results()}</p> : <HitList hits={firstHits} reader={reader} />}
           {next && <p><Link className="link-ui" rel="next" to={next}>{m.search_more_literal()}</Link></p>}
           {remainingHits.length > 0 && <HitList hits={remainingHits} reader={reader} />}
-          {!reader && <a className="link-ui text-sm" href={`/search.md?${new URLSearchParams({ q, ...(carryLang ? { lang } : {}) })}`}>{m.search_markdown()}</a>}
+          {!reader && !scope && <a className="link-ui text-sm" href={`/search.md?${new URLSearchParams({ q, ...(carryLang ? { lang } : {}) })}`}>{m.search_markdown()}</a>}
         </section>
       )}
     </main>

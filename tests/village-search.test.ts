@@ -183,8 +183,12 @@ describe("village results on the search screen", () => {
     expect(overridden.villages).toMatchObject([{ slug: "translated", name: "Geometry circle", translation: { originalName: "数学の集い", shown: true } }]);
   });
 
-  it("omits unmatched and scoped results, including an explicitly empty scope", async () => {
-    for (const suffix of ["&village=fieldwork", "&village=@village_seeker", "&village=missing", "&village="]) {
+  it("treats blank scopes as unscoped and omits unmatched and scoped directory results", async () => {
+    const unscoped = dataOf(await load("Fieldwork"));
+    for (const suffix of ["&village=", "&village=%20%09"]) {
+      expect(dataOf(await load("Fieldwork", suffix))).toEqual(unscoped);
+    }
+    for (const suffix of ["&village=fieldwork", "&village=@village_seeker", "&village=missing"]) {
       expect(dataOf(await load("Fieldwork", suffix)).villages).toEqual([]);
     }
     const screen = dataOf(await load("no-such-village"));

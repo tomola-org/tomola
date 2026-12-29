@@ -116,7 +116,10 @@ describe("member results on the search screen", () => {
   });
 
   it("omits the section without matches and for village-scoped searches", async () => {
-    for (const suffix of ["&village=search-village", "&village=@seeker", "&village=missing-village", "&village="]) {
+    for (const suffix of ["&village=", "&village=%20%09"]) {
+      expect(dataOf(await load("rank", suffix)).members).toHaveLength(5);
+    }
+    for (const suffix of ["&village=search-village", "&village=@seeker", "&village=missing-village"]) {
       expect(dataOf(await load("rank", suffix))).toMatchObject({ state: "results", members: [] });
     }
     const screen = dataOf(await load("never-matches-a-member"));

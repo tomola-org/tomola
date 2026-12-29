@@ -3,7 +3,12 @@ import { rootTopic as topic, rootTopicOn, visibleWithTopic } from "~/lib/visibil
 import { currentEmbedding } from "./embeddings.server";
 import { retainedAuthorColumn } from "./deleted-member.server";
 import { replyPagesOf } from "~/lib/thread-page.server";
-import { and, eq, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { sharedVillageCondition } from "./villages.server";
+import { villagesEnabled } from "./villages-enabled.server";
+import { localizeVillage } from "./village-translations.server";
+import { villageName } from "./village-name";
+import { villageNameLang, villageNameTitle, type VillageReader } from "./village-translation-view";
 import type { Db } from "~/lib/db/client.server";
 import { entries, entryEmbeddings, profiles, villages } from "~/lib/db/schema";
 import { isStale, wantsTranslation, type ShownKind } from "~/lib/display";
@@ -212,8 +217,31 @@ export async function toHits(db: Db, found: readonly SearchFound[], opts: Pick<S
   );
 }
 
-export async function searchVillageId(db: Db, scope: string) {
-  const [row] = await db.select({ id: villages.id }).from(villages).leftJoin(profiles, eq(profiles.userId, villages.ownerId))
-    .where(or(eq(villages.slug, scope), eq(villages.id, scope), and(eq(villages.kind, "personal"), eq(profiles.handle, scope.replace(/^@/, ""))))).limit(1);
-  return row?.id ?? null;
+export async function resolveSearchVillage(db: Db, scope: string, opts: { member: boolean; reader: VillageReader }) {
+  if (!villagesEnabled() || scope.length > 128 || !/^@?[a-zA-Z0-9_-]+$/.test(scope)) return null;
+  const normalized = scope.toLowerCase();
+  // Prefer a public slug to a bare handle. An explicit @ always means a member.
+  if (!normalized.startsWith("@")) {
+    const slug = eq(villages.slug, normalized);
+    const [shared] = await db.select({
+      id: villages.id, slug: villages.slug, name: villages.name, language: villages.language, sourceLang: villages.sourceLang,
+    }).from(villages).where(and(sharedVillageCondition(), or(slug, eq(villages.id, scope))))
+      .orderBy(desc(slug)).limit(1);
+    if (shared) {
+      const village = await localizeVillage(db, shared, opts.reader);
+      return { id: shared.id, label: {
+        name: villageName(village), title: villageNameTitle(village),
+        lang: villageNameLang(village) ?? (village.translation?.shown ? opts.reader.displayLang : village.sourceLang ?? undefined),
+      } };
+    }
+  }
+  if (!opts.member) return null;
+  const [personal] = await db.select({ id: villages.id, handle: profiles.handle }).from(villages)
+    .innerJoin(profiles, eq(profiles.userId, villages.ownerId))
+    .where(and(eq(villages.kind, "personal"), isNull(villages.endedAt),
+      or(eq(profiles.handle, normalized.replace(/^@/, "")), eq(villages.id, scope)))).limit(1);
+  if (!personal) return null;
+  const slug = `@${personal.handle}`;
+  const village = await localizeVillage(db, { slug, name: slug, language: null }, opts.reader);
+  return { id: personal.id, label: { name: village.name } };
 }

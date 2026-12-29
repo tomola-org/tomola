@@ -136,6 +136,7 @@ it("fills the semantic section beside exactly twenty literal matches and keeps t
 });
 
 it("pages every literal exactly once and reserves a separate first-page allowance for nonliteral neighbors", async () => {
+  vi.stubEnv("VILLAGES", "1");
   const [place] = await h.db.insert(villages).values({ slug: "pagination", name: "Pagination", kind: "open", description: "" }).returning();
   const query = "pagingneedle";
   const topic = { authorId, kind: "topic", lang: "ja", villageId: place.id, sourceHash: "current" };
@@ -163,6 +164,8 @@ it("pages every literal exactly once and reserves a separate first-page allowanc
       expect(new Set(nearby.map(hit => hit.id)).size).toBe(neighbors);
       const html = await renderInRouter(() => routeElement(Search, { loaderData: result }), path);
       expect(html).toContain(m.search_results_for_query({ q: query }));
+      expect(html).toContain(`href="/search?lang=en&amp;rl=1&amp;q=${query}"`);
+      expect(html).not.toContain("/search.md");
       expect(html).not.toContain(m.search_results_for({ q: query, count: result.hits.length }));
       const next = html.match(/<a(?=[^>]*rel="next")[^>]*href="([^"]+)"/)?.[1].replaceAll("&amp;", "&");
       if (seen.length === expected.length) expect(next).toBeUndefined();

@@ -32,3 +32,42 @@ test("members find villages by name and follow their links with the shared searc
     await expect(section).toHaveCount(0);
   }
 });
+
+for (const javaScriptEnabled of [true, false]) {
+  test.describe(`village scope with JavaScript ${javaScriptEnabled ? "on" : "off"}`, () => {
+    test.use({ javaScriptEnabled, viewport: { width: 320, height: 740 } });
+    test("searches within a village until the reader clears it", async ({ page }, info) => {
+      const path = "/search?lang=en&rl=1&village=alpine-geometry";
+      if (info.config.metadata.publicReading) await page.goto(path);
+      else await useMember(page, "zvillage_search_reader@example.com", path);
+      const main = page.locator("main");
+      const hidden = main.locator('input[name="village"]');
+      const clear = main.getByRole("link", { name: en.search_clear_village, exact: true });
+      const directory = main.getByRole("region", { name: en.search_villages });
+      const enabled = info.config.metadata.publicReading || process.env.E2E_VILLAGES === "1";
+      if (enabled) {
+        await expect(main).toContainText("Searching in: Alpine geometry circle");
+        await expect(hidden).toHaveValue("alpine-geometry");
+        await main.getByRole("searchbox").fill("Alpine geometry");
+        await main.getByRole("button", { name: en.search_button, exact: true }).click();
+        await expect(page).toHaveURL(url => url.searchParams.get("village") === "alpine-geometry" && url.searchParams.get("q") === "Alpine geometry");
+        await expect(main.locator("bdi")).toHaveText("Alpine geometry circle");
+        await expect(directory).toHaveCount(0);
+        await expect(main.locator('a[href^="/search.md"]')).toHaveCount(0);
+        await clear.click();
+        await expect(page).toHaveURL("/search?lang=en&rl=1&q=Alpine+geometry");
+        await expect(directory).toContainText("Alpine geometry circle");
+      }
+      await page.goto(`/search?lang=en&rl=1&q=Alpine+geometry&village=${info.config.metadata.publicReading ? "@zvillage_search_reader" : "missing-village"}`);
+      await expect(main).toContainText(en.search_village_unavailable);
+      await expect(hidden).toHaveCount(0);
+      await expect(directory).toHaveCount(0);
+      await expect(main.locator('a[href^="/search.md"]')).toHaveCount(0);
+      await expect(clear).toHaveAttribute("href", "/search?lang=en&rl=1&q=Alpine+geometry");
+      await main.getByRole("button", { name: en.search_button, exact: true }).click();
+      await expect(page).toHaveURL(url => !url.searchParams.has("village") && url.searchParams.get("q") === "Alpine geometry");
+      await expect(clear).toHaveCount(0);
+      if (enabled) await expect(directory).toContainText("Alpine geometry circle");
+    });
+  });
+}
