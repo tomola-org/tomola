@@ -1,3 +1,4 @@
+import { useDismissibleDetails } from "~/components/use-dismissible-details";
 import { ChevronDown } from "lucide-react";
 import { data } from "react-router";
 import type { ShouldRevalidateFunctionArgs } from "react-router";
@@ -88,12 +89,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 }
 
 export default function Area({ loaderData }: Route.ComponentProps) {
+  const control = useDismissibleDetails();
   const { lang, topics, langParam, page, aiOpen, order, filter, stanceMessage } = loaderData;
   return (
     <main className="space-y-3">
       <PageHeader
         title={m.area_title({ lang: LANG_LABELS[lang] })}
-        heading={<details key={lang} className="relative min-w-0">
+        heading={<details ref={control} key={lang} className="relative min-w-0">
           <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden"><h1 className="heading-1 inline">{m.area_title({ lang: LANG_LABELS[lang] })}</h1><ChevronDown aria-hidden="true" className="ms-1 inline size-4 align-middle text-muted-foreground" /></summary>
           <div className="absolute start-0 z-20 mt-1 max-w-[calc(100vw-2rem)] rounded-lg border bg-popover p-3 shadow-md"><OriginalLanguageFilter lang={lang} /></div>
         </details>}

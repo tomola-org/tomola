@@ -1,22 +1,33 @@
-import { useEffect, useRef } from "react";
+import { useCallback } from "react";
 
-// Native details still work without scripts. With scripts, dismiss on an outside
-// press or Escape, returning keyboard focus only when it was inside the details.
+// A callback ref follows the keyed details across navigation and only listens
+// while the disclosure is mounted. Native summary toggling stays untouched.
 export function useDismissibleDetails() {
-  const control = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const close = (event: Event) => {
-      const element = control.current;
-      if (!element?.open) return;
-      if (event.type === "pointerdown" && element.contains(event.target as Node)) return;
-      if (event instanceof KeyboardEvent && event.key !== "Escape") return;
+  return useCallback((element: HTMLDetailsElement | null) => {
+    if (!element) return;
+    const outside = (event: PointerEvent) => {
+      if (element.open && !element.contains(event.target as Node)) element.open = false;
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (!element.open || event.key !== "Escape" || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
       const focusInside = element.contains(document.activeElement);
       element.open = false;
-      if (event.type === "keydown" && focusInside) element.querySelector("summary")?.focus();
+      if (focusInside) element.querySelector("summary")?.focus();
     };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", close);
-    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
+    const activate = (event: MouseEvent) => {
+      if (!element.open || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (link instanceof HTMLAnchorElement && link.origin === location.origin && link.pathname === location.pathname && link.search === location.search) {
+        element.open = false;
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    element.addEventListener("click", activate);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+      element.removeEventListener("click", activate);
+    };
   }, []);
-  return control;
 }

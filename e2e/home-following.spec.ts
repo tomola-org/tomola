@@ -70,6 +70,7 @@ test("the home scope survives filters and navigation and can be saved without Ja
     await screenshots(page, "member-profile", width);
   }
   await memberFollow.click();
+  await expect(page.getByRole("button", { name: `${m.village_following} @quartz_browser_author`, exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.goto("/");
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });

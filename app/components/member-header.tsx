@@ -47,7 +47,7 @@ export function MemberHeader({ data, sideNavigation = false, whyLink = false }: 
     </>}
   </>;
   return (
-    <header className="site-header member-header mb-6 items-center gap-x-1 whitespace-nowrap border-b pb-3 sm:gap-x-2">
+    <header className="site-header member-header mb-6 items-center gap-x-1 whitespace-nowrap border-b pb-3 max-[22rem]:gap-x-0.5 sm:gap-x-2">
       {/* A chat has its own "≡" in its sticky head, so the one above would be a second one beside it. */}
       {!/^\/v\/[^/]+\/chat\/?$/.test(location.pathname) && <div className={sideNavigation ? "member-header-drawer site-navigation-header-links" : "member-header-drawer"}><NavigationDrawer /></div>}
       <Link to="/" aria-current={current === "home" && "page"} className="logo"><span aria-hidden /><span>{labels.site_name}</span></Link>
@@ -60,7 +60,7 @@ export function MemberHeader({ data, sideNavigation = false, whyLink = false }: 
         <Bell aria-hidden="true" className="size-5" />
         <CountBadge count={data.unreadNotifications} label={m.nav_notifications_unread({ count: data.unreadNotifications >= 100 ? "99+" : data.unreadNotifications })} tone="strong" />
       </TooltipTrigger><TooltipContent role="tooltip">{labels.nav_notifications}</TooltipContent></Tooltip>
-      <Tooltip><TooltipTrigger render={<Link to={villageWritingHref(location.pathname, joined)} aria-label={labels.nav_new_topic} className={buttonVariants({ className: "h-7 px-1 sm:px-2" })} onClick={event => {
+      <Tooltip><TooltipTrigger render={<Link to={villageWritingHref(location.pathname, joined)} aria-label={labels.nav_new_topic} className={buttonVariants({ size: "icon", className: "size-8 shrink-0 px-0 sm:h-7 sm:w-auto sm:px-2" })} onClick={event => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !/^\/(?:t\/new|drafts\/\d+)\/?$/.test(location.pathname)) return;
         const form = document.querySelector<HTMLTextAreaElement>('main textarea[name="body"]')?.form;
         if (!form) return;

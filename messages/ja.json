@@ -2056,6 +2056,7 @@
   "push_stop": "止める",
   "push_test": "試しに送る",
   "push_refresh": "確かめ直す",
+  "push_requires_javascript": "この端末への通知を設定するには、JavaScript を有効にしてください。",
   "push_checked": "ブラウザーとサーバーの登録を確かめ直しました。",
   "push_test_accepted": "配信サービスがテスト通知を受け付けました。この端末で届いたか確かめてください。",
   "push_error": "操作が終わりませんでした。接続を確かめて、もう一度試してください。",

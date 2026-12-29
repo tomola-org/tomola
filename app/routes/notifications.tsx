@@ -20,7 +20,7 @@ import { displayLangFor, screenReadLangsFor } from "~/lib/display-lang.server";
 import { formString } from "~/lib/entry-form.server";
 import { assertSameOrigin } from "~/lib/http/csrf.server";
 import { enforceMemberLimit } from "~/lib/http/limits.server";
-import { countUnreadNotifications, hasUnreadFollowedThread, listNotifications, markAllNotificationsRead } from "~/lib/notifications.server";
+import { countUnreadNotifications, hasUnreadFollowedThread, hasUnreadListNotifications, listNotifications, markAllNotificationsRead } from "~/lib/notifications.server";
 import { parsePage } from "~/lib/params.server";
 import { m } from "~/paraglide/messages.js";
 import { notificationHrefs } from "~/lib/notification-opening.server";
@@ -44,6 +44,7 @@ async function loaderImplementation({ request }: Route.LoaderArgs) {
   return {
     // Unread over all pages (the bell's number and the dot of new replies in followed posts): "nothing new" is said from this, not from the page on screen.
     unreadTotal: await countUnreadNotifications(db, user.id) + (await hasUnreadFollowedThread(db, user.id) ? 1 : 0),
+    hasUnread: await hasUnreadListNotifications(db, user.id),
     homeArea: profile.homeArea,
     page: result.page,
     hasNext: result.hasNext,
@@ -80,7 +81,6 @@ export async function action({ request }: Route.ActionArgs) {
 export default function Notifications({ loaderData }: Route.ComponentProps) {
   const { page, hasNext } = loaderData;
   const items = groupThreadNotifications(groupChatNotifications(loaderData.items));
-  const unread = items.some((n) => !n.read);
   return (
     <main className="space-y-4">
       <PageHeader
@@ -88,7 +88,7 @@ export default function Notifications({ loaderData }: Route.ComponentProps) {
         actions={<>
           <Link to="/settings/moderation" className="ui-meta link-ui text-muted-foreground">{m.moderation_records_title()}</Link>
           <Link to="/settings#settings-email" className="ui-meta link-ui text-muted-foreground">{m.notifications_email_settings()}</Link>
-          {unread && <Form method="post">
+          {loaderData.hasUnread && <Form method="post">
             <input type="hidden" name="intent" value="read-all" />
             <input type="hidden" name="page" value={page} />
             <Button type="submit" className="text-sm" variant="outline">

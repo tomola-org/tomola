@@ -10,7 +10,7 @@ import type { ShellLabels } from "~/lib/shell-labels";
 // an error before the root loader, including any surviving member navigation.
 export function SiteFooter({ labels, sourceUrl, previewNotice = null, member = false, publicReading = false, privacyLabel = null, statsLabel = null, revision = "unknown" }: { labels: ShellLabels | undefined; sourceUrl: string | null; previewNotice?: string | null; member?: boolean; publicReading?: boolean; privacyLabel?: string | null; statsLabel?: string | null; revision?: string }) {
   return (
-    <footer data-member-links={member ? "" : undefined} className={`mt-10 flex flex-wrap ${member ? "gap-x-1 gap-y-2 sm:gap-4" : "gap-4"} border-t pt-3 ui-meta text-muted-foreground`}>
+    <footer data-member-links={member ? "" : undefined} className={`mt-10 flex flex-wrap ${member ? "gap-x-3 gap-y-2 sm:gap-4" : "gap-4"} border-t pt-3 ui-meta text-muted-foreground`}>
       {previewNotice && <p className="w-full ui-help" role="note">{previewNotice}</p>}
       {(member || publicReading) && <Link to="/glossary" className="underline">{labels?.nav_glossary ?? m.nav_glossary()}</Link>}
       {member && <Link to="/moderation" className="underline">{labels?.nav_moderation_log ?? m.nav_moderation_log()}</Link>}

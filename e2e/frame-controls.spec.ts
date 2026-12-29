@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { enMessages as m, openUserMenu, openPlaces, closePlaces, useMember, waitForClientRoute, chooseEditorMode, openPostSettings } from "./helpers";
+import { enMessages as m, jaMessages, formatMessage, openUserMenu, openPlaces, closePlaces, useMember, waitForClientRoute, chooseEditorMode, openPostSettings } from "./helpers";
 
 test("new-post tools keep undo, redo and an accessible image picker, with frontmatter help under writing tips", async ({ page }) => {
   await useMember(page, "frame_controls@example.com", "/t/new"); await waitForClientRoute(page);
@@ -43,6 +43,7 @@ test("navigation keeps its destinations with one footer and no duplicate mobile 
   try {
     await guest.goto("/"); await expect(guest.locator("header").getByRole("combobox", { name: m.language_select, exact: true })).toBeVisible();
     await expect(guest.locator("header").getByText(m.language_select, { exact: true })).toHaveCount(0);
+    await expect(guest.locator("footer")).toHaveCSS("gap", "16px");
     for (const label of [m.footer_principles, m.footer_why]) await expect(guest.locator("footer").getByRole("link", { name: label, exact: true })).toBeVisible();
   } finally { await guest.close(); }
 });
@@ -78,4 +79,48 @@ test("opening a notification without scripts marks it read and preserves the bul
     const tab = await opened; await expect(tab).toHaveURL(/\/t\/\d+#c-\d+$/); await tab.close();
     await native.goto("/notifications"); await expect(item.getByText(m.notification_unread, { exact: true })).toHaveCount(0);
   } finally { await context.close(); }
+});
+
+test("member header targets and footer links fit narrow screens with full badges", async ({ page }) => {
+  for (const [locale, labels] of [["en", m], ["ja", jaMessages]] as const) {
+    await useMember(page, `frame_badges_${locale}@example.com`, "/notifications");
+    await waitForClientRoute(page);
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    const header = page.locator("header.member-header");
+    const compose = header.getByRole("link", { name: labels.nav_new_topic, exact: true });
+    await expect(header.locator('a[href="/notifications"]')).toContainText("99+");
+    const menu = header.locator("[data-member-menu-trigger]");
+    await expect(menu).toContainText(`@frame_with_long_member_name_${locale}`);
+    for (const badge of [labels.nav_drafts_api_count, labels.nav_drafts_previewed_count]) {
+      expect(await menu.getAttribute("aria-label")).toContain(formatMessage(badge, { count: 1 }));
+    }
+    for (const width of [320, 360, 375, 640]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate(() => document.fonts.ready);
+      await compose.click({ trial: true });
+      await expect(compose).toHaveCSS("height", width < 640 ? "32px" : "28px");
+      await expect(compose).toHaveCSS("padding-left", width < 640 ? "0px" : "8px");
+      if (width < 640) {
+        expect(await compose.boundingBox()).toMatchObject({ width: 32, height: 32 });
+        await expect(compose.locator("span")).toBeHidden();
+      } else {
+        await expect(compose.locator("span")).toBeVisible();
+        await expect(compose.locator("span")).toHaveText(labels.nav_new_topic);
+      }
+      const boxes = await header.locator(":scope > a, [data-navigation-drawer] > summary, [data-member-menu-trigger], form input").evaluateAll(nodes =>
+        nodes.map(node => node.getBoundingClientRect().toJSON()).filter(rect => rect.width && rect.height));
+      for (const [index, box] of boxes.entries()) {
+        expect(box.left, JSON.stringify({ width, boxes })).toBeGreaterThanOrEqual(0);
+        expect(box.right, JSON.stringify({ width, boxes })).toBeLessThanOrEqual(width);
+        for (const other of boxes.slice(index + 1)) {
+          expect(box.right <= other.left || other.right <= box.left || box.bottom <= other.top || other.bottom <= box.top, JSON.stringify({ width, boxes })).toBe(true);
+        }
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      const footer = page.locator("footer[data-member-links]");
+      await expect(footer).toHaveCSS("column-gap", width < 640 ? "12px" : "16px");
+      await expect(footer).toHaveCSS("row-gap", width < 640 ? "8px" : "16px");
+      for (const link of await footer.getByRole("link").all()) await link.click({ trial: true });
+    }
+  }
 });

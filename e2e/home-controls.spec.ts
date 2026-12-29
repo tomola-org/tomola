@@ -160,3 +160,83 @@ test("member list controls work with keyboard and fit narrow and wide screens in
     }
   } finally { await context.close(); }
 });
+
+test("floating list controls respect keyboard handling, native toggles and link destinations", async ({ page }) => {
+  await useMember(page, "frame_navigation@example.com");
+  for (const area of [false, true]) {
+    await page.goto(area ? "/a/ja" : "/");
+    await waitForClientRoute(page);
+    const summary = page.locator(area ? "summary:has(h1)" : `summary[aria-label="${en.home_filter_label}"]`);
+    const details = summary.locator("..");
+    const current = details.locator("a[aria-current]");
+    const outside = page.locator('header input[type="search"]');
+    if (area) {
+      const expanded = page.getByRole("navigation", { name: en.list_filter_label });
+      await expect(expanded).toBeVisible();
+      expect(await expanded.evaluate(node => node.closest("details") === null)).toBe(true);
+    }
+    await summary.click();
+    await expect(current).toBeVisible();
+    await summary.click();
+    await expect(details).not.toHaveAttribute("open");
+    await summary.click();
+    await outside.click();
+    await expect(details).not.toHaveAttribute("open");
+    await expect(outside).toBeFocused();
+    await summary.click();
+    await current.focus();
+    await current.evaluate(link => {
+      for (const extra of [{ isComposing: true }, { keyCode: 229 }, {}]) {
+        const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape", ...extra });
+        if (!Object.keys(extra).length) event.preventDefault();
+        link.dispatchEvent(event);
+      }
+    });
+    await expect(current).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(details).not.toHaveAttribute("open");
+    await expect(summary).toBeFocused();
+    await summary.click();
+    await current.evaluate(link => {
+      link.addEventListener("click", event => event.preventDefault(), { once: true });
+      (link as HTMLElement).click();
+    });
+    await expect(current).toBeVisible();
+    const tab = page.context().waitForEvent("page");
+    await current.click({ modifiers: ["ControlOrMeta"] });
+    await (await tab).close();
+    await expect(current).toBeVisible();
+    await current.click();
+    await expect(details).not.toHaveAttribute("open");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await summary.click();
+    const drawer = page.locator("[data-navigation-drawer]");
+    await drawer.locator("summary").click();
+    await expect(details).not.toHaveAttribute("open");
+    await expect(drawer).toHaveAttribute("open");
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await summary.click();
+    if (area) {
+      await details.locator('a[href="/a/en"]').click();
+      await expect(page).toHaveURL(/\/a\/en$/);
+    } else {
+      await details.getByRole("link", { name: en.list_questions_only }).click();
+      await expect(page).toHaveURL(/\?asks=1$/);
+    }
+  }
+});
+
+test("native list disclosures still navigate without scripts", async ({ browser }) => {
+  const native = await browser.newPage({ javaScriptEnabled: false, locale: "en-US" });
+  try {
+    await useMember(native, "frame_navigation@example.com");
+    await native.locator(`summary[aria-label="${en.home_filter_label}"]`).click();
+    await native.getByRole("link", { name: en.list_questions_only, exact: true }).click();
+    await expect(native).toHaveURL(/\?asks=1$/);
+    await native.goto("/a/ja");
+    await native.locator("summary:has(h1)").click();
+    await native.locator('main details a[href="/a/en"]').click();
+    await expect(native).toHaveURL(/\/a\/en$/);
+  } finally { await native.close(); }
+});

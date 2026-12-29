@@ -365,6 +365,8 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
   // What the translate-into setting does right now: the chosen language, or the interface language while it follows that.
   const translateInto = (display.value || getLocale()) as Area;
   const handleOpen = actionData?.intent === "handle";
+  const hasPush = "push" in loaderData && Boolean(loaderData.push);
+  const hasNushi = Boolean(loaderData.nushi);
   return (
     <main className="space-y-8">
       <h1 className="text-2xl font-bold">{m.settings_title()}</h1>
@@ -375,6 +377,8 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
           {[
             ["settings-languages", m.settings_langs_heading()],
             ["settings-ai", m.settings_ai_section_heading()],
+            ...(hasPush ? [["settings-push", m.push_heading()]] : []),
+            ...(hasNushi ? [["settings-nushi", m.nushi_name()]] : []),
             ["settings-email", m.settings_email_heading()],
             ["settings-profile", m.settings_profile_heading()],
             ["settings-login", m.settings_login_heading()],
@@ -483,12 +487,20 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
         </PersistentDetails>
       </section>
 
-      {"push" in loaderData && loaderData.push && <Suspense fallback={null}><PushSettings publicKey={loaderData.push.publicKey} /></Suspense>}
+      {hasPush && (
+        <section id="settings-push" aria-labelledby="settings-push-heading" className="scroll-mt-4 space-y-3">
+          <h2 id="settings-push-heading" className="text-xl font-semibold">{m.push_heading()}</h2>
+          {enhanced && <Suspense fallback={null}><PushSettings publicKey={loaderData.push!.publicKey} /></Suspense>}
+          <noscript><p className="ui-help text-muted-foreground">{m.push_requires_javascript()}</p></noscript>
+        </section>
+      )}
 
-      {!loaderData.nushi && loaderData.nushiVoiceHref && <Link className="underline" to={loaderData.nushiVoiceHref}>{m.nushi_voice_title()}</Link>}
-      {loaderData.nushi && <section id="settings-nushi" className="space-y-3"><h2 className="text-xl font-semibold">{m.nushi_name()}</h2><p className="ui-help">{m.nushi_intro()}</p>
-        <Form action="/nushi/action" method="post" className="space-y-2"><input type="hidden" name="intent" value="preferences" /><input type="hidden" name="returnTo" value="/settings#settings-nushi" /><label className="block"><input type="checkbox" name="hide" value="1" defaultChecked={loaderData.nushi.hide} /> {m.nushi_hide()}</label><label className="block"><input type="checkbox" name="citations" value="1" defaultChecked={loaderData.nushi.citations} /> {m.nushi_citation_pref()}</label><Button variant="outline" type="submit">{m.save()}</Button></Form>
-        {loaderData.nushi.personal && <Form action="/nushi/action" method="post" className="space-y-2"><input type="hidden" name="intent" value="village" /><input type="hidden" name="villageId" value={loaderData.nushi.personal.id} /><input type="hidden" name="returnTo" value="/settings#settings-nushi" /><label><input type="checkbox" name="enabled" value="1" defaultChecked={loaderData.nushi.personal.enabled} /> {m.nushi_enable()}</label><p className="ui-help">{m.nushi_personal_notice()} {m.nushi_stop_help()}</p><Button variant="outline" type="submit">{m.save()}</Button></Form>}
+      {!hasNushi && loaderData.nushiVoiceHref && <Link className="underline" to={loaderData.nushiVoiceHref}>{m.nushi_voice_title()}</Link>}
+      {hasNushi && <section id="settings-nushi" aria-labelledby="settings-nushi-heading" className="scroll-mt-4 space-y-3">
+        <h2 id="settings-nushi-heading" className="text-xl font-semibold">{m.nushi_name()}</h2>
+        <p className="ui-help">{m.nushi_intro()}</p>
+        <Form action="/nushi/action" method="post" className="space-y-2"><input type="hidden" name="intent" value="preferences" /><input type="hidden" name="returnTo" value="/settings#settings-nushi" /><label className="block"><input type="checkbox" name="hide" value="1" defaultChecked={loaderData.nushi!.hide} /> {m.nushi_hide()}</label><label className="block"><input type="checkbox" name="citations" value="1" defaultChecked={loaderData.nushi!.citations} /> {m.nushi_citation_pref()}</label><Button variant="outline" type="submit">{m.save()}</Button></Form>
+        {loaderData.nushi!.personal && <Form action="/nushi/action" method="post" className="space-y-2"><input type="hidden" name="intent" value="village" /><input type="hidden" name="villageId" value={loaderData.nushi!.personal.id} /><input type="hidden" name="returnTo" value="/settings#settings-nushi" /><label><input type="checkbox" name="enabled" value="1" defaultChecked={loaderData.nushi!.personal.enabled} /> {m.nushi_enable()}</label><p className="ui-help">{m.nushi_personal_notice()} {m.nushi_stop_help()}</p><Button variant="outline" type="submit">{m.save()}</Button></Form>}
         {loaderData.nushiVoiceHref && <Link className="underline" to={loaderData.nushiVoiceHref}>{m.nushi_voice_title()}</Link>}
         <Link className="underline" to="/nushi/reports">{m.nushi_report_status()}</Link>
       </section>}

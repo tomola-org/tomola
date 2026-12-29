@@ -78,7 +78,7 @@ export default async function globalSetup(config: FullConfig) {
     VILLAGES: config.metadata.publicReading || process.env.E2E_VILLAGES === "1" ? "1" : "",
     VILLAGE_CHAT: config.metadata.publicReading || process.env.E2E_VILLAGES === "1" ? "1" : "",
     POST_ASK_AI: "1",
-    VILLAGE_NUSHI: "1",
+    VILLAGE_NUSHI: process.env.E2E_VILLAGE_NUSHI === "0" ? "" : "1",
     VILLAGE_NUSHI_VOICE: process.env.VILLAGE_NUSHI_VOICE === "1" ? "1" : "",
     VILLAGE_SLUG_SUGGEST: "1",
     VILLAGE_SLUG_SUGGEST_MODEL: "",

@@ -2820,6 +2820,7 @@
   "push_stop": "Stop",
   "push_test": "Send a test",
   "push_refresh": "Check again",
+  "push_requires_javascript": "Enable JavaScript to manage notifications on this device.",
   "push_checked": "The browser and server registration have been checked again.",
   "push_test_accepted": "The delivery service accepted the test. Check this device for the notification.",
   "push_error": "The operation did not finish. Check your connection and try again.",

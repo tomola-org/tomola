@@ -155,6 +155,8 @@ export const MEMBER_FIXTURES: readonly SeedMember[] = [
   ...["load_writer", "load_voter", "load_review_author", "load_review_reader"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "en" as const, readLangs: ["en" as const], uiLocale: "en" as const })),
   { email: "small_fixes_documents@example.com", handle: "small_fixes_documents", homeArea: "en", uiLocale: "en" },
   { email: "side_nav_closed@example.com", handle: "side_nav_closed", homeArea: "en", uiLocale: "en" },
+  ...(["en", "ja"] as const).map(lang => ({ email: `frame_badges_${lang}@example.com`, handle: `frame_with_long_member_name_${lang}`, homeArea: lang, uiLocale: lang })),
+  ...["notice_later_page", "notice_subset", "notice_quiet"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "en" as const, uiLocale: "en" as const })),
   ...["frame_controls", "frame_navigation", "frame_nojs", "frame_notice_reader", "frame_notice_writer", "frame_passkey"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "ja" as const, uiLocale: "en" as const })),
   ...["frame_no_villages", "frame_ended_default", "frame_empty_default"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "ja" as const, uiLocale: "en" as const })),
   { email: "url_links_writer@example.com", handle: "url_links_writer", homeArea: "ja", uiLocale: "en" },

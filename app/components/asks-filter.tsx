@@ -1,3 +1,4 @@
+import { useDismissibleDetails } from "./use-dismissible-details";
 import { clearReadingParams } from "~/lib/reading-page";
 import { readingVisitKey } from "~/lib/use-reading-position";
 import { ChevronDown } from "lucide-react";
@@ -10,7 +11,6 @@ export type ListFilter = "all" | "asks" | "long";
 
 export function AsksFilter({ asksOnly, filter, withLong = false, collapsed = false }: { asksOnly?: boolean; filter?: ListFilter; withLong?: boolean; collapsed?: boolean }) {
   const location = useLocation();
-  const prefix = m.filter_prefix();
   const current: ListFilter = filter ?? (asksOnly ? "asks" : "all");
   const to = (target: ListFilter) => {
     const params = new URLSearchParams(location.search);
@@ -36,10 +36,17 @@ export function AsksFilter({ asksOnly, filter, withLong = false, collapsed = fal
     </nav>
   );
   if (!collapsed) return links;
+  return <CollapsedAsksFilter current={current}>{links}</CollapsedAsksFilter>;
+}
+
+function CollapsedAsksFilter({ current, children }: { current: ListFilter; children: React.ReactNode }) {
+  const location = useLocation();
+  const control = useDismissibleDetails();
+  const prefix = m.filter_prefix();
   const currentLabel = current === "asks" ? m.list_questions_only() : current === "long" ? m.home_filter_long() : m.home_filter_label();
   const summaryLabel = current === "all" ? currentLabel : `${prefix}${prefix.endsWith("：") ? "" : " "}${currentLabel}`;
-  return <details key={readingVisitKey(location)} className="ui-meta text-muted-foreground">
+  return <details ref={control} key={readingVisitKey(location)} className="ui-meta text-muted-foreground">
     <summary aria-label={summaryLabel} className={`link-ui inline-flex min-h-6 cursor-pointer list-none items-center gap-0.5 whitespace-nowrap [&::-webkit-details-marker]:hidden ${current !== "all" ? "font-medium text-foreground" : ""}`}>{currentLabel}<ChevronDown aria-hidden="true" className="size-3" /></summary>
-    <div className="absolute inset-x-0 top-full z-20 mt-1 rounded-lg border bg-popover p-3 shadow-md">{links}</div>
+    <div className="absolute inset-x-0 top-full z-20 mt-1 rounded-lg border bg-popover p-3 shadow-md">{children}</div>
   </details>;
 }

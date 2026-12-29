@@ -912,7 +912,8 @@ a.topic-title[data-remark] {
 .member-header {
   --header-controls-row: 2;
   display: grid;
-  grid-template-columns: auto 56px minmax(0, 1fr) repeat(4, auto);
+  /* Reserve the search button's width when the notification and draft badges are both visible. */
+  grid-template-columns: auto 56px minmax(2rem, 1fr) repeat(4, auto);
   grid-template-rows: auto auto;
   min-block-size: 56px;
 }

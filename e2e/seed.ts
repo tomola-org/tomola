@@ -270,7 +270,7 @@ try {
   const { seedMetaSeparators } = await import("./seed-meta-separators");
   await seedMetaSeparators(relatedDb, path.dirname(process.env.PGLITE_DATA_DIR!));
   const { seedFrame } = await import("./seed-frame");
-  await seedFrame(relatedDb);
+  await seedFrame(relatedDb, path.dirname(process.env.PGLITE_DATA_DIR!));
   const { seedEarlyActions } = await import("./seed-early-actions");
   await seedEarlyActions(relatedDb, path.dirname(process.env.PGLITE_DATA_DIR!));
   const { seedVillages } = await import("./seed-villages");

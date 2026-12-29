@@ -60,7 +60,7 @@ async function mockBrowser(page: Page) {
       else if (!("PushManager" in window)) Object.defineProperty(window, "PushManager", { configurable: true, value: function () {} });
       window.dispatchEvent(new Event("tomola:push-state"));
     }, value);
-    await expect(page.locator("#settings-push:visible")).toHaveAttribute("data-push-state", value);
+    await expect(page.locator("#settings-push [data-push-state]")).toHaveAttribute("data-push-state", value);
   }
   return { state, calls, display, releaseState };
 }
@@ -74,7 +74,7 @@ for (const lang of ["ja", "en"] as const) for (const width of [390, 1366]) {
     try {
       const page = await context.newPage(); const fixture = await mockBrowser(page); fixture.state.holdState = true;
       await useMember(page, `push_ui_${width}_${lang}@example.com`, "/settings#settings-push"); await waitForClientRoute(page);
-      const section = page.locator("#settings-push:visible");
+      const section = page.locator("#settings-push [data-push-state]");
       await expect(section).toHaveAttribute("data-push-state", "checking");
       await section.scrollIntoViewIfNeeded(); await captureScreenshot(page, { path: `${lang}-${width}-checking.png`, fullPage: false }, ".");
       fixture.releaseState();
@@ -96,7 +96,7 @@ for (const lang of ["ja", "en"] as const) for (const width of [390, 1366]) {
 test("opt-in requires a click, tests use the stored registration, and every browser can be stopped", async ({ page }) => {
   test.skip(!enabled, "This scenario needs the explicitly enabled test configuration");
   const fixture = await mockBrowser(page); await useMember(page, "push_flow@example.com", "/settings#settings-push"); await waitForClientRoute(page);
-  const m = await uiMessages(page); const section = page.locator("#settings-push:visible"); await expect(section).toHaveAttribute("data-push-state", "off");
+  const m = await uiMessages(page); const section = page.locator("#settings-push [data-push-state]"); await expect(section).toHaveAttribute("data-push-state", "off");
   expect(fixture.calls).not.toContain("subscribe");
   await section.getByRole("button", { name: m.push_enable, exact: true }).click(); await expect(section).toHaveAttribute("data-push-state", "active");
   expect(await page.evaluate(() => (window as unknown as { pushFixture: { gesture: boolean } }).pushFixture.gesture)).toBe(true);
@@ -115,7 +115,7 @@ test("opt-in requires a click, tests use the stored registration, and every brow
 test("logout unsubscribes and includes the browser identity in the submitted form", async ({ page }) => {
   test.skip(!enabled, "This scenario needs the explicitly enabled test configuration");
   await mockBrowser(page); await useMember(page, "push_logout@example.com", "/settings#settings-push"); await waitForClientRoute(page);
-  const m = await uiMessages(page); const section = page.locator("#settings-push:visible");
+  const m = await uiMessages(page); const section = page.locator("#settings-push [data-push-state]");
   await expect(section).toHaveAttribute("data-push-state", "off");
   await section.getByRole("button", { name: m.push_enable, exact: true }).click(); await expect(section).toHaveAttribute("data-push-state", "active");
   await page.locator("[data-member-menu-trigger]").click();
@@ -128,7 +128,7 @@ test("closed configuration exposes neither settings nor push endpoints", async (
   test.skip(enabled, "This scenario checks the closed configuration");
   const requests: string[] = [];
   page.on("request", request => { if (/\/push\//.test(new URL(request.url()).pathname) || /(?:lifecycle\.client|push-settings)/.test(request.url())) requests.push(request.url()); });
-  await useMember(page, "push_closed@example.com", "/settings"); await waitForClientRoute(page); await expect(page.locator("#settings-push:visible")).toHaveCount(0);
+  await useMember(page, "push_closed@example.com", "/settings"); await waitForClientRoute(page); await expect(page.locator("#settings-push")).toHaveCount(0);
   expect(requests).toEqual([]);
   const response = await page.request.post("/push/state", { headers: { Origin: new URL(page.url()).origin }, data: {} }); expect(response.status()).toBe(404);
 });
@@ -136,7 +136,7 @@ test("closed configuration exposes neither settings nor push endpoints", async (
 test("reconciliation ignores unrelated storage and route changes", async ({ page }) => {
   test.skip(!enabled, "This scenario needs the explicitly enabled test configuration");
   const fixture = await mockBrowser(page); await useMember(page, "push_reconcile@example.com", "/settings#settings-push"); await waitForClientRoute(page);
-  const section = page.locator("#settings-push:visible"); await expect(section).toHaveAttribute("data-push-state", "off");
+  const section = page.locator("#settings-push [data-push-state]"); await expect(section).toHaveAttribute("data-push-state", "off");
   const before = fixture.calls.length;
   await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "tomola:draft" })));
   await page.waitForTimeout(150); expect(fixture.calls).toHaveLength(before);
@@ -150,7 +150,7 @@ test("reconciliation ignores unrelated storage and route changes", async ({ page
 test("opt-in waits for an active worker and suppresses reconciliation until registration completes", async ({ page }) => {
   test.skip(!enabled, "This scenario needs the explicitly enabled test configuration");
   const fixture = await mockBrowser(page); await useMember(page, "push_ready@example.com", "/settings#settings-push"); await waitForClientRoute(page);
-  const section = page.locator("#settings-push:visible"); const m = await uiMessages(page); await expect(section).toHaveAttribute("data-push-state", "off");
+  const section = page.locator("#settings-push [data-push-state]"); const m = await uiMessages(page); await expect(section).toHaveAttribute("data-push-state", "off");
   await page.evaluate(() => { (window as unknown as { pushFixture: { workerReady: boolean } }).pushFixture.workerReady = false; });
   await section.getByRole("button", { name: m.push_enable, exact: true }).click();
   await expect(section).toHaveAttribute("data-push-state", "registering"); expect(fixture.calls).not.toContain("subscribe");
@@ -170,7 +170,7 @@ test("opt-in waits for an active worker and suppresses reconciliation until regi
 test("failed checks stay failed and send rate limits explain the limit", async ({ page }) => {
   test.skip(!enabled, "This scenario needs the explicitly enabled test configuration");
   const fixture = await mockBrowser(page); await useMember(page, "push_errors@example.com", "/settings#settings-push"); await waitForClientRoute(page);
-  const section = page.locator("#settings-push:visible"); const m = await uiMessages(page); await expect(section).toHaveAttribute("data-push-state", "off");
+  const section = page.locator("#settings-push [data-push-state]"); const m = await uiMessages(page); await expect(section).toHaveAttribute("data-push-state", "off");
   fixture.state.failState = true;
   await section.getByRole("button", { name: m.push_refresh, exact: true }).click();
   await expect(section.getByRole("status")).toContainText(m.push_error); await expect(section.getByRole("status")).not.toContainText(m.push_checked);
@@ -190,7 +190,7 @@ test("failed checks stay failed and send rate limits explain the limit", async (
 test("only session forms carry the push capability and rejected deletion keeps the subscription", async ({ page }) => {
   test.skip(!enabled, "This scenario needs the explicitly enabled test configuration");
   await mockBrowser(page); await useMember(page, "push_forms@example.com", "/settings#settings-push"); await waitForClientRoute(page);
-  const m = await uiMessages(page); const section = page.locator("#settings-push:visible");
+  const m = await uiMessages(page); const section = page.locator("#settings-push [data-push-state]");
   await expect(section).toHaveAttribute("data-push-state", "off");
   await section.getByRole("button", { name: m.push_enable, exact: true }).click(); await expect(section).toHaveAttribute("data-push-state", "active");
   const result = await page.evaluate(() => {

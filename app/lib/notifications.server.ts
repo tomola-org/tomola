@@ -417,6 +417,21 @@ export type NotificationItem = {
 
 export const NOTIFICATIONS_PER_PAGE = 30;
 
+function visibleNotificationsCondition(userId: string) {
+  return and(
+    eq(notifications.userId, userId),
+    villagesEnabled() ? undefined : notInArray(notifications.kind, ["village_invite", "village_added", "village_removed", "village_owner_changed"]),
+    chatNotificationCondition(),
+  );
+}
+
+// Mark-all applies across pages and push subsets, including followed threads.
+export async function hasUnreadListNotifications(db: Db, userId: string): Promise<boolean> {
+  const [row] = await db.select({ id: notifications.id }).from(notifications)
+    .where(and(visibleNotificationsCondition(userId), isNull(notifications.readAt))).limit(1);
+  return !!row;
+}
+
 const isPostNotice = (kind: string) => isContentKind(kind) || isInAppOnlyKind(kind) || kind === "translation_report_result";
 
 // display: the languages the recipient reads and the display language (the rule that shows the one line of a topic by the translation of its title or of its body; the same as loadTitleDisplays). Without it, the original is used as it is.
@@ -427,7 +442,8 @@ export async function listNotifications(
 ): Promise<{ items: NotificationItem[]; page: number; hasNext: boolean }> {
   const page = opts.page ?? 1;
   const limit = opts.limit ?? NOTIFICATIONS_PER_PAGE;
-  const condition = and(eq(notifications.userId, userId), opts.ids ? inArray(notifications.id, opts.ids) : undefined, opts.id === undefined ? undefined : eq(notifications.id, opts.id), villagesEnabled() ? undefined : notInArray(notifications.kind, ["village_invite", "village_added", "village_removed", "village_owner_changed"]), chatNotificationCondition());
+  const condition = and(visibleNotificationsCondition(userId), opts.ids ? inArray(notifications.id, opts.ids) : undefined,
+    opts.id === undefined ? undefined : eq(notifications.id, opts.id));
   const offset = (page - 1) * limit;
   const boundary = offset ? db.select({ createdAt: notifications.createdAt, id: notifications.id }).from(notifications)
     .where(condition).orderBy(desc(notifications.createdAt), desc(notifications.id)).limit(1).offset(offset - 1) : undefined;

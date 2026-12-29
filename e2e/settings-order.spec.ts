@@ -5,6 +5,7 @@ import { test } from "./editor-fixture";
 import { captureScreenshot, useMember, waitForClientRoute, clientHeaders, enMessages as en, formatMessage } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
+const nushiEnabled = process.env.E2E_VILLAGE_NUSHI !== "0" || (process.env.E2E_PUBLIC_READING === "1" && process.env.E2E_CHAT_NUSHI === "1");
 let context: BrowserContext;
 let page: Page;
 
@@ -51,6 +52,12 @@ for (const width of [1280, 390]) {
         const secondId = await page.getByRole("region", { name: second, exact: true, includeHidden: true }).getAttribute("id");
         expect(await firstSection.evaluate((element, id) => Boolean(element.compareDocumentPosition(document.getElementById(id!)!) & Node.DOCUMENT_POSITION_FOLLOWING), secondId)).toBe(true);
       }
+    }
+    const expected = ["languages", "ai", ...(process.env.WEB_PUSH === "1" ? ["push"] : []), ...(nushiEnabled ? ["nushi"] : []), "email", "profile", "login", "records", "advanced"];
+    expect(await contents.locator("a").evaluateAll(links => links.map(link => link.getAttribute("href")))).toEqual(expected.map(id => `#settings-${id}`));
+    expect(await page.locator("main > section, main > details").evaluateAll(nodes => nodes.map(node => node.id))).toEqual(expected.map(id => `settings-${id}`));
+    if (!nushiEnabled && process.env.VILLAGE_NUSHI_VOICE === "1" && (testInfo.config.metadata.publicReading || process.env.E2E_VILLAGES === "1")) {
+      await expect(page.locator('main > a[href="/v/personal/settings_order#nushi-voice"]')).toHaveText(en.nushi_voice_title);
     }
     for (const link of await contents.getByRole("link").all()) {
       const href = await link.getAttribute("href");
@@ -147,3 +154,28 @@ test("AI-link revocation opens its own disclosure", async ({ browser }) => {
     await native.close();
   }
 });
+
+for (const javaScriptEnabled of [true, false]) {
+  test(`settings fragment targets remain visible with JavaScript ${javaScriptEnabled ? "on" : "off"}`, async ({ browser }) => {
+    const direct = await browser.newPage({ javaScriptEnabled, locale: "en-US", viewport: { width: 320, height: 568 } });
+    try {
+      const push = process.env.WEB_PUSH === "1";
+      for (const id of [...(push ? ["push"] : []), ...(nushiEnabled ? ["nushi"] : []), "email"]) {
+        await direct.goto("about:blank");
+        await useMember(direct, "settings_order@example.com", `/settings#settings-${id}`);
+        const section = direct.locator(`#settings-${id}`);
+        const heading = direct.locator(`#settings-${id}-heading`);
+        await expect(section).toHaveCount(1);
+        await expect(heading).toHaveCount(1);
+        if (javaScriptEnabled) {
+          await waitForClientRoute(direct);
+          if (push) await expect(direct.locator("#settings-push [data-push-state]")).toHaveAttribute("data-push-state", /^(?!checking$).+/);
+        } else if (push) {
+          await expect(direct.getByText(en.push_requires_javascript, { exact: true })).toBeVisible();
+          await expect(direct.locator("#settings-push")).not.toContainText(en.push_checking);
+        }
+        await expect(heading).toBeInViewport({ ratio: 1 });
+      }
+    } finally { await direct.close(); }
+  });
+}

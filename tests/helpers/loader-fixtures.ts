@@ -72,7 +72,7 @@ export const settingsData = loaderFixture<SettingsRoute.ComponentProps["loaderDa
 
 type NotificationsData = NotificationsRoute.ComponentProps["loaderData"];
 export const notificationsData = loaderFixture<NotificationsData>(() => ({
-  items: [], page: 1, hasNext: false, unreadTotal: 0, homeArea: "ja",
+  items: [], page: 1, hasNext: false, hasUnread: false, unreadTotal: 0, homeArea: "ja",
 }));
 export const notificationItem = loaderFixture<NotificationsData["items"][number]>(() => ({
   id: 1, kind: "mention", createdAt: "2026-10-03T00:00:00Z", read: true, unavailable: false,

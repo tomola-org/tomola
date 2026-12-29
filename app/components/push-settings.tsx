@@ -105,8 +105,7 @@ export default function PushSettings({ publicKey }: { publicKey: string }) {
   const others = client.server?.registrations.filter(row => row.id !== pushIdentity()?.id && !row.stoppedReason) ?? [];
   const buttonClass = "h-auto min-h-11 max-w-full whitespace-normal";
   const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
-  return <section id="settings-push" aria-labelledby="settings-push-heading" className="scroll-mt-4 space-y-3" data-push-state={state}>
-    <h2 id="settings-push-heading" className="text-xl font-semibold">{m.push_heading()}</h2>
+  return <div className="space-y-3" data-push-state={state}>
     <p className="ui-help text-muted-foreground">{m.push_intro()}</p>
     <p role="status">{status}{message && <span className="block">{message === "accepted" ? m.push_test_accepted() : message === "checked" ? m.push_checked() : message === "limit" ? m.push_limit() : message === "rate_limited" ? m.error_rate_limited() : m.push_error()}</span>}</p>
     {state === "install" && <><InstallGuideSteps /><p className="ui-help">{m.install_guide_existing()}</p></>}
@@ -124,5 +123,5 @@ export default function PushSettings({ publicKey }: { publicKey: string }) {
     {!!others.length && <div className="space-y-2"><h3 className="font-semibold">{m.push_other_devices()}</h3><ul className="space-y-2">{others.map(row => <li key={row.id} className="flex flex-wrap items-center gap-2"><span id={`push-device-${row.id}`}>{m.push_device({ browser: row.browser, os: row.os, date: new Intl.DateTimeFormat(getLocale(), { year: "numeric", month: "short", day: "numeric" }).format(new Date(row.createdAt)) })}</span><Button type="button" variant="outline" className={buttonClass} disabled={busy} aria-describedby={`push-device-${row.id}`} onClick={() => void stop(row.id)}>{m.push_stop()}</Button></li>)}</ul></div>}
     {!!client.server?.registrations.some(row => !row.stoppedReason) && <Button type="button" variant="outline" className={buttonClass} disabled={busy} onClick={() => void stop(undefined, true)}>{m.push_stop_all()}</Button>}
     <details id="push-privacy" className="ui-help space-y-2"><summary className="cursor-pointer min-h-11 py-3 underline">{m.push_privacy_heading()}</summary><p>{m.push_privacy()}</p><p>{m.push_privacy_content()}</p><a className="inline-flex min-h-11 items-center underline" href="/privacy">{m.footer_privacy()}</a></details>
-  </section>;
+  </div>;
 }
