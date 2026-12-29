@@ -162,7 +162,7 @@ test("member list controls work with keyboard and fit narrow and wide screens in
 });
 
 test("floating list controls respect keyboard handling, native toggles and link destinations", async ({ page }) => {
-  await useMember(page, "frame_navigation@example.com");
+  await useMember(page, "home_controls_menu@example.com");
   for (const area of [false, true]) {
     await page.goto(area ? "/a/ja" : "/");
     await waitForClientRoute(page);
@@ -206,6 +206,11 @@ test("floating list controls respect keyboard handling, native toggles and link 
     await current.click({ modifiers: ["ControlOrMeta"] });
     await (await tab).close();
     await expect(current).toBeVisible();
+    await current.press("Enter");
+    await waitForClientRoute(page);
+    await expect(details).not.toHaveAttribute("open");
+    await expect(summary).toBeFocused();
+    await summary.click();
     await current.click();
     await expect(details).not.toHaveAttribute("open");
     await page.setViewportSize({ width: 390, height: 844 });
@@ -230,7 +235,7 @@ test("floating list controls respect keyboard handling, native toggles and link 
 test("native list disclosures still navigate without scripts", async ({ browser }) => {
   const native = await browser.newPage({ javaScriptEnabled: false, locale: "en-US" });
   try {
-    await useMember(native, "frame_navigation@example.com");
+    await useMember(native, "home_controls_menu@example.com");
     await native.locator(`summary[aria-label="${en.home_filter_label}"]`).click();
     await native.getByRole("link", { name: en.list_questions_only, exact: true }).click();
     await expect(native).toHaveURL(/\?asks=1$/);

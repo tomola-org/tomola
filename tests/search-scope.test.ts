@@ -1,23 +1,26 @@
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import { entries, profiles, rateLimits, villages, villageTranslations } from "~/lib/db/schema";
+import { entries, profiles, rateLimits, user, villages, villageTranslations } from "~/lib/db/schema";
+import { DELETED_MEMBER_EMAIL, DELETED_MEMBER_ID } from "~/lib/deleted-member";
 import { ensurePersonalVillage } from "~/lib/personal-villages.server";
 import { MAX_QUERY_LENGTH } from "~/lib/search";
 import * as search from "~/lib/search.server";
 import * as combined from "~/lib/combined-search.server";
+import { villageName } from "~/lib/village-name";
 import { villageSourceHash } from "~/lib/village-translations.server";
 import Search, { loader } from "~/routes/search";
 import en from "../messages/en.json";
+import { jsonMessages } from "./helpers/messages-json";
 import { renderInRouter } from "./helpers/render-in-router";
 import { routeElement } from "./helpers/route-fixtures";
 import { setupRouteHarness, type RouteHarness } from "./helpers/route-harness";
-
-vi.mock("~/paraglide/messages.js", async () => ({ m: (await import("./helpers/messages-json")).jsonMessages() }));
+import { setTestMessages } from "./stubs/paraglide-messages";
 
 let h: RouteHarness;
 const member = "scopereader";
 let personal: string, open: string, invite: string, closed: string, ended: string, orphan: string, unnamed: string;
 beforeAll(async () => {
+  setTestMessages(jsonMessages());
   vi.stubEnv("PUBLIC_READING", "1");
   vi.stubEnv("VILLAGES", "1");
   h = await setupRouteHarness();
@@ -43,7 +46,7 @@ beforeAll(async () => {
   })));
 });
 afterEach(() => vi.restoreAllMocks());
-afterAll(() => { h.restore(); vi.unstubAllEnvs(); });
+afterAll(() => { h.restore(); setTestMessages(); vi.unstubAllEnvs(); });
 
 const load = (scope: string, as?: string, query = "compass", suffix = "") =>
   loader(h.args(h.request(`/search?lang=en&rl=1&village=${encodeURIComponent(scope)}&q=${encodeURIComponent(query)}${suffix}`, { as })));
@@ -97,6 +100,38 @@ it("prefers a readable shared slug while @ addresses only the personal village",
   for (const as of [undefined, member]) expect((await screen("samescope", as, "")).html).toContain("Shared scope");
   expect((await screen("@samescope", undefined, "")).html).toContain(en.search_village_unavailable);
   expect((await screen("@samescope", member, "")).html).toContain("@samescope");
+});
+
+it("uses the interface language for a language village with no stored name", async () => {
+  const [japanese] = await h.db.insert(villages).values({
+    kind: "open", system: true, slug: "ja", name: "", language: "ja", sourceLang: null,
+  }).returning();
+  const { data, html } = await screen("ja", member, "");
+  const name = villageName(japanese);
+  expect(name.trim()).not.toBe("");
+  expect(data.villageScope).toMatchObject({ value: "ja", name, lang: undefined });
+  expect(html).toContain(`<bdi dir="auto">${name}</bdi>`);
+});
+
+it("shows a personal village owner's display name only to members", async () => {
+  const owner = await h.signIn("namedowner");
+  await h.db.update(profiles).set({ displayName: "River Stone" }).where(eq(profiles.userId, owner));
+  const { id } = await ensurePersonalVillage(h.db, owner);
+  const missing = await screen("absent");
+  for (const value of ["@namedowner", "namedowner", id]) {
+    const { data, html } = await screen(value, member);
+    expect(data.villageScope).toEqual({ value, name: "River Stone" });
+    expect(html).toContain('<bdi dir="auto">River Stone</bdi>');
+    expect(await screen(value)).toEqual(missing);
+  }
+});
+
+it("rejects a personal village bound to the deleted identity even with a stray profile", async () => {
+  await h.db.insert(user).values({ id: DELETED_MEMBER_ID, email: DELETED_MEMBER_EMAIL, name: "" });
+  await h.db.insert(profiles).values({ userId: DELETED_MEMBER_ID, handle: "stray", handleKey: "stray", homeArea: "en" });
+  const { id } = await ensurePersonalVillage(h.db, DELETED_MEMBER_ID);
+  const missing = await screen("absent", member, "");
+  for (const value of ["@stray", id]) expect(await screen(value, member, "")).toEqual(missing);
 });
 
 it("resolves the empty form for free and checks input, cursors and quota before any nonempty lookup", async () => {

@@ -1,9 +1,10 @@
 import { loadDisplayNames, selectDisplayName } from "./display-names.server";
 import { rootTopic as topic, rootTopicOn, visibleWithTopic } from "~/lib/visibility.server";
 import { currentEmbedding } from "./embeddings.server";
+import { DELETED_MEMBER_ID } from "./deleted-member";
 import { retainedAuthorColumn } from "./deleted-member.server";
 import { replyPagesOf } from "~/lib/thread-page.server";
-import { and, desc, eq, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { sharedVillageCondition } from "./villages.server";
 import { villagesEnabled } from "./villages-enabled.server";
 import { localizeVillage } from "./village-translations.server";
@@ -220,8 +221,9 @@ export async function toHits(db: Db, found: readonly SearchFound[], opts: Pick<S
 export async function resolveSearchVillage(db: Db, scope: string, opts: { member: boolean; reader: VillageReader }) {
   if (!villagesEnabled() || scope.length > 128 || !/^@?[a-zA-Z0-9_-]+$/.test(scope)) return null;
   const normalized = scope.toLowerCase();
+  const explicitHandle = normalized.startsWith("@");
   // Prefer a public slug to a bare handle. An explicit @ always means a member.
-  if (!normalized.startsWith("@")) {
+  if (!explicitHandle) {
     const slug = eq(villages.slug, normalized);
     const [shared] = await db.select({
       id: villages.id, slug: villages.slug, name: villages.name, language: villages.language, sourceLang: villages.sourceLang,
@@ -236,10 +238,12 @@ export async function resolveSearchVillage(db: Db, scope: string, opts: { member
     }
   }
   if (!opts.member) return null;
+  const handle = eq(profiles.handle, explicitHandle ? normalized.slice(1) : normalized);
   const [personal] = await db.select({ id: villages.id, handle: profiles.handle }).from(villages)
     .innerJoin(profiles, eq(profiles.userId, villages.ownerId))
-    .where(and(eq(villages.kind, "personal"), isNull(villages.endedAt),
-      or(eq(profiles.handle, normalized.replace(/^@/, "")), eq(villages.id, scope)))).limit(1);
+    .where(and(eq(villages.kind, "personal"), isNull(villages.endedAt), ne(villages.ownerId, DELETED_MEMBER_ID),
+      explicitHandle ? handle : or(handle, eq(villages.id, scope))))
+    .orderBy(desc(handle)).limit(1);
   if (!personal) return null;
   const slug = `@${personal.handle}`;
   const village = await localizeVillage(db, { slug, name: slug, language: null }, opts.reader);

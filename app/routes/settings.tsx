@@ -71,6 +71,12 @@ import { SettingsReturnLink } from "~/components/settings-return-link";
 
 const PushSettings = lazy(() => import("~/components/push-settings"));
 
+function fragmentTarget() {
+  let id: string;
+  try { id = decodeURIComponent(window.location.hash.slice(1)); } catch { return null; }
+  return id ? document.getElementById(id) : null;
+}
+
 export const handle = { PasskeyPrompt };
 
 export function meta({}: Route.MetaArgs) {
@@ -335,9 +341,7 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
   useEffect(() => {
     let frame = 0;
     const reveal = () => {
-      let id: string;
-      try { id = decodeURIComponent(window.location.hash.slice(1)); } catch { return; }
-      const target = id ? document.getElementById(id) : null;
+      const target = fragmentTarget();
       setSelectedSection(target?.closest("main > section, main > details")?.id ?? "");
       for (const details of [advanced.current, aiLinks.current, target?.closest("details")]) {
         if (target && details?.contains(target) && !details.open) {
@@ -355,6 +359,30 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
     window.addEventListener("hashchange", schedule);
     return () => { cancelAnimationFrame(frame); window.removeEventListener("hashchange", schedule); };
   }, [hash, saved, actionData, locationKey]);
+  const hasPush = "push" in loaderData && Boolean(loaderData.push);
+  const realign = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!hasPush || locationKey !== firstResponse.current.locationKey) return;
+    const initialHash = window.location.hash;
+    const target = fragmentTarget();
+    const pushSection = document.getElementById("settings-push");
+    if (!target || !pushSection || !(pushSection.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+
+    // Without scroll anchoring, the lazy push controls can move a later fragment.
+    const listeners = new AbortController();
+    const cancel = () => { listeners.abort(); realign.current = null; };
+    for (const event of ["wheel", "touchstart", "keydown", "pointerdown", "hashchange"]) {
+      window.addEventListener(event, cancel, { capture: true, passive: true, signal: listeners.signal });
+    }
+    realign.current = () => {
+      cancel();
+      if (window.location.hash !== initialHash || !target.isConnected) return;
+      const top = target.getBoundingClientRect().top;
+      const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+      if (top < 0 || top >= window.innerHeight || top > margin + 1) target.scrollIntoView();
+    };
+    return cancel;
+  }, [hasPush, locationKey]);
   const areaName = (a: Area) => (a === "other" ? m.area_other() : LANG_LABELS[a]);
   const langs = useEnabledLangs();
   // The main language choices: the enabled languages and "other". A current value that is not enabled (after a language was closed) stays at the end of the choices, marked "not open
@@ -365,7 +393,6 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
   // What the translate-into setting does right now: the chosen language, or the interface language while it follows that.
   const translateInto = (display.value || getLocale()) as Area;
   const handleOpen = actionData?.intent === "handle";
-  const hasPush = "push" in loaderData && Boolean(loaderData.push);
   const hasNushi = Boolean(loaderData.nushi);
   return (
     <main className="space-y-8">
@@ -490,7 +517,7 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
       {hasPush && (
         <section id="settings-push" aria-labelledby="settings-push-heading" className="scroll-mt-4 space-y-3">
           <h2 id="settings-push-heading" className="text-xl font-semibold">{m.push_heading()}</h2>
-          {enhanced && <Suspense fallback={null}><PushSettings publicKey={loaderData.push!.publicKey} /></Suspense>}
+          {enhanced && <Suspense fallback={null}><PushSettings publicKey={loaderData.push!.publicKey} onSettled={() => realign.current?.()} /></Suspense>}
           <noscript><p className="ui-help text-muted-foreground">{m.push_requires_javascript()}</p></noscript>
         </section>
       )}

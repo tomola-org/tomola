@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "./ui/button";
 import { InstallGuideSteps } from "./install-guide-steps";
 import { isIosDevice, standaloneDisplay } from "~/lib/install-guide";
@@ -14,7 +14,7 @@ const initial: ClientState = { checked: false, ios: false, standalone: false, su
 function applicationKey(key: string) {
   return Uint8Array.from(atob(key.replaceAll("-", "+").replaceAll("_", "/")), char => char.charCodeAt(0));
 }
-export default function PushSettings({ publicKey }: { publicKey: string }) {
+export default function PushSettings({ publicKey, onSettled }: { publicKey: string; onSettled?: () => void }) {
   const [client, setClient] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<"accepted" | "failed" | "limit" | "rate_limited" | "checked" | null>(null);
@@ -55,6 +55,12 @@ export default function PushSettings({ publicKey }: { publicKey: string }) {
     document.addEventListener("visibilitychange", visible);
     return () => { window.removeEventListener("tomola:push-state", changed); window.removeEventListener("storage", stored); document.removeEventListener("visibilitychange", visible); };
   }, [refresh]);
+  const settled = useEffectEvent(() => onSettled?.());
+  useEffect(() => {
+    if (!client.checked) return;
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(settled); });
+    return () => cancelAnimationFrame(frame);
+  }, [client.checked]);
   const registration = client.server?.current;
   const reconnect = registration && ["expired", "key_changed"].includes(registration.stoppedReason ?? "");
   const state = !client.checked ? "checking" : pushSettingsState({ ...client, busy, subscription: !!client.subscription, registration: !!registration && (!registration.stoppedReason || !!reconnect),

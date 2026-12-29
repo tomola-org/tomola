@@ -7,7 +7,7 @@ import { entries, jobs, nushiAnswers, nushiRequests, translations, user, village
 import { createReply, createTopic, editEntry } from "../app/lib/entries.server";
 import { putMedia, putUploadedMedia } from "../app/lib/media-store.server";
 import { rewriteMedia } from "../app/lib/media-processing.server";
-import { nushiPlaceEnabled } from "../app/lib/nushi-config.server";
+import { nushiEnabled, nushiPlaceEnabled } from "../app/lib/nushi-config.server";
 import { processNushiRequest, resolveNushiCompleter } from "../app/lib/nushi.server";
 import { motionImage } from "../tests/helpers/motion-images";
 
@@ -100,7 +100,7 @@ $$`;
       ja ? "[^note]: この例では、観測の間隔は一定とする。" : "[^note]: The observations are equally spaced in this example.",
     ].join("\n\n");
   };
-  const village = nushiPlaceEnabled() ? await db.insert(villages).values({ slug: "print-observations", kind: "open", name: "Observations" }).returning().then(([row]) => row) : null;
+  const village = nushiEnabled() && nushiPlaceEnabled() ? await db.insert(villages).values({ slug: "print-observations", kind: "open", name: "Observations" }).returning().then(([row]) => row) : null;
   if (village) await db.insert(villageMembers).values({ villageId: village.id, userId: member.id, role: "owner" });
   const title = "観測値の変化を読む";
   const createdAt = new Date(Date.now() - 60 * 60_000);

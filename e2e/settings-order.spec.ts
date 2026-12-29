@@ -1,15 +1,17 @@
 import { openTranslationSettings } from "./helpers";
 import { LANG_LABELS } from "../app/lib/languages";
-import { expect, type BrowserContext, type Page, type Route } from "@playwright/test";
+import { expect, type BrowserContext, type Page } from "@playwright/test";
+import { deferred } from "../tests/helpers/deferred";
 import { test } from "./editor-fixture";
 import { captureScreenshot, useMember, waitForClientRoute, clientHeaders, enMessages as en, formatMessage } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
-const nushiEnabled = process.env.E2E_VILLAGE_NUSHI !== "0" || (process.env.E2E_PUBLIC_READING === "1" && process.env.E2E_CHAT_NUSHI === "1");
+let nushiEnabled: boolean;
 let context: BrowserContext;
 let page: Page;
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser }, testInfo) => {
+  nushiEnabled = process.env.E2E_VILLAGE_NUSHI !== "0" || (testInfo.config.metadata.publicReading && process.env.E2E_CHAT_NUSHI === "1");
   context = await browser.newContext({ locale: "en-US", extraHTTPHeaders: clientHeaders("10.26.63.1") });
   page = await context.newPage();
   await useMember(page, "settings_order@example.com");
@@ -154,6 +156,38 @@ test("AI-link revocation opens its own disclosure", async ({ browser }) => {
     await native.close();
   }
 });
+
+for (const scrolled of [false, true]) {
+  test(`settings fragment targets after push expansion ${scrolled ? "respect manual scrolling" : "stay aligned"}`, async ({ page: direct }) => {
+    test.skip(process.env.WEB_PUSH !== "1", "Requires push settings");
+    const release = deferred();
+    await direct.route("**/push/state", async route => { await release.promise; await route.continue(); });
+    await useMember(direct, "settings_order@example.com", "/settings#settings-email");
+    const state = direct.locator("#settings-push [data-push-state]");
+    const email = direct.locator("#settings-email");
+    await expect(state).toHaveAttribute("data-push-state", "checking");
+    // Simulate a browser without scroll anchoring while the initial check is pending.
+    const initialY = await email.evaluate(target => {
+      document.documentElement.style.overflowAnchor = "none";
+      target.scrollIntoView();
+      const y = window.scrollY;
+      document.getElementById("settings-push")!.style.paddingBottom = "100vh";
+      return y;
+    });
+    await waitForClientRoute(direct);
+    await direct.evaluate(y => window.scrollTo(0, y), initialY);
+    await expect(email).not.toBeInViewport();
+    if (scrolled) {
+      await direct.mouse.wheel(0, -100);
+      await expect.poll(() => direct.evaluate(() => window.scrollY)).toBeLessThan(initialY);
+    }
+    release.resolve();
+    await expect(state).toHaveAttribute("data-push-state", /^(?!checking$).+/);
+    await waitForClientRoute(direct);
+    if (scrolled) await expect(email).not.toBeInViewport();
+    else await expect(direct.locator("#settings-email-heading")).toBeInViewport({ ratio: 1 });
+  });
+}
 
 for (const javaScriptEnabled of [true, false]) {
   test(`settings fragment targets remain visible with JavaScript ${javaScriptEnabled ? "on" : "off"}`, async ({ browser }) => {

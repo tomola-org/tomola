@@ -219,6 +219,7 @@ export const MEMBER_FIXTURES: readonly SeedMember[] = [
   {"email": "lena@example.com", "handle": "lena", "homeArea": "en", "uiLocale": "en"},
   {"email": "member_profile@example.com", "handle": "member_profile", "homeArea": "en", "uiLocale": "en"},
   {"email": "home_controls@example.com", "handle": "controls_reader", "homeArea": "ja", "uiLocale": "en"},
+  { email: "home_controls_menu@example.com", handle: "home_controls_menu", homeArea: "ja", uiLocale: "en" },
   {"email": "title_first@example.com", "handle": "title_first", "homeArea": "en", "uiLocale": "en"},
   ...["zlds_writer", "zlds_other", "zlds_third", "zlds_reply_retry"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "en" as const, uiLocale: "en" as const })),
   ...["draft_new_owner_a", "draft_new_owner_b"].map(handle => ({ email: `${handle}@example.com`, handle, homeArea: "en" as const, uiLocale: "en" as const })),

@@ -41,11 +41,11 @@ export function AsksFilter({ asksOnly, filter, withLong = false, collapsed = fal
 
 function CollapsedAsksFilter({ current, children }: { current: ListFilter; children: React.ReactNode }) {
   const location = useLocation();
-  const control = useDismissibleDetails();
+  const control = useDismissibleDetails(readingVisitKey(location));
   const prefix = m.filter_prefix();
   const currentLabel = current === "asks" ? m.list_questions_only() : current === "long" ? m.home_filter_long() : m.home_filter_label();
   const summaryLabel = current === "all" ? currentLabel : `${prefix}${prefix.endsWith("：") ? "" : " "}${currentLabel}`;
-  return <details ref={control} key={readingVisitKey(location)} className="ui-meta text-muted-foreground">
+  return <details ref={control} className="ui-meta text-muted-foreground">
     <summary aria-label={summaryLabel} className={`link-ui inline-flex min-h-6 cursor-pointer list-none items-center gap-0.5 whitespace-nowrap [&::-webkit-details-marker]:hidden ${current !== "all" ? "font-medium text-foreground" : ""}`}>{currentLabel}<ChevronDown aria-hidden="true" className="size-3" /></summary>
     <div className="absolute inset-x-0 top-full z-20 mt-1 rounded-lg border bg-popover p-3 shadow-md">{children}</div>
   </details>;
