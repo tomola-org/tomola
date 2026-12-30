@@ -613,6 +613,9 @@ body:has(.reading-topic) {
 @media screen {
   @media (min-width: 64em) {
     .reading-mobile-fallback { display: none; }
+    /* Lock the viewport when a menu opens. Locking the body instead makes
+       it the sticky rail's scroll container and moves the trigger offscreen. */
+    html:has(.reading-toc-sidebar) { overflow: auto; }
     body:has(.reading-toc-sidebar) {
       margin-inline: calc((100% - var(--reading-layout-width)) / 2) auto;
       /* The frame and rail share the viewport. Keep 8px at its edge and 24px at the rail. */
