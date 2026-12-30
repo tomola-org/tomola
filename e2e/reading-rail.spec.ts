@@ -592,17 +592,17 @@ test("switching versions within an article keeps the reading section on mobile a
   // The earlier translation has only two headings. Its second section
   // cannot be assumed to correspond to the second of the six originals.
   await page.getByRole("link", { name: en.reading_show_older, exact: true }).click();
+  await waitForClientRoute(page);
   await expect(headings).toHaveCount(2);
   await headings.last().evaluate(heading => heading.scrollIntoView());
   const before = await page.evaluate(() => scrollY);
   await page.locator(".reading-toc-sidebar").getByRole("button", { name: en.show_original, exact: true }).click();
   await expect(headings).toHaveCount(6);
   expect(await page.evaluate(() => scrollY)).toBeCloseTo(before, -1);
-  // Changing entrances must not change which translation we return to.
+  // Reload the earlier version and leave it via the byline this time.
   const rail = page.locator(".reading-toc-sidebar");
   await page.reload();
   await waitForClientRoute(page);
-  await page.getByRole("link", { name: en.reading_show_older, exact: true }).click();
   await expect(headings).toHaveCount(2);
   await page.locator("[data-reading-language]").getByRole("link", { name: en.show_original, exact: true }).click();
   await expect(body).toHaveAttribute("lang", "ja");
