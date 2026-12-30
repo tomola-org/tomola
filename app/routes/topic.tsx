@@ -911,6 +911,14 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
       {actionData?.intent === "intro" && <p role="alert">{actionData.errorText}</p>}
     </section>
   );
+  const replyHeading = !loaderData.reader && <div className="flex flex-wrap items-center justify-between gap-2" data-reply-heading="">
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h2 className="text-lg font-semibold">{m.reply_write_title()}</h2>
+      {loaderData.respondWithPost && <SendButton {...loaderData.respondWithPost} form={REPLY_FORM_ID}
+        variant="link" className="h-auto px-0 ui-meta underline whitespace-normal" aria-describedby="respond-with-post-hint" />}
+    </div>
+    {topic.placeholder === null && !topic.hidden && <OpenInAi mdUrl={aiOpen.mdUrl} mdPath={aiOpen.mdPath} reader={loaderData.reader} sourceLang={topic.lang} readingLang={topicReported?.lang ?? topic.lang} showNoScript={false} />}
+  </div>;
   return (
     <OpenInAiPage mdUrl={aiOpen.mdUrl} reader={loaderData.reader}>
     <main ref={quoteRoot} className="reading-column reading-topic space-y-6">
@@ -1071,14 +1079,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
         <Pagination page={page} hasNext={hasNextPage} lastPage={loaderData.pageCount} anchor="#replies" />
       </section>
       <section id="reply" className={loaderData.reader ? "public-reading-end space-y-1 ui-help text-muted-foreground" : "border-t pt-4"}>
-        {!loaderData.reader && <div className="flex flex-wrap items-center justify-between gap-2" data-reply-heading="">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h2 className="text-lg font-semibold">{m.reply_write_title()}</h2>
-            {loaderData.respondWithPost && <SendButton {...loaderData.respondWithPost} form={REPLY_FORM_ID}
-              variant="link" className="h-auto px-0 ui-meta underline whitespace-normal" aria-describedby="respond-with-post-hint" />}
-          </div>
-          {topic.placeholder === null && !topic.hidden && <OpenInAi mdUrl={aiOpen.mdUrl} mdPath={aiOpen.mdPath} reader={loaderData.reader} sourceLang={topic.lang} readingLang={topicReported?.lang ?? topic.lang} showNoScript={false} />}
-        </div>}
+        {!(canReply && loaderData.ownerId) && replyHeading}
         {loaderData.reader && topic.placeholder === null && !topic.hidden && <>
           <p>{m.reading_end_intro()}</p>
           <p>{m.public_reading_reply()} <Link to={readerLoginHref(location.pathname, location.search)} className="underline">{m.login_title()}</Link></p>
@@ -1089,7 +1090,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
         {/* Clear only after the member publishes a reply; revalidation preserves the editor. */}
         {/* Drop the AI copy when the published reply first renders, ahead of the form reset. */}
         {canReply && loaderData.ownerId && (
-          <TopicReplyForm key={replyFormKey} respondWithPost={loaderData.respondWithPost}
+          <TopicReplyForm key={replyFormKey} heading={replyHeading} respondWithPost={loaderData.respondWithPost}
             nushiAvailable={loaderData.nushiAvailable}
             owner={loaderData.ownerId} threadId={topic.id} keeper={{ scope: `reply:${topic.id}:${replyTarget?.id ?? ""}`, family: `reply:${topic.id}:`, startBody: "" }}
             error={actionData?.intent === "reply" ? actionData.error ?? undefined : undefined}

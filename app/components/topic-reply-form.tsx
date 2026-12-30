@@ -11,9 +11,10 @@ let loadedEntryControls: EntryControls | undefined;
 type DeferredSubmit = { form: HTMLFormElement; submitter: HTMLElement | null; snapshot: string };
 const replyIdentity = (values: FormData) => JSON.stringify([values.get("body"), values.get("parentId"), values.get("intent")]);
 
-export default function TopicReplyForm({ respondWithPost, children, ...fields }: Pick<Fields,
+export default function TopicReplyForm({ heading, respondWithPost, children, ...fields }: Pick<Fields,
   "nushiAvailable" | "owner" | "threadId" | "keeper" | "error" | "errorText" | "defaultLang" | "defaultBody" | "selectedLang" | "above" | "aiTools"
 > & {
+  heading: ReactNode;
   respondWithPost: (ComponentProps<typeof SendButton> & { formAction: string }) | null;
   children: ReactNode;
 }) {
@@ -37,7 +38,7 @@ export default function TopicReplyForm({ respondWithPost, children, ...fields }:
     if (replyIdentity(new FormData(queued.form, queued.submitter)) === queued.snapshot) queued.form.requestSubmit(queued.submitter ?? undefined);
   }, [entryControls]);
   // Use router submissions after hydration so the draft keeper sees whether the server accepted the reply.
-  return <EntryFormFrame controls={entryControls} protectUnsaved="new" preserveUnsavedOnSamePath
+  return <EntryFormFrame beforeForm={heading} controls={entryControls} protectUnsaved="new" preserveUnsavedOnSamePath
     id={REPLY_FORM_ID} method="post" className="space-y-2" onPointerOver={prepareControls} onFocusCapture={prepareControls} onSubmit={event => {
       if (entryControls !== undefined) return;
       const submitter = event.nativeEvent.submitter;

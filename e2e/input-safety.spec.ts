@@ -121,8 +121,22 @@ test("another member's reply and an Insightful refresh preserve text; own public
     await waitForFormReady(author.locator("#reply form"));
     await body(reader).fill("Unsent reader reply.");
     await body(author).fill("A reply arriving from another member.");
-    await author.getByRole("button", { name: m.submit_reply, exact: true }).click();
+    // While a reply is in flight neither entrance should reuse its text for a post.
+    const responses = author.locator("#reply").getByRole("button", { name: m.respond_with_post, exact: true });
+    await expect(responses).toHaveCount(2);
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    await author.route(/\/t\/\d+\.data(?:\?|$)/, async route => {
+      if (route.request().method() === "POST") await hold;
+      await route.continue();
+    });
+    try {
+      await author.getByRole("button", { name: m.submit_reply, exact: true }).click();
+      await expect(responses.last()).toBeDisabled();
+      await expect(responses.first()).toBeDisabled();
+    } finally { release(); }
     await expect(publishedReply(author, "A reply arriving from another member.")).toBeVisible();
+    await expect(responses.first()).toBeEnabled();
     await reader.getByRole("button", { name: m.insightful_give, exact: true }).first().click();
     await waitForClientRoute(reader);
     // Explicit refresh also covers pages which intentionally skip vote revalidation.
