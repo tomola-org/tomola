@@ -5,6 +5,7 @@ import { afterPageIdle } from "~/lib/initial-activation";
 import { m } from "~/paraglide/messages.js";
 
 type Fields = ComponentProps<typeof ReplyFields>;
+export const REPLY_FORM_ID = "topic-reply-form";
 type EntryControls = typeof import("./entry-form-controls").default;
 let loadedEntryControls: EntryControls | undefined;
 type DeferredSubmit = { form: HTMLFormElement; submitter: HTMLElement | null; snapshot: string };
@@ -37,7 +38,7 @@ export default function TopicReplyForm({ respondWithPost, children, ...fields }:
   }, [entryControls]);
   // Use router submissions after hydration so the draft keeper sees whether the server accepted the reply.
   return <EntryFormFrame controls={entryControls} protectUnsaved="new" preserveUnsavedOnSamePath
-    method="post" className="space-y-2" onPointerOver={prepareControls} onFocusCapture={prepareControls} onSubmit={event => {
+    id={REPLY_FORM_ID} method="post" className="space-y-2" onPointerOver={prepareControls} onFocusCapture={prepareControls} onSubmit={event => {
       if (entryControls !== undefined) return;
       const submitter = event.nativeEvent.submitter;
       const values = new FormData(event.currentTarget, submitter);

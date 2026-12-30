@@ -63,6 +63,10 @@ test("390px pages stay within the viewport and timestamps hydrate to Tokyo time"
     await page.goto("/t/new");
     await page.getByRole("textbox", { name: ja.field_title, exact: true }).fill("狭い画面の下書き");
     await page.getByRole("textbox", { name: ja.field_body, exact: true }).fill("下書きの選択欄も画面に収まる。");
+    const status = page.locator("[data-write-actions]").getByText(ja.draft_autosave_saved, { exact: true });
+    await expect(status).toBeInViewport({ ratio: 1 });
+    expect(await status.evaluate(text => text.parentElement!.scrollWidth - text.parentElement!.clientWidth)).toBeLessThanOrEqual(0);
+    await withinViewport("new topic after autosave");
     await saveEditorDraft(page);
     await expect(page).toHaveURL(/\/drafts\/\d+(?:\?saved=1)?$/);
     await withinViewport("draft composer");

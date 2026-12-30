@@ -1,12 +1,17 @@
-import { useContext, useEffect, useRef, useState, type MouseEvent, type RefObject, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject, type ReactNode } from "react";
 import { Link, UNSAFE_DataRouterContext, useLocation, useNavigate } from "react-router";
+import { ReadingActionMenu } from "~/components/reading-action-menu";
 import { pathWithoutNoticeParams } from "~/lib/notice-params";
 import type { ReadingInfo } from "~/lib/reading";
 import { m } from "~/paraglide/messages.js";
 
-export function ReadingToc({ title, headings, lang, bodyRef, actions, actionMenu }: { title: { text: string; lang: string }; headings: ReadingInfo["headings"]; lang: string; bodyRef: RefObject<HTMLDivElement | null>; actions?: ReactNode; actionMenu?: ReactNode }) {
+export function ReadingToc({ title, headings, lang, bodyRef, actions, replyCount = 0, versionSwitch }: {
+  title: { text: string; lang: string }; headings: ReadingInfo["headings"]; lang: string; bodyRef: RefObject<HTMLDivElement | null>;
+  actions?: ReactNode; replyCount?: number; versionSwitch?: ReactNode;
+}) {
   const sidebar = useRef<HTMLDivElement>(null);
-  const { pathname, search, hash } = useLocation();
+  const folded = useRef<HTMLDetailsElement>(null);
+  const { pathname, search, hash, key } = useLocation();
   const navigate = useNavigate();
   const router = useContext(UNSAFE_DataRouterContext)?.router;
   const start = pathWithoutNoticeParams(pathname, search);
@@ -67,6 +72,15 @@ export function ReadingToc({ title, headings, lang, bodyRef, actions, actionMenu
     return () => window.removeEventListener("resize", reveal);
   }, [current, headings]);
   const hasHeadings = headings.length >= 3;
+  useLayoutEffect(() => {
+    // Open even on a second visit to the same fragment after a manual close.
+    // Restore the previous layout before the history entry's scroll is restored.
+    const toc = folded.current;
+    if (hash !== "#reading-toc" || !toc) return;
+    const wasOpen = toc.open;
+    toc.open = true;
+    return () => { toc.open = wasOpen; };
+  }, [hash, key, hasHeadings]);
   if (!hasHeadings && !actions) return null;
   function toStart(event: MouseEvent) {
     if (!router || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -98,7 +112,7 @@ export function ReadingToc({ title, headings, lang, bodyRef, actions, actionMenu
   return (
     <>
       {hasHeadings && <nav aria-label={m.reading_toc()} className="reading-toc ui-help text-muted-foreground">
-        <details className="reading-toc-folded">
+        <details ref={folded} id="reading-toc" className="reading-toc-folded">
           <summary className="cursor-pointer">{m.reading_toc()}</summary>
           <div className="mt-3">{links()}</div>
         </details>
@@ -111,10 +125,15 @@ export function ReadingToc({ title, headings, lang, bodyRef, actions, actionMenu
             <p className="mb-3 font-semibold">{m.reading_toc()}</p>
             {links(true)}
           </nav>}
-          {actions && <div className={hasHeadings ? "mt-4 border-t pt-4" : undefined}>{actions}</div>}
+          {actions && <div className={hasHeadings ? "mt-4 border-t pt-4" : undefined}>{actions}{versionSwitch}</div>}
         </div>
       </div>
-      {actionMenu}
+      {actions && <ReadingActionMenu>
+        {actions}
+        {versionSwitch}
+        {hasHeadings && <Link to={`${start}#reading-toc`} defaultShouldRevalidate={false} className="mt-3 block ui-meta underline">{m.reading_toc()}</Link>}
+        {replyCount > 0 && <Link to={`${start}#replies`} defaultShouldRevalidate={false} className="mt-3 block ui-meta underline">{m.home_replies({ count: replyCount })}</Link>}
+      </ReadingActionMenu>}
     </>
   );
 }

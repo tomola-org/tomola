@@ -1810,7 +1810,7 @@
   "display_name_current": "いまの表示名",
   "display_name_reported": "通報時の表示名",
   "draft_autosave_saving": "保存中…",
-  "draft_autosave_saved": "保存しました",
+  "draft_autosave_saved": "下書き保存済み",
   "draft_autosave_failed": "保存できませんでした",
   "draft_autosave_copied": "新しい下書きとして保存しました。",
   "avatar_label": "アイコン",

@@ -30,15 +30,16 @@ for (const locale of ["en", "ja"] as const) test(`responds with an ordinary post
   await useMember(page, `zrespond_writer_${locale}@example.com`, source);
   const messages = await uiMessages(page);
   const destination = `/t/new?respond=${source.split("/").at(-1)}`;
-  const entry = page.locator("[data-reply-heading]").getByRole("link", { name: messages.respond_with_post, exact: true });
+  const entry = page.locator("[data-reply-heading]").getByRole("button", { name: messages.respond_with_post, exact: true });
   await expect(entry).toBeVisible();
-  await expect(entry).toHaveAttribute("href", destination);
+  await expect(entry).toHaveAttribute("formaction", destination);
   await ready(page);
   await expect(body(page)).toBeEmpty();
-  const transfer = page.locator("#reply").getByRole("button", { name: messages.respond_with_post, exact: true });
+  const transfer = page.locator("#reply form").getByRole("button", { name: messages.respond_with_post, exact: true });
   await expect(transfer).toHaveAttribute("formaction", destination);
   const hint = page.locator("#respond-with-post-hint");
   await expect(hint).toBeVisible();
+  await expect(entry).toHaveAccessibleDescription(await hint.innerText());
   await expect(transfer).toHaveAccessibleDescription(await hint.innerText());
   await pictures(page, locale, "entry");
   await entry.click();
@@ -96,14 +97,14 @@ test("carries long reply writing to a new post and retains the local reply copy"
   const writing = "Unfinished reply\n\n" + "Paragraph text. ".repeat(1000);
   await ready(page);
   await body(page).fill(writing);
-  await page.getByRole("button", { name: (await uiMessages(page)).respond_with_post, exact: true }).click();
+  await page.locator("[data-reply-heading]").getByRole("button", { name: (await uiMessages(page)).respond_with_post, exact: true }).click();
   await expect(page).toHaveURL(/\/t\/new\?respond=\d+$/);
   await expect(body(page)).toHaveValue(new RegExp(`\\n\\n${writing.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
   expect(page.url()).not.toContain("Paragraph");
   await page.goBack();
   await expect(body(page)).toHaveValue(writing);
   if (test.info().config.metadata.publicReading) {
-    await page.getByRole("button", { name: (await uiMessages(page)).respond_with_post, exact: true }).click();
+    await page.locator("#reply form").getByRole("button", { name: (await uiMessages(page)).respond_with_post, exact: true }).click();
     await expect(page).toHaveURL(/\/t\/new\?respond=\d+$/);
     await ready(page);
     await expect(page.locator('input[name="village"]')).toHaveValue("en");
@@ -114,12 +115,12 @@ test("carries long reply writing to a new post and retains the local reply copy"
     const plain = await native.newPage();
     await plain.goto(source);
     await expect(body(plain)).toBeEmpty();
-    await plain.locator("[data-reply-heading]").getByRole("link", { name: (await uiMessages(plain)).respond_with_post, exact: true }).click();
+    await plain.locator("#reply form").getByRole("button", { name: (await uiMessages(plain)).respond_with_post, exact: true }).click();
     await expect(plain).toHaveURL(/\/t\/new\?respond=\d+$/);
     await expect(body(plain)).toHaveValue(new RegExp(`^.+\\]\\(${source}\\).*\\n\\n$`));
     await plain.goto(source);
     await body(plain).fill(writing);
-    await plain.getByRole("button", { name: (await uiMessages(page)).respond_with_post, exact: true }).click();
+    await plain.locator("[data-reply-heading]").getByRole("button", { name: (await uiMessages(page)).respond_with_post, exact: true }).click();
     await expect(body(plain)).toHaveValue(new RegExp(`\\n\\n${writing.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
     await expect(plain).toHaveURL(/\/t\/new\?respond=\d+$/);
   } finally { await native.close(); }
@@ -139,7 +140,7 @@ richEditorTest("round-trips the opening source link through the default rich edi
   const source = new URL(page.url()).pathname;
   await useMember(page, "zrespond_rich_writer@example.com", source);
   const messages = await uiMessages(page);
-  await page.getByRole("button", { name: messages.respond_with_post, exact: true }).click();
+  await page.locator("#reply form").getByRole("button", { name: messages.respond_with_post, exact: true }).click();
   await expect(rich()).toBeVisible();
   await expect(rich().locator(`a[href="${source}"]`)).toHaveCount(1);
   // The trailing blank line in the prefill is a separate typing paragraph.
@@ -201,7 +202,7 @@ richEditorTest("keeps transferred reply paragraphs separate while editing and pu
   await ready(page);
   await body(page).fill("First reply paragraph.\n\nSecond reply paragraph.");
   await page.evaluate(key => localStorage.removeItem(key), EDITOR_MODE_STORAGE_KEY);
-  await page.getByRole("button", { name: (await uiMessages(page)).respond_with_post, exact: true }).click();
+  await page.locator("#reply form").getByRole("button", { name: (await uiMessages(page)).respond_with_post, exact: true }).click();
   const rich = page.locator('[contenteditable="true"][role="textbox"]');
   await expect(rich.locator("p")).toHaveCount(3);
   await rich.locator("p").last().click();

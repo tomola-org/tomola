@@ -561,6 +561,55 @@ test("side contents align with the title below an edit notice", async ({ page })
   expect(Math.abs(bounds.sidebar - bounds.title)).toBeLessThanOrEqual(2);
 });
 
+test("switching versions within an article keeps the reading section on mobile and desktop", async ({ page }) => {
+  const { topicId } = fixture();
+  await signInReader(page, "scroll");
+  const body = page.locator("[data-reading-body]");
+  const headings = body.locator(':is(h2, h3)[id*="-h-"]');
+  const menu = page.locator(".reading-action-menu");
+  const url = `/t/${topicId}?lang=en&tr=${topicId}`;
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(url);
+    await waitForClientRoute(page);
+    await page.evaluate(() => document.fonts.ready);
+    const mobile = width === 390;
+    const controls = mobile ? menu : page.locator(".reading-toc-sidebar");
+    await expect(body).toHaveAttribute("lang", "en");
+    await headings.nth(2).evaluate(heading => { heading.scrollIntoView(); scrollBy(0, 240); });
+    const before = await page.evaluate(() => scrollY);
+    for (const lang of ["ja", "en"]) {
+      if (mobile) await menu.locator(":scope > summary").click();
+      await controls.getByRole("button", { name: lang === "ja" ? en.show_original : en.show_translation, exact: true }).click();
+      await expect(menu).not.toHaveAttribute("open", "");
+      await expect(body).toHaveAttribute("lang", lang);
+      await expect(page).toHaveURL(new URL(url, state().baseURL).href);
+      expect((await headings.nth(2).boundingBox())!.y).toBeLessThan(0);
+      expect((await headings.nth(3).boundingBox())!.y).toBeGreaterThan(0);
+    }
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(before, -1);
+  }
+  // The earlier translation has only two headings. Its second section
+  // cannot be assumed to correspond to the second of the six originals.
+  await page.getByRole("link", { name: en.reading_show_older, exact: true }).click();
+  await expect(headings).toHaveCount(2);
+  await headings.last().evaluate(heading => heading.scrollIntoView());
+  const before = await page.evaluate(() => scrollY);
+  await page.locator(".reading-toc-sidebar").getByRole("button", { name: en.show_original, exact: true }).click();
+  await expect(headings).toHaveCount(6);
+  expect(await page.evaluate(() => scrollY)).toBeCloseTo(before, -1);
+  // Changing entrances must not change which translation we return to.
+  const rail = page.locator(".reading-toc-sidebar");
+  await page.reload();
+  await waitForClientRoute(page);
+  await page.getByRole("link", { name: en.reading_show_older, exact: true }).click();
+  await expect(headings).toHaveCount(2);
+  await page.locator("[data-reading-language]").getByRole("link", { name: en.show_original, exact: true }).click();
+  await expect(body).toHaveAttribute("lang", "ja");
+  await rail.getByRole("button", { name: en.show_translation, exact: true }).click();
+  await expect(headings).toHaveCount(2);
+});
+
 test("the sticky contents follow sections and scroll independently after version changes", async ({ browser }) => {
   const f = fixture();
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: "reduce", extraHTTPHeaders: clientHeaders("10.79.0.1") });

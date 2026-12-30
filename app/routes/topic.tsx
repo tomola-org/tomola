@@ -28,7 +28,6 @@ import type { Route } from "./+types/topic";
 import { entryErrorMessage } from "~/lib/entry-error-message";
 import { SaveButton } from "~/components/save-button";
 import { InlineTopicActions, TopicActions } from "~/components/topic-actions";
-import { ReadingActionMenu } from "~/components/reading-action-menu";
 import { isTopicSaved } from "~/lib/saved-topics.server";
 import { FollowButton } from "~/components/follow-button";
 import { ObjectionsPanel } from "~/components/objections-panel";
@@ -94,7 +93,8 @@ import { ArticleByline, ArticleSignature, ArticleVillageLink } from "~/component
 import { postingVillageName } from "~/lib/village-name";
 import { m } from "~/paraglide/messages.js";
 import { SigningFailureResponse } from "~/lib/signing.server";
-import TopicReplyForm from "~/components/topic-reply-form";
+import TopicReplyForm, { REPLY_FORM_ID } from "~/components/topic-reply-form";
+import { SendButton } from "~/components/entry-form-frame";
 import { ListMeta } from "~/components/list-meta";
 import { MIN_READING_MINUTES } from "~/lib/reading";
 import { LocalTime } from "~/components/local-time";
@@ -460,7 +460,7 @@ async function loaderImplementation({ request, params, context }: Route.LoaderAr
     nushi: renderNushiThread(nushiView, [{ id: topic.id }, ...replies.map(reply => ({ id: reply.id, nushiParentId: reply.nushiParentId }))], { threadId: topic.id, member: !!user, back: `/t/${topic.id}${url.search}`, refreshable, reply: nushiReply && !nushiReply.hidden && nushiReply.threadId === topic.id ? nushiReply.id : undefined }),
     nushiAvailable: canWriteReply && nushi.available,
     reader: !user,
-    joinNote: user ? null : joinNoteText(operatorConfig()),
+    joinNote: user ? null : joinNoteText(operatorConfig(), topicVisible ? siteOrigin() + path : undefined),
     askAi: user && topic.visibility === "visible" && postAskAiEnabled() && await readableQuestionPost(db, topic.id)
       ? { href: `/t/${topic.id}/ask?${new URLSearchParams({ lang: displayLang })}`, label: m.post_ask_entry() } : null,
     canReply: !!user && topic.visibility === "visible",
@@ -945,7 +945,7 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
               readingActions={readingLang => {
                 const actions = <TopicActions topicId={topic.id} originalLang={topic.lang} readingLang={readingLang} siteOrigin={siteOrigin}
                   {...aiOpen} reader={loaderData.reader} saved={loaderData.saved} returnTo={returnTo} canReply={canReply} />;
-                return { actions, actionMenu: <ReadingActionMenu>{actions}</ReadingActionMenu> };
+                return { actions, replyCount: loaderData.replyCount };
               }}
               toolsBefore={question.asksStance && (
                 <div className="contents">
@@ -1074,7 +1074,8 @@ export default function Topic({ loaderData, actionData }: Route.ComponentProps) 
         {!loaderData.reader && <div className="flex flex-wrap items-center justify-between gap-2" data-reply-heading="">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 className="text-lg font-semibold">{m.reply_write_title()}</h2>
-            {loaderData.respondWithPost && <a href={loaderData.respondWithPost.formAction} className="ui-meta underline">{loaderData.respondWithPost.children}</a>}
+            {loaderData.respondWithPost && <SendButton {...loaderData.respondWithPost} form={REPLY_FORM_ID}
+              variant="link" className="h-auto px-0 ui-meta underline whitespace-normal" aria-describedby="respond-with-post-hint" />}
           </div>
           {topic.placeholder === null && !topic.hidden && <OpenInAi mdUrl={aiOpen.mdUrl} mdPath={aiOpen.mdPath} reader={loaderData.reader} sourceLang={topic.lang} readingLang={topicReported?.lang ?? topic.lang} showNoScript={false} />}
         </div>}

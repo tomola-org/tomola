@@ -50,7 +50,10 @@ export function ReadingActionMenu({ children }: { children: ReactNode }) {
     }
     const element = panel.current;
     function follow(event: MouseEvent) {
-      if (event.target instanceof Element && event.target.closest('a[href$="#reply"]') && element) element.open = false;
+      if (event.target instanceof Element && event.target.closest('a[href$="#reply"], a[href$="#replies"], a[href$="#reading-toc"], .reading-version-switch') && element) {
+        element.open = false;
+        if (event.target.closest(".reading-version-switch")) element.querySelector("summary")?.focus({ preventScroll: true });
+      }
     }
     element?.addEventListener("click", follow);
     document.addEventListener("pointerdown", close);

@@ -18,6 +18,27 @@ import { useDetailsNavigation } from "~/lib/details-navigation";
 
 const BodyTranslationWait = lazy(() => import("~/components/body-translation-wait"));
 
+// Measure once on each side of a switch. Lines reflow across languages, so
+// retain the fraction read between matching headings, not the page offset.
+function sectionPosition(body: HTMLElement, from: ReadingInfo, to: ReadingInfo) {
+  if (!from.headings.length || from.headings.length !== to.headings.length) return;
+  const bottom = body.getBoundingClientRect().bottom;
+  if (bottom <= 0) return;
+  let end = bottom;
+  for (let i = from.headings.length - 1; i >= 0; i--) {
+    const { id } = from.headings[i];
+    const heading = document.getElementById(id);
+    if (!heading || !body.contains(heading) || to.headings[i].id !== id) return;
+    const top = heading.getBoundingClientRect().top;
+    const edge = parseFloat(getComputedStyle(heading).scrollMarginTop) || 0;
+    if (top <= edge + 1) {
+      if (end <= edge) return;
+      return { id, next: from.headings[i + 1]?.id, edge, fraction: Math.max(0, edge - top) / (end - top) };
+    }
+    end = top;
+  }
+}
+
 // The active rendition drives both reporting and the stance form. Never submit
 // the default translation's version for an older human translation.
 function olderTranslation(tr: NonNullable<EntryDisplay["translation"]>) {
@@ -86,7 +107,7 @@ export function TranslatedEntry({
   toolsBefore?: ReactNode;
   standaloneVersionLinks?: boolean;
   toolsAfter?: ReactNode;
-  readingActions?: (lang: SourceLang) => { actions: ReactNode; actionMenu: ReactNode };
+  readingActions?: (lang: SourceLang) => { actions: ReactNode; replyCount: number };
   quotable?: boolean;
   // Tells the page which translation is shown now (the one a report of a wrong translation is about), for a control that the page draws outside this component. Called after every change of the version shown.
   readingMark?: string | null;
@@ -173,6 +194,30 @@ export function TranslatedEntry({
     return () => { active = false; disposeMotion?.(); body?.removeEventListener("click", toggleFigure); };
   }, [bodyHtml, id, playedMotion]);
   const info = reading ? (reading[current] ?? reading.original) : null;
+  const section = useRef<ReturnType<typeof sectionPosition>>(undefined);
+  const previousTranslation = useRef<"translation" | "older">("translation");
+  useLayoutEffect(() => {
+    // The other switch, above the article, can also leave an earlier translation.
+    if (current !== "original") previousTranslation.current = current;
+    const at = section.current;
+    section.current = undefined;
+    if (!at || !bodyRef.current) return;
+    const top = document.getElementById(at.id)?.getBoundingClientRect().top;
+    const end = (at.next ? document.getElementById(at.next) : bodyRef.current)?.getBoundingClientRect();
+    if (top === undefined || !end) return;
+    scrollBy(0, top + at.fraction * ((at.next ? end.top : end.bottom) - top) - at.edge);
+  }, [current]);
+  const versionSwitch = readingActions && tr && reading && info && (
+    <button type="button" className="reading-version-switch mt-3 block ui-meta underline" onClick={() => {
+      const translation = previousTranslation.current === "older" && reading.older ? "older" : "translation";
+      const target = current !== "original" ? "original" : translation;
+      const next = reading[target];
+      if (!next || !bodyRef.current) return;
+      section.current = sectionPosition(bodyRef.current, info, next);
+      toggledOriginal.current = target === "original";
+      setShown(target);
+    }}>{current === "original" ? m.show_translation() : m.show_original()}</button>
+  );
   const switchLinks = options.map((option, index) => (
     <a
       key={option.target}
@@ -292,7 +337,7 @@ export function TranslatedEntry({
           <BodyTranslationWait key={location.pathname + location.search} entryId={id} notice={waitingNotice} meanwhile={reported ? "previous" : tr ? "chosen" : "original"} paused={display.wait?.kind === "stopped"} />
         </Suspense>
       ))}
-      {(info || readingActions) && <ReadingToc title={heading} headings={info?.headings ?? []} lang={bodyTag} bodyRef={bodyRef} {...readingActions?.(readLang)} />}
+      {(info || readingActions) && <ReadingToc title={heading} headings={info?.headings ?? []} lang={bodyTag} bodyRef={bodyRef} versionSwitch={versionSwitch} {...readingActions?.(readLang)} />}
       <div ref={bodyRef} dir="auto" lang={bodyTag} className={reading ? "longread" : "longread longread-compact"} data-reading-body={reading ? "" : undefined} data-quote-entry={quotable ? id : undefined} data-quote-kind={quotable ? kind : undefined} data-quote-handle={quotable ? quoteHandle : undefined} data-quote-version={quotable ? quoteVersion : undefined} data-quote-language={quotable ? languageLabel(readLang, langCode) : undefined} dangerouslySetInnerHTML={{ __html: bodyHtml }} />
       {readingMark && <div ref={endRef} aria-hidden="true" className="h-px -mt-2" />}
       {footer?.(reported)}

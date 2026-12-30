@@ -595,7 +595,7 @@ body:has(.reading-topic) {
   overscroll-behavior: contain;
 }
 @media (scripting: none) {
-  .reading-inline-actions { display: none; }
+  .reading-inline-actions, .reading-version-switch { display: none; }
 }
 .public-reading-end:has(> p) {
   padding-block-start: 1rem;

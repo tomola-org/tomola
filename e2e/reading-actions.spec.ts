@@ -95,6 +95,8 @@ test("article actions remain reachable through reading, preserve navigation and 
           await checkAiAndShare(page, actions);
           await expect(actions.getByRole("link", { name: en.reply_write_title, exact: true })).toHaveCount(guest ? 0 : 1);
           await expect(actions.getByRole("button", { name: en.saved_add, exact: true })).toHaveCount(guest ? 0 : 1);
+          await expect(menu.locator('a[href$="#reading-toc"]')).toHaveCount(kind === "toc" ? 1 : 0);
+          await expect(menu.locator('a[href$="#replies"]')).toHaveCount(kind === "toc" ? 1 : 0);
         }
         await photo(page, `${mode}-${kind}-${width}-middle`);
         if (width < breakpoint) {
@@ -106,12 +108,37 @@ test("article actions remain reachable through reading, preserve navigation and 
         if (guest) {
           await expect(reply).toContainText(en.reading_end_intro);
           await expect(reply).toContainText(en.public_reading_reply);
-          await expect(reply.locator('a[href^="mailto:"]')).toHaveText(en.languages_request_email);
+          const contact = reply.locator('a[href^="mailto:"]');
+          await expect(contact).toHaveText(en.languages_request_email);
+          const mail = new URL((await contact.getAttribute("href"))!);
+          const article = new URL(`/t/${f[kind]}`, state().baseURL).href;
+          expect(mail.searchParams.get("body")).toBe(en.join_mail_body.replace("\n", ` ${article}\n`));
           await expect(reply.getByRole("link", { name: en.login_title, exact: true })).toBeVisible();
           expect(await reply.evaluate(element => Boolean(document.getElementById("replies")!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
           await expect(page.locator("[data-article-end]")).not.toContainText(en.reading_end_intro);
           await expect(reply).toHaveCSS("border-top-width", kind === "toc" ? "1px" : "0px");
         } else await expect(reply.locator("textarea[name=body]")).toHaveCount(1);
+        if (width === 390 && kind === "toc") {
+          const before = await page.evaluate(() => scrollY);
+          for (const target of ["reading-toc", "replies"]) {
+            await trigger.click();
+            await menu.locator(`a[href$="#${target}"]`).click();
+            await expect(menu).not.toHaveAttribute("open", "");
+            await expect(page.locator(`#${target}`)).toBeInViewport();
+            if (target === "reading-toc") {
+              const list = page.locator(".reading-toc-folded ol");
+              await expect(list).toBeVisible();
+              await page.locator(".reading-toc-folded summary").click();
+              await expect(list).toBeHidden();
+              await middle(page);
+              await trigger.click();
+              await menu.locator('a[href$="#reading-toc"]').click();
+              await expect(list).toBeVisible();
+            }
+            await page.goBack();
+            await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(before, -1);
+          }
+        }
         await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
         await photo(page, `${mode}-${kind}-${width}-end`);
         await noOverflow(page);
