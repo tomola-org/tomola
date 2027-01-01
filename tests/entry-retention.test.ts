@@ -1,4 +1,4 @@
-import { articleReadingDisplay, countReading, topArticleReadings } from "~/lib/reading-counts.server";
+import { articleReadingDisplay, countReading, recordReading, topArticleReadings } from "~/lib/reading-counts.server";
 import { deleteEntry, fixEntry } from "~/lib/moderation.server";
 import { deleteAccount } from "~/lib/account-delete.server";
 import { deleteOwnEntry, editEntry } from "~/lib/entries.server";
@@ -246,7 +246,10 @@ it("keeps operator-deleted counts for restoration and purges only counts after t
   const db = await world();
   const topic = await post(db, { deletedAt: null });
   const opts = { method: "browser" as const, readerId: "r", display: { sourceLang: "en", readLang: "en", isTranslated: false } as const, now: ago(32) };
-  for (let i = 0; i < 5; i++) expect(await countReading(db, topic.id, opts)).toEqual({ counted: true });
+  const confirm = await recordReading(db, topic.id, opts);
+  if (!confirm) throw new Error("Missing open");
+  expect(await recordReading(db, topic.id, { confirm, readerId: opts.readerId })).toBeTruthy();
+  for (let i = 1; i < 5; i++) expect(await countReading(db, topic.id, opts)).toEqual({ counted: true });
   const scope: ModScope = { operator: true, langs: [] };
   const actor = { id: "m", scope };
   const deleteTopic = (now = ago(31)) => deleteEntry(db, actor, { entryId: topic.id, reason: "other", note: "Review fixture." }, { now });
@@ -256,14 +259,14 @@ it("keeps operator-deleted counts for restoration and purges only counts after t
   expect((await topArticleReadings(db, ago(31))).articles).toEqual([]);
   expect(await createAppeal(db, "a", action.id, "Please review.", { now: ago(30) })).toMatchObject({ ok: true });
   await pruneDeletedEntries(db, NOW);
-  expect((await db.select().from(entryReadingCounts)).map(row => row.count)).toEqual([5]);
+  expect(await db.select().from(entryReadingCounts)).toMatchObject([{ count: 5, readCount: 1 }]);
   const [appeal] = await db.select().from(appeals);
   expect(await decideAppeal(db, { ...actor, id: "r" }, appeal.id, { decision: "overturned", note: "Restore fixture." }, { now: ago(1) })).toMatchObject({ ok: true, reversed: true });
   expect(await articleReadingDisplay(db, topic.id)).toMatchObject({ total: 5 });
-  expect((await topArticleReadings(db, ago(31))).articles).toMatchObject([{ id: topic.id, browser: 5 }]);
+  expect((await topArticleReadings(db, ago(31))).articles).toMatchObject([{ id: topic.id, browser: 5, readCount: 1 }]);
   expect(await deleteTopic(NOW)).toMatchObject({ ok: true });
   await pruneDeletedEntries(db, new Date(NOW.getTime() + 30 * DAY));
-  expect((await db.select().from(entryReadingCounts)).map(row => row.count)).toEqual([5]);
+  expect(await db.select().from(entryReadingCounts)).toMatchObject([{ count: 5, readCount: 1 }]);
   await pruneDeletedEntries(db, new Date(NOW.getTime() + 31 * DAY));
   expect(await db.select().from(entryReadingCounts)).toEqual([]);
   expect((await db.select().from(entries).where(eq(entries.id, topic.id)))[0].body).toBe("Private source");
