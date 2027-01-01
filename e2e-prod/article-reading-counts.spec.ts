@@ -125,7 +125,8 @@ test("counts the initial translation and the client-side source switch once acro
   await expect(region.getByRole("heading", { name: en.metrics_article_reading_concentration_title })).toBeVisible();
   await expect(region.getByText(en.metrics_article_reading_coverage.split("{coverage}")[0])).toHaveText(/[\d,]+ \/ [\d,]+ \(\d+\.\d%\)$/);
   const [withheldPrefix, withheldSuffix] = en.metrics_article_reading_concentration_unavailable.split("{readArticles}");
-  await expect(region.getByText(withheldPrefix)).toContainText(withheldSuffix);
+  // Anchored: the coverage line above contains the same words.
+  await expect(region.getByText(new RegExp(`^${withheldPrefix}`))).toContainText(withheldSuffix);
   const villages = region.getByRole("table", { name: en.metrics_article_reading_villages_title });
   if (process.env.E2E_VILLAGES === "1") {
     await region.getByRole("heading", { name: en.metrics_article_reading_villages_title }).click();
