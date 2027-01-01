@@ -90,3 +90,36 @@ test("keeps article-linked counts off public village lists", async ({ request })
   expect(html).toContain(`href="/t/${id}`);
   expect(html).not.toMatch(/918273|data-article-views/);
 });
+
+for (const scenario of ["wheel", "no input", "webdriver"] as const) {
+  test(`article read confirmation with ${scenario}`, async ({ page }) => {
+    const [id] = fixtures();
+    if (scenario !== "webdriver") {
+      await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+    }
+    await page.clock.install();
+    const confirmations: unknown[] = [];
+    page.on("request", request => {
+      if (request.method() !== "POST" || !request.url().includes("/translations")) return;
+      const body = request.postDataJSON();
+      if (body.intent === "confirm") confirmations.push(body);
+    });
+    const opening = page.waitForResponse(response => {
+      const request = response.request();
+      return request.method() === "POST" && request.url().includes("/translations") && request.postDataJSON()?.intent === "read";
+    });
+    await page.goto(`/t/${id}?lang=ja`);
+    const result = await (await opening).json();
+    expect(result).toMatchObject({ counted: true, confirmMark: expect.any(String) });
+    expect(await page.evaluate(() => document.visibilityState)).toBe("visible");
+    expect(await page.evaluate(() => navigator.webdriver)).toBe(scenario === "webdriver");
+    if (scenario !== "no input") await page.mouse.wheel(0, 120);
+    await page.clock.runFor(11_000);
+    if (scenario === "wheel") {
+      await expect.poll(() => confirmations.length).toBe(1);
+      await page.mouse.wheel(0, 120);
+    }
+    await page.clock.runFor(11_000);
+    expect(confirmations).toEqual(scenario === "wheel" ? [{ intent: "confirm", ids: [], mark: result.confirmMark }] : []);
+  });
+}

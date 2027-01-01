@@ -8,7 +8,7 @@ it("waits for visibility, deduplicates navigation displays, and drops raw referr
   vi.stubGlobal("window", { history: { state: { key: "first" } } });
   vi.stubGlobal("location", new URL("https://forum.example/t/1?lang=en&sl=en"));
   vi.stubGlobal("document", { get visibilityState() { return visible ? "visible" : "hidden"; }, referrer: "https://www.google.com/search?q=private+words",
-    addEventListener: (_: string, fn: () => void) => listeners.add(fn), removeEventListener: (_: string, fn: () => void) => listeners.delete(fn) });
+    addEventListener: (name: string, fn: () => void) => { if (name === "visibilitychange") listeners.add(fn); }, removeEventListener: (_: string, fn: () => void) => listeners.delete(fn) });
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ counted: false }) }); vi.stubGlobal("fetch", fetch);
   const { markTopicRead } = await import("~/lib/translation-seen");
   const display = { page: "/t/1?lang=en&sl=en" };
@@ -17,14 +17,14 @@ it("waits for visibility, deduplicates navigation displays, and drops raw referr
   listeners.forEach(fn => fn());
   expect(fetch).not.toHaveBeenCalled();
   visible = true; listeners.forEach(fn => fn());
-  expect(listeners.size).toBe(0);
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ intent: "read", ids: [], internal: false, shared: true, referrerHost: "www.google.com", shown: "original" });
   expect(fetch.mock.calls[0][1].body).not.toContain("private");
   const again = markTopicRead(display.page, "en", false);
   expect(fetch).toHaveBeenCalledTimes(1);
-  cleanup(); again();
   await vi.advanceTimersByTimeAsync(0);
+  expect(listeners.size).toBe(0);
+  cleanup(); again();
   vi.stubGlobal("location", new URL("https://forum.example/t/2"));
   markTopicRead("/t/2", "en", false)();
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ internal: true, referrerHost: "" });
@@ -279,4 +279,153 @@ it("ignores stale and background intersections across language, version and topi
   observers.at(-1)!();
   expect(requests().slice(3)).toEqual([{ intent: "end", ids: [], mark: "en" }]);
   again();
+});
+
+async function readingTab(webdriver = false) {
+  vi.resetModules();
+  vi.useFakeTimers();
+  const { fetch, saved, requests, observers, target } = observeTab();
+  vi.stubGlobal("navigator", { webdriver });
+  type Listener = (event: object) => void;
+  const listeners = new Map<string, Set<Listener>>();
+  const tab = {
+    visibilityState: "visible", referrer: "",
+    addEventListener(name: string, fn: Listener, opts: AddEventListenerOptions) {
+      expect(opts.passive).toBe(true);
+      if (!listeners.has(name)) listeners.set(name, new Set());
+      listeners.get(name)!.add(fn);
+    },
+    removeEventListener(name: string, fn: Listener) { listeners.get(name)?.delete(fn); },
+  };
+  vi.stubGlobal("document", tab);
+  function emit(type: string, fields = {}) {
+    for (const fn of [...listeners.get(type) ?? []]) fn({ type, isTrusted: true, ...fields });
+  }
+  function change(state: string) {
+    tab.visibilityState = state;
+    emit("visibilitychange");
+  }
+  const clean = () => {
+    expect([...listeners.values()].flatMap(group => [...group])).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  };
+  const { markTopicRead } = await import("~/lib/translation-seen");
+  const open = (lang: "ja" | "en" = "ja", translated = false, end?: Element) =>
+    markTopicRead(location.pathname + location.search, lang, translated, undefined, end);
+  const confirmations = () => requests().filter(request => request.intent === "confirm");
+  return { open, emit, change, fetch, clean, confirmations, requests, saved, observers, target };
+}
+
+const opened = (confirmMark = "signed", counted = true) => ({
+  ok: true, json: async () => ({ counted, confirmMark, endMark: "end" }),
+});
+
+it.each(["wheel", "touchstart", "pointerdown", "keydown", "pointermove"])("waits for ten visible seconds after early %s input", async type => {
+  const { open, fetch, emit, change, confirmations, clean, saved } = await readingTab();
+  fetch.mockResolvedValueOnce(opened()).mockRejectedValueOnce(new Error("Offline"));
+  const stop = open();
+  await vi.advanceTimersByTimeAsync(2000);
+  emit(type, { movementY: -1 });
+  await vi.advanceTimersByTimeAsync(1000);
+  change("hidden");
+  await vi.advanceTimersByTimeAsync(60_000);
+  change("visible");
+  await vi.advanceTimersByTimeAsync(6999);
+  expect(confirmations()).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  clean();
+  emit(type, { movementX: 1 });
+  stop();
+  open();
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(confirmations()).toEqual([{ intent: "confirm", ids: [], mark: "signed" }]);
+  expect([...saved.keys()]).toEqual(["tomola:read-dedupe:v1"]);
+  expect([...saved.values()].join("")).not.toContain("signed");
+  clean();
+});
+
+it("ignores synthetic movement, scrolling, untrusted and hidden input and confirms immediately on late input", async () => {
+  const { open, fetch, emit, change, confirmations, clean } = await readingTab();
+  fetch.mockResolvedValueOnce(opened());
+  open();
+  emit("scroll");
+  emit("pointermove", { movementX: 0, movementY: 0 });
+  emit("wheel", { isTrusted: false });
+  change("hidden");
+  emit("touchstart");
+  change("visible");
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(confirmations()).toEqual([]);
+  emit("pointermove", { movementX: 1, movementY: 0 });
+  expect(confirmations()).toHaveLength(1);
+  clean();
+});
+
+it.each([true, false])("waits for a delayed opening response before confirming (counted %s)", async success => {
+  const { open, fetch, emit, confirmations, clean } = await readingTab();
+  const delayed = Promise.withResolvers<ReturnType<typeof opened>>();
+  fetch.mockReturnValueOnce(delayed.promise);
+  open();
+  emit("keydown");
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(confirmations()).toEqual([]);
+  delayed.resolve(opened("late", success));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(confirmations()).toHaveLength(success ? 1 : 0);
+  clean();
+});
+
+it.each([true, false])("keeps early end reports independent of read eligibility (webdriver %s)", async webdriver => {
+  const { open, fetch, emit, requests, clean, observers, target } = await readingTab(webdriver);
+  fetch.mockResolvedValueOnce(opened());
+  open("ja", false, target);
+  observers[0]();
+  emit("wheel");
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(requests().map(r => r.intent)).toEqual(webdriver ? ["read", "end"] : ["read", "end", "confirm"]);
+  clean();
+});
+
+it("still observes the end after confirmation", async () => {
+  const { open, fetch, emit, requests, clean, observers, target } = await readingTab();
+  fetch.mockResolvedValueOnce(opened());
+  open("ja", false, target);
+  emit("wheel");
+  await vi.advanceTimersByTimeAsync(10_000);
+  observers[0]();
+  expect(requests().map(r => r.intent)).toEqual(["read", "confirm", "end"]);
+  clean();
+});
+
+it("resumes only the same language and rendition, even across a late response during navigation", async () => {
+  const { open, fetch, emit, confirmations, clean } = await readingTab();
+  const delayed = Promise.withResolvers<ReturnType<typeof opened>>();
+  fetch.mockReturnValueOnce(delayed.promise).mockResolvedValueOnce(opened("translated")).mockResolvedValueOnce(opened("other"));
+  const stop = open();
+  emit("wheel");
+  await vi.advanceTimersByTimeAsync(4000);
+  stop();
+  clean();
+  const translated = open("ja", true);
+  delayed.resolve(opened("first"));
+  await vi.advanceTimersByTimeAsync(12_000);
+  translated();
+  clean();
+  const other = open("en", true);
+  emit("keydown");
+  vi.stubGlobal("location", new URL("https://forum.example/t/7"));
+  await vi.advanceTimersByTimeAsync(12_000);
+  clean();
+  other();
+  vi.stubGlobal("location", new URL("https://forum.example/t/6?lang=ja"));
+  open();
+  await vi.advanceTimersByTimeAsync(5999);
+  expect(confirmations()).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(confirmations().map(r => r.mark)).toEqual(["first"]);
+  clean();
+  open("ja", true);
+  emit("touchstart");
+  expect(confirmations().map(r => r.mark)).toEqual(["first", "translated"]);
+  clean();
 });
