@@ -2165,6 +2165,7 @@ export const readingCounts = pgTable("reading_counts", {
   readLang: text("read_lang").notNull().$type<SourceLang>(),
   source: text("source").notNull().$type<typeof READING_SOURCES[number]>(),
   count: bigint("count", { mode: "number" }).notNull().default(0),
+  readCount: bigint("read_count", { mode: "number" }).notNull().default(0),
 }, t => [
   primaryKey({ columns: [t.day, t.method, t.sourceLang, t.readLang, t.source] }),
   check("reading_counts_method_check", oneOf(t.method, READING_METHODS)),
@@ -2184,6 +2185,7 @@ export const entryReadingCounts = pgTable("entry_reading_counts", {
   method: text("method").notNull().$type<ReadingMethod>(),
   isTranslated: boolean("is_translated").notNull(),
   count: bigint("count", { mode: "number" }).notNull().default(0),
+  readCount: bigint("read_count", { mode: "number" }).notNull().default(0),
   endCount: bigint("end_count", { mode: "number" }).notNull().default(0),
 }, t => [
   primaryKey({ columns: [t.entryId, t.day, t.method, t.isTranslated] }),
@@ -2196,6 +2198,7 @@ export const entryReadingMetricState = pgTable("entry_reading_metric_state", {
   id: integer("id").primaryKey(),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   endStartedOn: date("end_started_on").notNull().default(sql`(now() at time zone 'UTC')::date`),
+  readStartedOn: date("read_started_on").notNull().default(sql`(now() at time zone 'UTC')::date`),
 }, t => [check("entry_reading_metric_state_singleton", sql`${t.id} = 1`)]);
 
 // AI replies have no member identity and never enter human post aggregates.

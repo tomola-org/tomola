@@ -23,10 +23,10 @@ it("atomically increments only anonymous UTC buckets and never stores identifyin
   const opts = { method: "browser" as const, display: translated, source: "ai" as const, now: new Date("2026-11-12T23:30:00Z") };
   await Promise.all([countReading(db, topic.id, opts), countReading(db, topic.id, opts)]);
   const rows = await db.select().from(readingCounts).where(eq(readingCounts.source, "ai"));
-  expect(rows).toEqual([{ day: "2026-11-12", method: "browser", sourceLang: "ja", readLang: "en", source: "ai", count: 2 }]);
-  expect(Object.keys(getTableColumns(readingCounts)).sort()).toEqual(["count", "day", "method", "readLang", "source", "sourceLang"]);
-  expect(await db.select().from(entryReadingCounts)).toEqual([{ entryId: topic.id, day: "2026-11-12", method: "browser", isTranslated: true, count: 2, endCount: 0 }]);
-  expect(Object.keys(getTableColumns(entryReadingCounts)).sort()).toEqual(["count", "day", "endCount", "entryId", "isTranslated", "method"]);
+  expect(rows).toEqual([{ day: "2026-11-12", method: "browser", sourceLang: "ja", readLang: "en", source: "ai", count: 2, readCount: 0 }]);
+  expect(Object.keys(getTableColumns(readingCounts)).sort()).toEqual(["count", "day", "method", "readCount", "readLang", "source", "sourceLang"]);
+  expect(await db.select().from(entryReadingCounts)).toEqual([{ entryId: topic.id, day: "2026-11-12", method: "browser", isTranslated: true, count: 2, endCount: 0, readCount: 0 }]);
+  expect(Object.keys(getTableColumns(entryReadingCounts)).sort()).toEqual(["count", "day", "endCount", "entryId", "isTranslated", "method", "readCount"]);
   const weekly = await weeklyReadings(db, new Date("2026-11-13T00:00:00Z"));
   expect(weekly.since).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   expect(weekly.weeks.at(-1)).toMatchObject({ observed: true, total: 2, translated: 2, pairs: [{ sourceLang: "ja", readLang: "en", count: 2 }] });
@@ -113,7 +113,7 @@ it("keeps the seeded timestamp after all article counts are removed and compares
   }
   await db.delete(entryReadingCounts);
   expect(await articleReadingDisplay(db, before.id)).toBeNull();
-  expect(await db.select().from(entryReadingMetricState)).toEqual([{ id: 1, startedAt, endStartedOn: seed.endStartedOn }]);
+  expect(await db.select().from(entryReadingMetricState)).toEqual([{ id: 1, startedAt, endStartedOn: seed.endStartedOn, readStartedOn: seed.readStartedOn }]);
 });
 
 it("preserves the original-or-translated fact even when both site-wide languages share one bucket", async () => {
@@ -126,7 +126,7 @@ it("preserves the original-or-translated fact even when both site-wide languages
     await db.update(entries).set({ lang: "de" }).where(eq(entries.id, topic.id));
     expect(await countReading(db, topic.id, { method: "browser", display: { sourceLang: "de", readLang: "de", isTranslated: false } })).toEqual({ counted: true });
     expect((await db.select().from(readingCounts)).filter(row => row.count)).toEqual([
-      { day: new Date().toISOString().slice(0, 10), method: "browser", sourceLang: "other", readLang: "other", source: "none", count: 2 },
+      { day: new Date().toISOString().slice(0, 10), method: "browser", sourceLang: "other", readLang: "other", source: "none", count: 2, readCount: 0 },
     ]);
     expect((await db.select().from(entryReadingCounts)).map(row => row.isTranslated).sort()).toEqual([false, true]);
   } finally { vi.unstubAllEnvs(); }
@@ -346,7 +346,7 @@ it("uses the original UTC day for late ends and only measured browser views for 
   const { articles } = await topArticleReadings(db, new Date("2026-11-12T00:01:00Z"));
   expect(articles).toMatchObject([{ browser: 33, translated: 1, endCount: 1, endViews: 3 }]);
   expect((await db.select().from(entryReadingCounts)).filter(row => row.endCount)).toEqual([
-    { entryId: topic.id, day, method: "browser", isTranslated: true, count: 1, endCount: 1 },
+    { entryId: topic.id, day, method: "browser", isTranslated: true, count: 1, endCount: 1, readCount: 0 },
   ]);
   expect((await db.select().from(readingCounts)).filter(row => row.count)).toMatchObject([{ count: 1 }]);
 });
