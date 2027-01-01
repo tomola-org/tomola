@@ -70,7 +70,7 @@ it("derives reading languages and sources and shows counts without counting repl
   expect((await post(id, "?lang=en&page=2")).data).toEqual({ ok: true, counted: false });
   if (!("endMark" in first.data) || typeof first.data.endMark !== "string") throw new Error("Missing end mark");
   expect((await post(id, "?lang=en&page=2", { intent: "end", mark: first.data.endMark })).data).toEqual({ ok: true });
-  if (!("confirmMark" in first.data) || !first.data.confirmMark) throw new Error("Missing confirmation mark");
+  if (!("confirmMark" in first.data) || typeof first.data.confirmMark !== "string") throw new Error("Missing confirmation mark");
   expect((await post(id, "?lang=en&page=2", { intent: "confirm", mark: first.data.confirmMark })).data).toEqual({ ok: true });
   expect((await h.db.select().from(entryReadingCounts)).every(row => row.endCount === 0)).toBe(true);
   expect(await h.db.select().from(readingCounts)).toEqual(rows);
@@ -238,7 +238,7 @@ it("binds confirmations to a single topic and bucket and applies the browser gat
   vi.stubEnv("ENABLED_LANGS", "ja,en");
   await h.db.delete(rateLimits);
   const { data } = await post(id, url, { mark: display, shown: "translation", referrerHost: "google.com" });
-  if (!("confirmMark" in data) || !data.confirmMark || !data.endMark) throw new Error("Missing marks");
+  if (!("confirmMark" in data) || typeof data.confirmMark !== "string" || !("endMark" in data) || typeof data.endMark !== "string") throw new Error("Missing marks");
   const mark = data.confirmMark;
   expect(mark.length).toBeLessThanOrEqual(512);
   expect(readReadingConfirmation(id, mark)).toEqual({

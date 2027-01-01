@@ -320,6 +320,12 @@ const opened = (confirmMark = "signed", counted = true) => ({
   ok: true, json: async () => ({ counted, confirmMark, endMark: "end" }),
 });
 
+function delayedOpen() {
+  let resolve!: (response: ReturnType<typeof opened>) => void;
+  const promise = new Promise<ReturnType<typeof opened>>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
 it.each(["wheel", "touchstart", "pointerdown", "keydown", "pointermove"])("waits for ten visible seconds after early %s input", async type => {
   const { open, fetch, emit, change, confirmations, clean, saved } = await readingTab();
   fetch.mockResolvedValueOnce(opened()).mockRejectedValueOnce(new Error("Offline"));
@@ -363,7 +369,7 @@ it("ignores synthetic movement, scrolling, untrusted and hidden input and confir
 
 it.each([true, false])("waits for a delayed opening response before confirming (counted %s)", async success => {
   const { open, fetch, emit, confirmations, clean } = await readingTab();
-  const delayed = Promise.withResolvers<ReturnType<typeof opened>>();
+  const delayed = delayedOpen();
   fetch.mockReturnValueOnce(delayed.promise);
   open();
   emit("keydown");
@@ -399,7 +405,7 @@ it("still observes the end after confirmation", async () => {
 
 it("resumes only the same language and rendition, even across a late response during navigation", async () => {
   const { open, fetch, emit, confirmations, clean } = await readingTab();
-  const delayed = Promise.withResolvers<ReturnType<typeof opened>>();
+  const delayed = delayedOpen();
   fetch.mockReturnValueOnce(delayed.promise).mockResolvedValueOnce(opened("translated")).mockResolvedValueOnce(opened("other"));
   const stop = open();
   emit("wheel");
