@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { authSecret } from "./auth/secret.server";
+import type { ReadingSource } from "./reading-sources.server";
 import type { SourceLang } from "./languages";
 
 export type ReadingDisplay = { sourceLang: SourceLang; readLang: SourceLang; isTranslated: boolean };
@@ -42,4 +43,21 @@ export function readReadingEnd(topicId: number, mark: string): ReadingBucket | n
   const expected = mac(`end:${topicId}:${day}.${translated}`);
   return supplied.length === expected.length && timingSafeEqual(supplied, expected)
     ? { day, isTranslated: translated === "1" } : null;
+}
+
+// Use the languages actually stored by the open, even if the enabled set changes.
+export type OpenBucket = ReadingBucket & { sourceLang: SourceLang; readLang: SourceLang; source: ReadingSource };
+
+export function signReadingConfirmation(topicId: number, bucket: OpenBucket): string {
+  const text = Buffer.from(JSON.stringify(bucket)).toString("base64url");
+  return `${text}.${mac(`confirm:${topicId}:${text}`).toString("base64url")}`;
+}
+
+export function readReadingConfirmation(topicId: number, mark: string): OpenBucket | null {
+  const [text, signature, extra] = mark.split(".");
+  if (!text || !signature || extra !== undefined || mark.length > 512) return null;
+  const supplied = Buffer.from(signature, "utf8");
+  const expected = Buffer.from(mac(`confirm:${topicId}:${text}`).toString("base64url"));
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return null;
+  return JSON.parse(Buffer.from(text, "base64url").toString("utf8"));
 }

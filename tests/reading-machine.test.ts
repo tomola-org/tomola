@@ -97,7 +97,7 @@ it("excludes non-AI robots from Markdown counts while retaining AI and ordinary 
     expect((await serveThreadMd(h.request(`/t/${id}.md?lang=ja`, { headers: { "user-agent": agent } }), String(id))).status).toBe(200);
   }
   expect((await h.db.select().from(readingCounts)).filter(row => row.count > 0)).toEqual([
-    { day: new Date().toISOString().slice(0, 10), method: "markdown", sourceLang: "ja", readLang: "ja", source: "none", count: 5 },
+    { day: new Date().toISOString().slice(0, 10), method: "markdown", sourceLang: "ja", readLang: "ja", source: "none", count: 5, readCount: 0 },
   ]);
 });
 it("serves crawler HTML, Markdown, API and MCP despite counter write failures and logs no identifiers", async () => {

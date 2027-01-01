@@ -8,7 +8,7 @@ import { loader as adminLoader } from "~/routes/admin-metrics";
 import { EXCLUDED_RESIDENCE_COUNTRIES } from "./helpers/operator";
 import { DELETED_MEMBER_ID, DELETED_MEMBER_EMAIL } from "~/lib/deleted-member";
 import { ensurePersonalVillage } from "~/lib/personal-villages.server";
-import { signReadingMark } from "~/lib/reading-mark.server";
+import { readReadingConfirmation, readReadingEnd, readReadingMark, signReadingMark } from "~/lib/reading-mark.server";
 import { action } from "~/routes/topic-translations";
 import { TRANSLATION_READ_CALLS_HOURLY } from "~/lib/translation-on-read.server";
 import { hitMemoryReadLimit, hitRateLimit } from "~/lib/rate-limit.server";
@@ -29,7 +29,7 @@ async function seed() {
   await h.db.insert(translations).values({ entryId: result.id, lang: "en", field: "body", kind: "primary", text: "Read.", sourceHash: topic.sourceHash, engine: "fake" });
   return result.id;
 }
-function post(id: number, search: string, opts: { intent?: "read" | "end" | "seen" | "status" | "request"; ids?: number[]; as?: string; internal?: boolean; shared?: boolean; referrerHost?: string; mark?: string; shown?: "original" | "translation"; headers?: Record<string, string> } = {}) {
+function post(id: number, search: string, opts: { intent?: "read" | "confirm" | "end" | "seen" | "status" | "request"; ids?: number[]; as?: string; internal?: boolean; shared?: boolean; referrerHost?: string; mark?: string; shown?: "original" | "translation"; headers?: Record<string, string> } = {}) {
   const base = h.request(`/t/${id}/translations${search}`, { as: opts.as });
   const headers = new Headers(base.headers);
   Object.entries({ origin: "http://localhost:5173", referer: `http://localhost:5173/t/${id}${search}`, "content-type": "application/json", "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", ...opts.headers }).forEach(([key, value]) => headers.set(key, value));
@@ -70,6 +70,8 @@ it("derives reading languages and sources and shows counts without counting repl
   expect((await post(id, "?lang=en&page=2")).data).toEqual({ ok: true, counted: false });
   if (!("endMark" in first.data) || typeof first.data.endMark !== "string") throw new Error("Missing end mark");
   expect((await post(id, "?lang=en&page=2", { intent: "end", mark: first.data.endMark })).data).toEqual({ ok: true });
+  if (!("confirmMark" in first.data) || !first.data.confirmMark) throw new Error("Missing confirmation mark");
+  expect((await post(id, "?lang=en&page=2", { intent: "confirm", mark: first.data.confirmMark })).data).toEqual({ ok: true });
   expect((await h.db.select().from(entryReadingCounts)).every(row => row.endCount === 0)).toBe(true);
   expect(await h.db.select().from(readingCounts)).toEqual(rows);
 });
@@ -226,5 +228,50 @@ it("binds ends to counted browser buckets without persisting IPs or exposing the
   expect((await h.db.select().from(entryReadingCounts)).map(row => [row.count, row.endCount])).toEqual([[1, 1], [1, 1]]);
   expect(await h.db.select().from(rateLimits)).toEqual([]);
   const article = await topicLoader(h.args(h.request(`/t/${id}`, { as: "readvisitor" }), { id: String(id) }));
-  expect(JSON.stringify(article)).not.toMatch(/endCount|endViews|endMark|endStartedOn/);
+  expect(JSON.stringify(article)).not.toMatch(/endCount|endViews|endMark|endStartedOn|readCount|readViews|confirmMark|readStartedOn/);
+});
+
+it("binds confirmations to a single topic and bucket and applies the browser gates without disclosing updates", async () => {
+  const id = await seed();
+  const url = "?lang=en";
+  const display = signReadingMark(id, { sourceLang: "de", readLang: "fr", isTranslated: true });
+  vi.stubEnv("ENABLED_LANGS", "ja,en");
+  await h.db.delete(rateLimits);
+  const { data } = await post(id, url, { mark: display, shown: "translation", referrerHost: "google.com" });
+  if (!("confirmMark" in data) || !data.confirmMark || !data.endMark) throw new Error("Missing marks");
+  const mark = data.confirmMark;
+  expect(mark.length).toBeLessThanOrEqual(512);
+  expect(readReadingConfirmation(id, mark)).toEqual({
+    day: new Date().toISOString().slice(0, 10), sourceLang: "other", readLang: "other", source: "search", isTranslated: true,
+  });
+  expect(readReadingConfirmation(id + 1, mark)).toBeNull();
+  expect(readReadingEnd(id, mark)).toBeNull();
+  expect(readReadingMark(id, mark)).toBeNull();
+  const confirm = (value: string, headers?: Record<string, string>, as?: string) =>
+    post(id, url, { intent: "confirm", mark: value, headers, as });
+  for (const invalid of [display, data.endMark, "x" + mark, mark + "!", mark + ".extra"]) {
+    expect((await confirm(invalid)).data).toEqual({ ok: true });
+  }
+  for (const headers of [
+    { "user-agent": "GPTBot" }, { "user-agent": "Meta-ExternalFetcher" }, { "sec-fetch-site": "cross-site" },
+    { "sec-fetch-dest": "document" }, { "sec-fetch-mode": "navigate" }, { origin: "https://outside.example" },
+    { referer: "http://localhost:5173/t/10000" },
+  ] as Record<string, string>[]) expect(await h.outcome(() => confirm(mark, headers))).toMatchObject({ status: 403 });
+  expect((await confirm(mark, {}, "readsource")).data).toEqual({ ok: true });
+  await h.db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, id));
+  expect(await h.outcome(() => confirm(mark))).toMatchObject({ status: 404 });
+  await h.db.update(entries).set({ hiddenAt: null }).where(eq(entries.id, id));
+  expect((await h.db.select().from(readingCounts)).every(row => !row.readCount)).toBe(true);
+  vi.stubEnv("ENABLED_LANGS", "ja,en,de,fr");
+  await post(id, url, { shown: "original" });
+  for (let i = 0; i < 2; i++) expect((await confirm(mark)).data).toEqual({ ok: true });
+  expect((await h.db.select().from(readingCounts)).filter(row => row.readCount)).toMatchObject([
+    { source: "search", sourceLang: "other", readLang: "other", count: 1, readCount: 1 },
+  ]);
+  expect((await h.db.select().from(entryReadingCounts)).filter(row => row.readCount)).toMatchObject([
+    { isTranslated: true, count: 1, readCount: 1, endCount: 0 },
+  ]);
+  for (let i = 0; i < TRANSLATION_READ_CALLS_HOURLY; i++) hitMemoryReadLimit(h.db, "translation-read-calls:unknown", { limit: TRANSLATION_READ_CALLS_HOURLY, windowSeconds: 3600 });
+  expect(await h.outcome(() => confirm(mark))).toMatchObject({ status: 429 });
+  expect(await h.db.select().from(rateLimits)).toEqual([]);
 });

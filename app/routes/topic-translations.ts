@@ -1,6 +1,6 @@
 import { recordReading } from "~/lib/reading-counts.server";
 import { isAiCrawler, isBrowserRobot, readingSource } from "~/lib/reading-sources.server";
-import { readReadingEnd, readReadingMark, signReadingEnd } from "~/lib/reading-mark.server";
+import { readReadingConfirmation, readReadingEnd, readReadingMark, signReadingConfirmation, signReadingEnd } from "~/lib/reading-mark.server";
 import { resolveBrowserReading } from "~/lib/reading-language.server";
 import { data } from "react-router";
 import { z } from "zod";
@@ -17,7 +17,7 @@ import { hitMemoryReadLimit, hitRateLimit, rateLimitHeaders, translationReadLimi
 import { markTranslationsSeen, requestBodyTranslations, translationPageInputs, TRANSLATION_READ_BATCH_MAX, TRANSLATION_READ_IP_HOURLY, TRANSLATION_READ_MEMBER_HOURLY, TRANSLATION_READ_CALLS_HOURLY } from "~/lib/translation-on-read.server";
 
 const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
-const bodySchema = z.object({ intent: z.enum(["request", "status", "seen", "read", "end"]), ids: z.array(z.number().int().positive().safe()).max(TRANSLATION_READ_BATCH_MAX * 2), internal: z.boolean().optional(), shared: z.boolean().optional(), mark: z.string().max(512).optional(), shown: z.enum(["original", "translation"]).optional(), referrerHost: z.string().max(253).regex(/^[a-zA-Z0-9.:\[\]-]*$/).optional() });
+const bodySchema = z.object({ intent: z.enum(["request", "status", "seen", "read", "end", "confirm"]), ids: z.array(z.number().int().positive().safe()).max(TRANSLATION_READ_BATCH_MAX * 2), internal: z.boolean().optional(), shared: z.boolean().optional(), mark: z.string().max(512).optional(), shown: z.enum(["original", "translation"]).optional(), referrerHost: z.string().max(253).regex(/^[a-zA-Z0-9.:\[\]-]*$/).optional() });
 export function loader() { throw data("Method not allowed", { status: 405, headers: { ...headers, Allow: "POST" } }); }
 
 // Browser reading only. Session authentication, page visibility, CSRF and browser
@@ -51,7 +51,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   const parsed = bodySchema.safeParse(raw);
   if (!parsed.success) throw data("Invalid request", { status: 400, headers });
   const { intent } = parsed.data;
-  const reading = intent === "read" || intent === "end";
+  const reading = intent === "read" || intent === "end" || intent === "confirm";
   if ((reading || (indexing && intent === "request")) && isAiCrawler(agent)) throw data("Forbidden", { status: 403, headers });
   const ids = [...new Set(parsed.data.ids)];
   if (intent !== "seen" && ids.length > TRANSLATION_READ_BATCH_MAX) throw data("Invalid request", { status: 400, headers });
@@ -67,6 +67,12 @@ export async function action({ request, params }: Route.ActionArgs) {
   const page = parsePage(request);
   const visible = await translationPageInputs(db, id, { page, stanceTag: isStanceTag(tag) ? tag : undefined });
   if (!visible) throw data("Not found", { status: 404, headers });
+  if (intent === "confirm") {
+    const { mark } = parsed.data;
+    const confirm = page === 1 && mark && readReadingConfirmation(id, mark);
+    if (confirm) await recordReading(db, id, { confirm, readerId: user?.id });
+    return data({ ok: true }, { headers });
+  }
   if (intent === "end") {
     const { mark } = parsed.data;
     const end = page === 1 && mark && readReadingEnd(id, mark);
@@ -85,7 +91,11 @@ export async function action({ request, params }: Route.ActionArgs) {
         : (tx, topic) => resolveBrowserReading(tx, topic, request, profile, shown),
       source: readingSource(parsed.data.referrerHost, url.hostname, parsed.data["internal"] ?? true, parsed.data.shared ?? false),
     });
-    return data({ ok: true, counted: !!bucket, endMark: bucket ? signReadingEnd(id, bucket) : undefined }, { headers });
+    return data({
+      ok: true, counted: !!bucket,
+      endMark: bucket ? signReadingEnd(id, bucket) : undefined,
+      confirmMark: bucket ? signReadingConfirmation(id, bucket) : undefined,
+    }, { headers });
   }
   if (intent === "seen") {
     await markTranslationsSeen(db, visible, lang, ids, user?.id ?? null);

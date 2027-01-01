@@ -10,7 +10,7 @@ import { formatArticleReadingDisplay } from "./article-reading";
 import { isDeletedIdentity } from "./deleted-member";
 import { headlineFromBody } from "./headline.server";
 import type { DisplayInput } from "./entry-display.server";
-import type { ReadingBucket, ReadingDisplay } from "./reading-mark.server";
+import type { OpenBucket, ReadingBucket, ReadingDisplay } from "./reading-mark.server";
 
 const bucketLang = (lang: string): SourceLang => isEnabledLang(lang) ? lang : "other";
 export const publicArticle = () => and(eq(entries.kind, "topic"), isNull(entries.deletedAt), isNull(entries.hiddenAt), publicTopicPlace());
@@ -43,10 +43,13 @@ export async function countReading(db: Db, topicId: number, opts: ReadingOptions
   return { counted: !!await recordReading(db, topicId, opts) };
 }
 
+const articleBucketFull = Symbol("no matching article open");
+type FollowUp = ({ end: ReadingBucket } | { confirm: OpenBucket }) & { readerId?: string | null };
+
 // The reader is used only for eligibility. Both counters store aggregates.
-export async function recordReading(db: Db, topicId: number, opts: ReadingOptions | {
-  end: ReadingBucket; readerId?: string | null;
-}): Promise<ReadingBucket | false> {
+export function recordReading(db: Db, topicId: number, opts: ReadingOptions): Promise<OpenBucket | false>;
+export function recordReading(db: Db, topicId: number, opts: FollowUp): Promise<ReadingBucket | false>;
+export async function recordReading(db: Db, topicId: number, opts: ReadingOptions | FollowUp): Promise<ReadingBucket | false> {
   const write = () => db.transaction(async tx => {
     const [place] = await tx.select({ villageId: entries.villageId }).from(entries).where(eq(entries.id, topicId));
     if (!place) return false;
@@ -72,6 +75,25 @@ export async function recordReading(db: Db, topicId: number, opts: ReadingOption
       if (!reader || reader.excluded) return false;
     }
 
+    if ("confirm" in opts) {
+      const { day, sourceLang, readLang, source, isTranslated } = opts.confirm;
+      // As for opens, lock the site bucket first. Each conditional update
+      // rechecks its limit after waiting for any concurrent writer.
+      const [site] = await tx.update(readingCounts)
+        .set({ readCount: sql`${readingCounts.readCount} + 1` })
+        .where(and(eq(readingCounts.day, day), eq(readingCounts.method, "browser"),
+          eq(readingCounts.sourceLang, sourceLang), eq(readingCounts.readLang, readLang),
+          eq(readingCounts.source, source), gt(readingCounts.count, readingCounts.readCount)))
+        .returning({ day: readingCounts.day });
+      if (!site) return false;
+      const [article] = await tx.update(entryReadingCounts)
+        .set({ readCount: sql`${entryReadingCounts.readCount} + 1` })
+        .where(and(eq(entryReadingCounts.entryId, topicId), eq(entryReadingCounts.day, day), browserRead,
+          eq(entryReadingCounts.isTranslated, isTranslated), gt(entryReadingCounts.count, entryReadingCounts.readCount)))
+        .returning({ day: entryReadingCounts.day });
+      if (!article) throw articleBucketFull; // Roll back the site increment too.
+      return opts.confirm;
+    }
     if ("end" in opts) {
       const { day, isTranslated } = opts.end;
       const [updated] = await tx.update(entryReadingCounts)
@@ -86,10 +108,11 @@ export async function recordReading(db: Db, topicId: number, opts: ReadingOption
       : opts.display;
     const day = utcDay(opts.now ?? new Date());
     const { method } = opts;
-    await tx.insert(readingCounts).values({
-      day, method, sourceLang: bucketLang(display.sourceLang), readLang: bucketLang(display.readLang),
-      source: method === "browser" ? opts.source ?? "none" : "none", count: 1,
-    }).onConflictDoUpdate({
+    const bucket = {
+      day, sourceLang: bucketLang(display.sourceLang), readLang: bucketLang(display.readLang),
+      source: method === "browser" ? opts.source ?? "none" : "none" as const,
+    };
+    await tx.insert(readingCounts).values({ ...bucket, method, count: 1 }).onConflictDoUpdate({
       target: [readingCounts.day, readingCounts.method, readingCounts.sourceLang, readingCounts.readLang, readingCounts.source],
       set: { count: sql`${readingCounts.count} + 1` },
     });
@@ -98,7 +121,7 @@ export async function recordReading(db: Db, topicId: number, opts: ReadingOption
         target: [entryReadingCounts.entryId, entryReadingCounts.day, entryReadingCounts.method, entryReadingCounts.isTranslated],
         set: { count: sql`${entryReadingCounts.count} + 1` },
       });
-    return { day, isTranslated: display.isTranslated };
+    return { ...bucket, isTranslated: display.isTranslated };
   });
   try {
     try { return await write(); }
@@ -108,7 +131,8 @@ export async function recordReading(db: Db, topicId: number, opts: ReadingOption
       await waitForTopicWriter(db, topicId);
       return await write();
     }
-  } catch {
+  } catch (error) {
+    if (error === articleBucketFull) return false;
     // Never attach the exception: database errors may contain identifying values.
     console.warn("[reading-counts] Could not count read");
     return false;

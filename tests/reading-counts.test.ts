@@ -41,24 +41,30 @@ it("excludes authors, excluded members, hidden/deleted posts and closed villages
   if (!topic.ok) throw new Error(topic.error);
   const opts = { method: "browser" as const, display: original };
   const end = { day: "2026-11-12", isTranslated: false };
-  await db.insert(entryReadingCounts).values({ ...end, entryId: topic.id, method: "browser", count: 1 });
+  const confirm = await recordReading(db, topic.id, { ...opts, now: new Date(end.day) });
+  if (!confirm) throw new Error("Missing open");
   for (const readerId of ["reading_author", "reading_excluded"]) {
     expect(await recordReading(db, topic.id, { end, readerId })).toBe(false);
+    expect(await recordReading(db, topic.id, { confirm, readerId })).toBe(false);
   }
   await countReading(db, topic.id, { ...opts, readerId: "reading_author" });
   await countReading(db, topic.id, { ...opts, readerId: "reading_excluded" });
   await db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, topic.id));
   await countReading(db, topic.id, opts);
   expect(await recordReading(db, topic.id, { end })).toBe(false);
+  expect(await recordReading(db, topic.id, { confirm })).toBe(false);
   await db.update(entries).set({ hiddenAt: null, deletedAt: new Date() }).where(eq(entries.id, topic.id));
   await countReading(db, topic.id, opts);
   expect(await recordReading(db, topic.id, { end })).toBe(false);
+  expect(await recordReading(db, topic.id, { confirm })).toBe(false);
   const villageId = "1234567890abcdef1234567890abcdef";
   await db.insert(villages).values({ id: villageId, kind: "closed", name: "Closed", sourceLang: "ja" });
   await db.update(entries).set({ deletedAt: null, villageId }).where(eq(entries.id, topic.id));
   await countReading(db, topic.id, opts);
   expect(await recordReading(db, topic.id, { end })).toBe(false);
-  expect((await db.select({ total: sql<number>`sum(${readingCounts.count})::int` }).from(readingCounts))[0].total).toBe(0);
+  expect(await recordReading(db, topic.id, { confirm })).toBe(false);
+  expect((await db.select({ total: sql<number>`sum(${readingCounts.count})::int` }).from(readingCounts))[0].total).toBe(1);
+  expect(await db.select().from(entryReadingCounts)).toMatchObject([{ count: 1, readCount: 0, endCount: 0 }]);
 });
 it("keeps machine methods separate and aggregates them without creating event records", async () => {
   const db = await createTestDb();
@@ -349,4 +355,30 @@ it("uses the original UTC day for late ends and only measured browser views for 
     { entryId: topic.id, day, method: "browser", isTranslated: true, count: 1, endCount: 1, readCount: 0 },
   ]);
   expect((await db.select().from(readingCounts)).filter(row => row.count)).toMatchObject([{ count: 1 }]);
+});
+
+it("caps concurrent confirmations on the opening day and rolls back either unmatched bucket", async () => {
+  const db = await createTestDb();
+  await addMember(db, "read_limit", "read_limit");
+  const [topic] = await db.insert(entries).values({ kind: "topic", authorId: "read_limit", lang: "ja", body: "Fixture" }).returning();
+  const day = "2026-09-29";
+  const opts = { method: "browser" as const, display: translated, source: "ai" as const };
+  const confirm = await recordReading(db, topic.id, { ...opts, now: new Date(day + "T23:59:59Z") });
+  if (!confirm) throw new Error("Missing open");
+  await recordReading(db, topic.id, { ...opts, now: new Date("2026-09-30T00:00:01Z") });
+  const report = () => recordReading(db, topic.id, { confirm });
+  const results = await Promise.all(Array.from({ length: 8 }, report));
+  expect(results.filter(Boolean)).toHaveLength(1);
+  const site = () => db.select().from(readingCounts).where(eq(readingCounts.source, "ai")).orderBy(readingCounts.day);
+  const article = () => db.select().from(entryReadingCounts).orderBy(entryReadingCounts.day);
+  for (const rows of [await site(), await article()]) expect(rows).toMatchObject([
+    { day, count: 1, readCount: 1 }, { day: "2026-09-30", count: 1, readCount: 0 },
+  ]);
+  await db.update(readingCounts).set({ count: 2 }).where(eq(readingCounts.day, day));
+  expect(await report()).toBe(false);
+  expect((await site())[0].readCount).toBe(1);
+  await db.update(readingCounts).set({ count: 1 }).where(eq(readingCounts.day, day));
+  await db.update(entryReadingCounts).set({ count: 2 }).where(eq(entryReadingCounts.day, day));
+  expect(await report()).toBe(false);
+  expect((await article())[0].readCount).toBe(1);
 });
