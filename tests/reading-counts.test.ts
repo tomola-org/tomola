@@ -202,7 +202,7 @@ it("excludes hidden, deleted, private, zero-count and out-of-window articles bef
     ...[hidden, deleted, closed].map(row => readings(row.id, "browser", 800)),
     readings(old.id, "browser", 800, "2026-10-22"), readings(future.id, "browser", 800, "2026-11-22"), readings(zero.id, "browser", 0),
     readings(rankFirst.id, "browser", 3, "2026-11-21", true), readings(rankFirst.id, "browser", 1), readings(rankFirst.id, "api", 4),
-    readings(rankSecond.id, "browser", 4), readings(rankSecond.id, "mcp", 3),
+    { ...readings(rankSecond.id, "browser", 4), readCount: 4 }, readings(rankSecond.id, "mcp", 3),
     readings(onlyTools.id, "ai_crawler", 30),
     ...rest.map(row => readings(row.id, "browser", 1)),
   ]);
@@ -213,7 +213,7 @@ it("excludes hidden, deleted, private, zero-count and out-of-window articles bef
   });
   expect(result.articles).toHaveLength(50);
   expect(result.articles[0]).toMatchObject({ id: rankFirst.id, title: "Headline from body.", browser: 4, translated: 3, api: 4 });
-  expect(result.articles[1]).toMatchObject({ id: rankSecond.id, browser: 4, translated: 0, mcp: 3 });
+  expect(result.articles[1]).toMatchObject({ id: rankSecond.id, browser: 4, translated: 0, mcp: 3, readCount: 4, readViews: 4 });
   expect(result.articles.slice(2).map(row => row.id)).toEqual(rest.slice(-48).reverse().map(row => row.id));
 });
 

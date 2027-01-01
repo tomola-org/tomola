@@ -120,6 +120,7 @@ export const OPERATOR_ONLY_KEYS: ReadonlySet<string> = new Set([
   "metrics_publications_topics",
   "metrics_publications_unknown",
   "metrics_reading_help",
+  "metrics_reading_share_help",
   "metrics_reading_read_lang",
   "metrics_reading_source_lang",
   "metrics_reports_auto",

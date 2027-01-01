@@ -164,11 +164,16 @@ export const recentPositiveReads = (start: string, end: string) => and(
   gte(entryReadingCounts.day, start), lte(entryReadingCounts.day, end), gt(entryReadingCounts.count, 0),
 );
 
+const readStart = sql`(select ${entryReadingMetricState.readStartedOn} from ${entryReadingMetricState} where ${entryReadingMetricState.id} = 1)`;
+
 export function articleTotals() {
+  const readMeasured = sql`${browserRead} and ${entryReadingCounts.day} >= ${readStart}`;
   const measured = sql`${browserRead} and ${entryReadingCounts.day} >=
     (select ${entryReadingMetricState.endStartedOn} from ${entryReadingMetricState} where ${entryReadingMetricState.id} = 1)`;
   const methodTotal = (method: ReadingMethod) => sumArticleReads(eq(entryReadingCounts.method, method));
   return {
+    readCount: sql<number>`coalesce(sum(${entryReadingCounts.readCount}) filter (where ${readMeasured}), 0)`.mapWith(Number).as("read_count"),
+    readViews: sumArticleReads(readMeasured).as("read_views"),
     endCount: sql<number>`coalesce(sum(${entryReadingCounts.endCount}) filter (where ${measured}), 0)`.mapWith(Number).as("end_count"),
     endViews: sumArticleReads(measured).as("end_views"),
     browser: sumArticleReads(browserRead).as("browser"),
@@ -205,6 +210,7 @@ export function topArticleReadingsQuery(db: Db, start: string, end: string) {
     ...articleHeading,
     browser: counted.browser, translated: counted.translated, markdown: counted.markdown,
     api: counted.api, mcp: counted.mcp, crawler: counted.crawler,
+    readCount: counted.readCount, readViews: counted.readViews,
     endCount: counted.endCount, endViews: counted.endViews,
   }).from(counted).innerJoin(entries, eq(entries.id, counted.entryId)).where(publicArticle())
     .orderBy(desc(counted.browser), desc(counted.total), desc(entries.id)).limit(50);
@@ -287,7 +293,7 @@ export async function topArticleReadings(db: Db, now: Date, opts?: { includeVill
     opts?.includeVillages === false ? null : villageArticleReadings(db, start, end),
   ]);
   const articles = await Promise.all(rows.map(withArticleTitle));
-  return { start, end, startedAt: state?.startedAt ?? null, endStartedOn: state.endStartedOn, articles, concentration, villages };
+  return { start, end, startedAt: state?.startedAt ?? null, endStartedOn: state.endStartedOn, readStartedOn: state.readStartedOn, articles, concentration, villages };
 }
 
 const sumReadingCounts = (filter = sql`true`) => sql<number>`coalesce(sum(${readingCounts.count}) filter (where ${filter}), 0)`.mapWith(Number);

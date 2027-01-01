@@ -134,7 +134,7 @@ async function articlePage(db: Db, f: Filters, backwards: boolean, anchor?: Curs
   };
 }
 
-const zero = { browser: 0, translated: 0, markdown: 0, api: 0, mcp: 0, crawler: 0, endCount: 0, endViews: 0 };
+const zero = { browser: 0, translated: 0, markdown: 0, api: 0, mcp: 0, crawler: 0, readCount: 0, readViews: 0, endCount: 0, endViews: 0 };
 
 export function dailyReadingsQuery(db: Db, id: number, start: string, end: string) {
   return db.select({ day: reads.day, ...articleTotals() }).from(reads)
@@ -169,7 +169,7 @@ export async function articleMetrics(db: Db, params: URLSearchParams, now: Date)
   const anchor = cursor(before || after);
   const article = params.get("article");
   return {
-    filters: f, endStartedOn: state.endStartedOn, before, after,
+    filters: f, readStartedOn: state.readStartedOn, endStartedOn: state.endStartedOn, before, after,
     page: article ? null : await articlePage(db, f, !!before, anchor),
     daily: article ? await dailyPage(db, parseId(article), f, params.get("until")) : null,
   };

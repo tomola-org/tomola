@@ -50,14 +50,20 @@ const countLabels = () => [m.stats_reading_browser(), m.metrics_article_reading_
 const counts = (row: ReadingCounts) =>
   [row.browser, row.browser - row.translated, row.translated, row.markdown, row.api, row.mcp, row.crawler].map(int);
 
-export const articleLabels = () => [...countLabels(), m.metrics_article_reading_end()];
-export function articleCounts(row: ReadingCounts & { endCount: number; endViews: number }) {
-  const end = row.endViews > 0 ? `${int(row.endCount)} (${percent(row.endCount / row.endViews)})` : int(row.endCount);
-  return [...counts(row), end];
+export const articleLabels = () => [...countLabels(), m.stats_reading_reads(), m.metrics_article_reading_end()];
+const countWithShare = (count: number, opens: number) => opens > 0 ? `${int(count)} (${percent(count / opens)})` : int(count);
+
+export function articleCounts(row: ReadingCounts & { readCount: number; readViews: number; endCount: number; endViews: number },
+  measured: boolean) {
+  return [...counts(row), measured ? countWithShare(row.readCount, row.readViews) : m.metrics_unobserved(),
+    countWithShare(row.endCount, row.endViews)];
 }
 
-export function ArticleEndHelp({ start }: { start: string }) {
-  return <p className="ui-help text-muted-foreground">{m.metrics_article_reading_end_help({ start })}</p>;
+export function ArticleMeasurementHelp({ readStartedOn, endStartedOn }: { readStartedOn: string; endStartedOn: string }) {
+  return <>
+    <p className="ui-help text-muted-foreground">{m.metrics_reading_share_help({ start: readStartedOn })}</p>
+    <p className="ui-help text-muted-foreground">{m.metrics_article_reading_end_help({ start: endStartedOn })}</p>
+  </>;
 }
 
 export function ArticleReadingMetrics({ readings }: { readings: ArticleReadingMetricsData }) {
@@ -92,11 +98,11 @@ export function ArticleReadingMetrics({ readings }: { readings: ArticleReadingMe
         <LocalTime iso={startedAt.toISOString()} formatLabel={at => m.metrics_article_reading_since({ at })} />
       </p>}
       <p className="ui-help text-muted-foreground">{m.metrics_article_reading_help()}</p>
-      <ArticleEndHelp start={readings.endStartedOn} />
+      <ArticleMeasurementHelp readStartedOn={readings.readStartedOn} endStartedOn={readings.endStartedOn} />
       {articles.length === 0 ? <p>{m.metrics_article_reading_empty()}</p> :
         <OperatorTable caption={m.metrics_article_reading_top_title()} headers={[m.metrics_article_reading_article(), ...articleLabels()]}
           rows={articles.map(row => [
-            <Link key={row.id} to={`/t/${row.id}`} className="underline">{row.title || m.headline_empty()}</Link>, ...articleCounts(row),
+            <Link key={row.id} to={`/t/${row.id}`} className="underline">{row.title || m.headline_empty()}</Link>, ...articleCounts(row, end >= readings.readStartedOn),
           ])} />}
     </FoldedMetric>
   </section>;

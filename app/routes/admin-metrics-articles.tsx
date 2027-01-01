@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { OperatorTable } from "~/components/operator-metrics";
-import { ArticleEndHelp, articleCounts, articleLabels } from "~/components/reading-metrics";
+import { ArticleMeasurementHelp, articleCounts, articleLabels } from "~/components/reading-metrics";
 import { articleMetrics } from "~/lib/article-metrics.server";
 import { requireOperator } from "~/lib/auth/session.server";
 import { m } from "~/paraglide/messages.js";
@@ -25,7 +25,7 @@ const label = "min-w-0 flex-1 basis-40 ui-help";
 const link = "link-prose underline";
 
 export default function ArticleMetrics({ loaderData }: Route.ComponentProps) {
-  const { labels, filters, endStartedOn, page, daily, before, after } = loaderData;
+  const { labels, filters, readStartedOn, endStartedOn, page, daily, before, after } = loaderData;
   const { start, end, q, order } = filters;
   const list = { ...filters, ...(before && { before }), ...(after && { after }) };
   const selected: Record<string, string> = daily ? { article: String(daily.id) } : {};
@@ -69,17 +69,17 @@ export default function ArticleMetrics({ loaderData }: Route.ComponentProps) {
       </>}
       <button type="submit" className="rounded-md border px-3 py-1.5">{labels.apply}</button>
     </form>
-    <ArticleEndHelp start={endStartedOn} />
+    <ArticleMeasurementHelp readStartedOn={readStartedOn} endStartedOn={endStartedOn} />
     {page && (page.rows.length ? <>
       <p className="ui-help">{m.metrics_article_reading_select()}</p>
       <OperatorTable caption={m.metrics_article_reading_all()} headers={[m.metrics_article_reading_article(), ...headers]}
         rows={page.rows.map(row => [
           <Link key={row.id} className={link} to={url({ ...list, article: String(row.id) })}>#{row.id} · {row.title || m.headline_empty()}</Link>,
-          ...articleCounts(row),
+          ...articleCounts(row, end >= readStartedOn),
         ])} />
     </> : <p>{m.metrics_article_reading_no_match()}</p>)}
     {daily && <OperatorTable caption={m.metrics_article_reading_daily()} headers={[labels.date, ...headers]}
-      rows={daily.rows.map(row => [row.day, ...articleCounts(row)])} />}
+      rows={daily.rows.map(row => [row.day, ...articleCounts(row, row.day >= readStartedOn)])} />}
     {(previous || next) && <nav className="flex flex-wrap gap-4">
       {previous && <Link rel="prev" className={link} to={previous}>{labels.previous}</Link>}
       {next && <Link rel="next" className={link} to={next}>{labels.next}</Link>}

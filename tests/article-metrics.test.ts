@@ -24,7 +24,7 @@ beforeEach(async () => {
   vi.stubEnv("OPERATOR_EMAILS", "opviews@example.com,mailviews@example.com");
   await h.signIn("opviews", { passkey: true });
   await h.signIn("viewer");
-  await h.db.update(entryReadingMetricState).set({ startedAt: new Date("2025-12-01T12:00:00Z"), endStartedOn: "2026-09-29" });
+  await h.db.update(entryReadingMetricState).set({ startedAt: new Date("2025-12-01T12:00:00Z"), endStartedOn: "2026-09-29", readStartedOn: "2026-09-29" });
 });
 afterEach(() => { h.restore(); vi.unstubAllEnvs(); });
 
@@ -53,8 +53,8 @@ it("only lists public topics, supports literal title and number searches and omi
   })));
   const result = await load();
   expect(result.page?.rows).toEqual([
-    { id: visible.id, title: visible.title, browser: 5, translated: 0, endViews: 5, endCount: 0, markdown: 0, api: 0, mcp: 0, crawler: 0 },
-    { id: zero.id, title: "A brief post", browser: 0, translated: 0, endViews: 0, endCount: 0, markdown: 0, api: 0, mcp: 0, crawler: 0 },
+    { id: visible.id, title: visible.title, browser: 5, translated: 0, endViews: 5, endCount: 0, readViews: 5, readCount: 0, markdown: 0, api: 0, mcp: 0, crawler: 0 },
+    { id: zero.id, title: "A brief post", browser: 0, translated: 0, endViews: 0, endCount: 0, readViews: 0, readCount: 0, markdown: 0, api: 0, mcp: 0, crawler: 0 },
   ]);
   expect(JSON.stringify(result)).not.toContain(h.ids.viewer);
   for (const q of ["%25", "INCREASE", String(visible.id), "%23" + visible.id]) {
@@ -102,7 +102,7 @@ it("uses inclusive UTC windows, fills days without reads and divides only by mea
     { ...row, day: "2025-12-01", method: "browser", count: 100 },
     { ...row, day: "2026-09-05", method: "browser", count: 25 },
     { ...row, day: "2026-09-28", method: "browser", count: 12 },
-    { ...row, method: "browser", count: 3, endCount: 1 },
+    { ...row, method: "browser", count: 3, readCount: 1, endCount: 1 },
     { ...row, method: "browser", isTranslated: true, endCount: 1 },
     { ...row, method: "api", count: 2 }, { ...row, method: "markdown", count: 3 },
     { ...row, method: "mcp", count: 4 }, { ...row, method: "ai_crawler", count: 5 },
@@ -112,14 +112,15 @@ it("uses inclusive UTC windows, fills days without reads and divides only by mea
   }
   const query = "?start=2026-09-28&end=2026-09-30";
   const first = (await load(query)).page!.rows[0];
-  expect(first).toMatchObject({ browser: 16, endViews: 4, endCount: 2 });
-  expect(articleCounts(first).some(value => value.includes("50.0%"))).toBe(true);
+  expect(first).toMatchObject({ browser: 16, readViews: 4, readCount: 1, endViews: 4, endCount: 2 });
+  expect(articleCounts(first, true)).toContain("1 (25.0%)");
+  expect(articleCounts(first, true).some(value => value.includes("50.0%"))).toBe(true);
   const daily = (await load(query + "&article=" + id)).daily!;
   expect(daily.rows).toHaveLength(3);
   expect(daily.rows[0]).toMatchObject({ day: "2026-09-30", browser: 0, endViews: 0, endCount: 0 });
-  expect(daily.rows[1]).toEqual({ day: "2026-09-29", browser: 4, translated: 1, endCount: 2, endViews: 4, api: 2, markdown: 3, mcp: 4, crawler: 5 });
+  expect(daily.rows[1]).toEqual({ day: "2026-09-29", browser: 4, translated: 1, readCount: 1, readViews: 4, endCount: 2, endViews: 4, api: 2, markdown: 3, mcp: 4, crawler: 5 });
   expect(daily.rows[2]).toMatchObject({ day: "2026-09-28", browser: 12, endViews: 0 });
-  expect(articleCounts(daily.rows[2]).join("")).not.toContain("%");
+  expect(articleCounts(daily.rows[2], false).join("")).not.toContain("%");
   const long = "?range=all&article=" + id;
   const { older, rows } = (await load(long)).daily!;
   const previous = (await load(long + "&until=" + older)).daily!;
