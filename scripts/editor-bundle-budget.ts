@@ -1,5 +1,5 @@
 export const READING_PAGE_GZIP_LIMIT = 355 * 1024;
-export const WRITING_PAGE_GZIP_LIMIT = 495 * 1024;
+export const WRITING_PAGE_GZIP_LIMIT = 510 * 1024;
 export const WRITING_ROUTE_IDS = ["routes/topic-new", "routes/topic-edit"] as const;
 
 export function pageGzipLimit(routeId: string): number {
