@@ -247,8 +247,8 @@ SOFTWARE.
 
 ## longread.css
 
-`app/vendor/longread.css` is an unmodified copy of **v0.1.2**, distributed
-under the MIT License. Source: [longread.css v0.1.2](https://github.com/ktakahashi74/longread.css/tree/v0.1.2).
+`app/vendor/longread.css` is an unmodified copy of **v0.1.3**, distributed
+under the MIT License. Source: [longread.css v0.1.3](https://github.com/ktakahashi74/longread.css/tree/v0.1.3).
 It was extracted from tomola's reading typography. This license applies to
 the vendored stylesheet; the rest of tomola remains AGPL-3.0-or-later.
 
