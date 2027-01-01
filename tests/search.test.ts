@@ -365,6 +365,8 @@ describe("findSimilar when many rows near the query are filtered out", () => {
     const valid = rows.filter((_, i) => i % 7 === 0 && (i / 7) % 3 !== 0);
     await db.update(entries).set({ hiddenAt: new Date() }).where(inArray(entries.id, rows.filter((_, i) => i % 7 === 0 && (i / 7) % 3 === 0).map((r) => r.id)));
     // Verify the precondition: HNSW scans are used, and filtering without iterative scanning yields fewer than 20 results.
+    // pgvector 1.0 turns iterative scanning on by default, so turn it off here; findSimilar must enable it itself.
+    await db.execute(sql`set hnsw.iterative_scan = off`);
     const lit = JSON.stringify(point(0));
     const plain = (await db.execute(sql`select count(*) as c from (select e.entry_id from entry_embeddings e where e.model = 'new-model' order by e.embedding <=> ${lit}::vector limit 20) t`)) as unknown as { rows: Array<{ c: string }> };
     expect(Number(plain.rows[0].c)).toBeLessThan(20);
