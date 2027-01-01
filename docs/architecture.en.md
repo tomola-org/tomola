@@ -206,7 +206,7 @@ An open also counts as a read once the page has been visible for ten seconds in 
 
 The browser keeps the association with the open in memory. Returning to the same display within the document resumes measurement. A reload loses progress. The confirmation carries the signed bucket information without input types, positions or elapsed times. Both totals use the UTC day of the open. Site totals group by original language, display language and source category. Article totals distinguish originals and translations. Neither stores reader identifiers.
 
-`/stats` and `/stats.md` highlight reads and retain opens for comparison. Weeks before measurement began are unmeasured. Related values are withheld when subtraction would reveal a small count. Operators can compare reads with opens by week and source at `/admin/metrics` and by currently public article and day at `/admin/metrics/articles`. The read and end percentages each use opens from the start of the respective measurement within the selected period.
+`/stats` and `/stats.md` highlight reads and retain opens for comparison. Weeks before measurement began are unmeasured. Values from 1 to 4 are withheld. Operators can compare reads with opens by week and source at `/admin/metrics` and by currently public article and day at `/admin/metrics/articles`. The read and end percentages each use opens from the start of the respective measurement within the selected period.
 
 A fingerprint identifies the original revision and binds translations, embeddings, and confirmations to it. A job for an older original must not overwrite the current translation after an edit. Replies under a hidden or deleted topic are also withheld from read results.
 

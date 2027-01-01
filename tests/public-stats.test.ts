@@ -292,10 +292,10 @@ it("suppresses reading buckets and rates and selects no operator language pairs"
     sources: [{ source: "ai", reads: 3, readViews: 5, rate: 0.6 }, { source: "search", reads: 5, readViews: 7, rate: 5 / 7 }], methods: [{ method: "mcp", count: 4 }],
     pairs: [{ sourceLang: "ja", readLang: "en", count: 3 }],
   }] });
-  expect(snapshot.reading.weeks[0]).toEqual({ week: "2026-11-02", observed: true, opensObserved: true, opens: null, count: 8,
+  expect(snapshot.reading.weeks[0]).toEqual({ week: "2026-11-02", observed: true, opensObserved: true, opens: 12, count: 8,
     translated: { numerator: null, denominator: 8, rate: null },
     sources: [{ source: "ai", numerator: null, denominator: 8, rate: null },
-      { source: "search", numerator: null, denominator: 8, rate: null }], methods: [{ method: "mcp", count: null }],
+      { source: "search", numerator: 5, denominator: 8, rate: 5 / 8 }], methods: [{ method: "mcp", count: null }],
   });
   const json = JSON.stringify(snapshot.reading);
   expect(json).not.toContain("sourceLang");
@@ -327,29 +327,26 @@ it.each(["en", "ja"] as const)("distinguishes measured empty reading weeks from 
   expect(snapshot.reading.weeks[1]).toMatchObject({ count: null, translated: { numerator: null, denominator: null } });
 });
 
-it("withholds small read counts and small differences between reads and opens", () => {
-  for (const n of [1, 2, 3, 4]) {
-    const cumulative = { reads: n, opens: 10, translated: n, sources: [], methods: [] };
-    expect(sample(undefined, cumulative).reading.cumulative).toMatchObject({
-      count: null, opens: 10, translated: { numerator: null, denominator: null, rate: null },
-    });
-    expect(sample(undefined, { ...cumulative, reads: 10 - n }).reading.cumulative).toMatchObject({ count: 10 - n, opens: null });
-  }
-  for (const reads of [0, 5, 10]) {
-    expect(sample(undefined, { reads, opens: 10, translated: 0, sources: [], methods: [] }).reading.cumulative)
-      .toMatchObject({ count: reads, opens: 10 });
+it("withholds only values from one to four when reads appear beside opens", () => {
+  const sources = [{ source: "none" as const, reads: 24 }, { source: "search" as const, reads: 8 }, { source: "social" as const, reads: 2 }, { source: "internal" as const, reads: 8 }];
+  const { cumulative } = sample(undefined, { reads: 42, opens: 45, translated: 0, sources, methods: [] }).reading;
+  expect(cumulative).toMatchObject({ count: 42, opens: 45 });
+  expect(cumulative.sources.map(item => item.numerator)).toEqual([24, 8, null, 8]);
+  for (const reads of [1, 4]) {
+    expect(sample(undefined, { reads, opens: 10, translated: reads, sources: [], methods: [] }).reading.cumulative)
+      .toMatchObject({ count: null, opens: 10, translated: { numerator: null, denominator: null, rate: null } });
   }
 });
 
-it("does not reveal a withheld week by subtracting the other week from totals", () => {
+it("keeps totals visible when one week is small", () => {
   const base = { translated: 0, readObserved: true, observed: true, sources: [], methods: [], pairs: [] };
   const since = "2026-10-26";
   const { reading } = sample({ since, readStartedOn: since, weeks: [
-    { ...base, week: since, reads: 5, opens: 7, readViews: 7, rate: 5 / 7 },
+    { ...base, week: since, reads: 72, opens: 90, readViews: 90, rate: 0.8 },
     { ...base, week: "2026-11-02", reads: 3, opens: 9, readViews: 9, rate: 1 / 3 },
-  ] }, { ...base, reads: 8, opens: 16 });
-  expect(reading.weeks).toMatchObject([{ count: 5, opens: null }, { count: null, opens: 9 }]);
-  expect(reading.cumulative).toMatchObject({ count: null, opens: null, translated: { denominator: null, rate: null } });
+  ] }, { ...base, reads: 75, opens: 99 });
+  expect(reading.weeks).toMatchObject([{ count: 72, opens: 90 }, { count: null, opens: 9 }]);
+  expect(reading.cumulative).toMatchObject({ count: 75, opens: 99 });
 });
 
 it("publishes historical totals before the recent weekly tables with direct rates and suppressed small cells", async () => {

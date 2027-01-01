@@ -1,4 +1,4 @@
-export { markTopicRead } from "./topic-read";
+export { markTopicRead } from "./article-read";
 
 // Read the small reply to the end: an unread, compressed body can keep the request
 // open in the browser, so the page never settles.
