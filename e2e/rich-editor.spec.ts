@@ -224,6 +224,12 @@ test("math and frontmatter stay in Markdown; native validation and a literal fro
       await expect(body(page)).toBeVisible(); await expect(body(page)).toHaveValue(text);
       await expect(page.getByRole("status").filter({ hasText: en.editor_mode_markdown_only })).toBeVisible();
     }
+    // A character class is text, not a footnote with an empty definition at the end.
+    await body(page).fill(""); await mode(page, true);
+    await rich(page).focus(); await page.keyboard.type("Match [^a-z] here.");
+    await expect(rich(page)).toContainText("Match [^a-z] here.");
+    await expect(rich(page).locator('[data-type^="footnote"]')).toHaveCount(0);
+    await mode(page, false); await expect(body(page)).not.toHaveValue(/\[\^a-z\]:/);
     await body(page).fill(""); await mode(page, true);
     await rich(page).focus(); await page.keyboard.type("Formula $");
     await expect(body(page)).toBeVisible();

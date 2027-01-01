@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { flushSync } from "react-dom";
 import { Editor, commandsCtx, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx, parserCtx } from "@milkdown/kit/core";
 import { commonmark, imageSchema, orderedListSchema, wrapInOrderedListInputRule, toggleStrongCommand, toggleEmphasisCommand, wrapInHeadingCommand, wrapInBlockquoteCommand, wrapInBulletListCommand, wrapInOrderedListCommand } from "@milkdown/kit/preset/commonmark";
-import { gfm, remarkGFMPlugin, strikethroughInputRule, strikethroughSchema, insertTableCommand, addRowAfterCommand, addColAfterCommand, selectRowCommand, selectColCommand, deleteSelectedCellsCommand } from "@milkdown/kit/preset/gfm";
+import { gfm, footnoteDefinitionInputRule, footnoteKeymap, footnoteReferenceInputRule, remarkGFMPlugin, strikethroughInputRule, strikethroughSchema, insertTableCommand, addRowAfterCommand, addColAfterCommand, selectRowCommand, selectColCommand, deleteSelectedCellsCommand } from "@milkdown/kit/preset/gfm";
 import { clipboard } from "@milkdown/kit/plugin/clipboard";
 import { history, undoCommand, redoCommand } from "@milkdown/kit/plugin/history";
 import { AllSelection, NodeSelection, Plugin, TextSelection, type SelectionBookmark, type EditorState } from "@milkdown/kit/prose/state";
@@ -50,6 +50,9 @@ const detailsBlock = $node("details_block", () => ({
 }));
 const orderedListInput = $inputRule(ctx => wrappingInputRule(/^1\. $/, orderedListSchema.type(ctx), { order: 1 },
   (_match, node) => node.childCount + node.attrs.order === 1));
+// Typing [^a-z] or a shortcut must not create footnotes: members write them in Markdown, and existing ones stay editable.
+const omittedGfm = new Set([remarkGFMPlugin.plugin, remarkGFMPlugin.options, strikethroughInputRule,
+  footnoteReferenceInputRule, footnoteDefinitionInputRule, ...footnoteKeymap]);
 const doubleTildeInput = $inputRule(ctx => markRule(/(?<![\w:/~])(~~)(.+?)\1(?!~)$/, strikethroughSchema.type(ctx)));
 
 export type RichTextEditorProps = {
@@ -537,7 +540,7 @@ export function RichTextEditor({ invalid, describedBy, placeholder, tall = false
         },
       }));
     }).use(commonmark.filter(plugin => plugin !== wrapInOrderedListInputRule))
-      .use(gfm.filter(plugin => plugin !== remarkGFMPlugin.plugin && plugin !== remarkGFMPlugin.options && plugin !== strikethroughInputRule))
+      .use(gfm.filter(plugin => !omittedGfm.has(plugin)))
       .use(markdownRules).use(editorAttention).use(detailsBlock).use(orderedListInput).use(doubleTildeInput).use(clipboard).use(history).use(emptyHint).use(mentions).use(bridge);
     instance.current = editor;
     const activate = () => {
