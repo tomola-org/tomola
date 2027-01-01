@@ -221,6 +221,14 @@ describe("link check", () => {
     expect((await proseOf("text `code` $x^2$ https://e.example\n\n```py\nprint(1)\n```\n")).replace(/\s+/g, " ").trim()).toBe("text");
     expect(/\p{L}/u.test((await proseOf("```\nprint(1)\n```\n$$x$$")))).toBe(false);
   });
+
+  it("keeps the prose with and without quotations apart on repeated calls", async () => {
+    const text = "> quoted `a`\n\nplain $x$";
+    for (let repeat = 0; repeat < 2; repeat++) {
+      expect((await proseOf(text)).replace(/\s+/g, " ").trim()).toBe("> quoted plain");
+      expect((await proseOf(text, true)).trim()).toBe("plain");
+    }
+  });
 });
 
 function scripted(texts: string[], calls: TranslationRequest[] = []): TranslationEngine {

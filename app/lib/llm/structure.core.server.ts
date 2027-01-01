@@ -11,12 +11,33 @@ import { unmatchedMath } from "./math-preservation.core.server";
 // the original. Ignore anchors (#見出し) and relative link paths.
 // Cheap detection of omitted/added code or math, translated code content, and changed/added links; does not validate semantic correctness.
 
+// One inspection asks for the same source and translation several times, so keep the last few results.
+const PROSE_CACHE_ENTRIES = 4;
+const proseCache = new Map<string, string>();
+
 // Prose only: remove code, math and URLs. Language detection additionally omits
 // quoted speech, including lazy continuations; translation checks still inspect it.
 export function proseOf(md: string, excludeQuotes = false): string {
-  const normalized = md.replace(/\r\n/g, "\n");
-  const withoutCode = stripInlineCode(stripFencedCode(excludeQuotes ? stripNodes(normalized, "blockquote") : normalized).rest);
-  return stripProseUrls(stripNodes(stripNodes(withoutCode, "math"), "inlineMath"));
+  const key = (excludeQuotes ? "1" : "0") + md;
+  const saved = proseCache.get(key);
+  if (saved !== undefined) return saved;
+  let text = md.replace(/\r\n/g, "\n");
+  // Parse again only after a step has removed something.
+  let tree: MdNode | undefined;
+  const strip = (type: string) => {
+    const rest = stripNodes(text, type, tree ??= parseTree(text));
+    if (rest !== text) { text = rest; tree = undefined; }
+  };
+  if (excludeQuotes) strip("blockquote");
+  const unfenced = stripFencedCode(text).rest;
+  if (unfenced !== text) { text = unfenced; tree = undefined; }
+  strip("inlineCode");
+  strip("math");
+  strip("inlineMath");
+  const prose = stripProseUrls(text);
+  if (proseCache.size >= PROSE_CACHE_ENTRIES) proseCache.delete(proseCache.keys().next().value!);
+  proseCache.set(key, prose);
+  return prose;
 }
 
 // Keep unspaced Japanese or Chinese prose immediately following a bare URL.
@@ -134,13 +155,11 @@ export function normalizeTranslationDollars(source: string, translated: string):
   return out.join("");
 }
 
+const parseTree = (source: string) => markdown.parse(source) as unknown as MdNode;
+
 // Use Markdown positions rather than a backtracking delimiter regex. Unmatched
 // backtick runs in a member's post must not block the web/worker event loop.
-function stripInlineCode(source: string): string {
-  return stripNodes(source, "inlineCode");
-}
-
-function stripNodes(source: string, type: string): string {
+function stripNodes(source: string, type: string, tree = parseTree(source)): string {
   const parts: string[] = [];
   let cursor = 0;
   const walk = (node: MdNode) => {
@@ -153,7 +172,7 @@ function stripNodes(source: string, type: string): string {
       }
     } else node.children?.forEach(walk);
   };
-  walk(markdown.parse(source) as unknown as MdNode);
+  walk(tree);
   parts.push(source.slice(cursor));
   return parts.join("");
 }
