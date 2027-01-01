@@ -53,19 +53,44 @@ type Collected = {
 };
 const day = (at: Date) => at.toISOString().slice(0, 10);
 
+function selectReading(row: Collected["cumulative"], observed: boolean, hideReads = false) {
+  const count = observed && !hideReads ? publicCount(row.reads) : null;
+  const rate = (n: number) => observed && !hideReads ? publicRate(n, row.reads) : { numerator: null, denominator: null, rate: null };
+  // Do not expose a small remainder by subtracting reads from opens or
+  // subtracting the other sources from a visible total.
+  const hideOpens = count !== null && publicCount(row.opens - count) === null;
+  const sources = row.sources.map(item => ({ source: item.source, ...rate(item.reads) }));
+  if (count !== null && sources.some(item => item.numerator === null)) {
+    const largest = sources.reduce((a, b) => (a.numerator ?? 0) > (b.numerator ?? 0) ? a : b);
+    if (largest.numerator) {
+      largest.numerator = null;
+      largest.rate = null;
+    }
+  }
+  return {
+    count, opens: hideOpens ? null : publicCount(row.opens), translated: rate(row.translated), sources,
+    methods: row.methods.map(item => ({ method: item.method, count: publicCount(item.count) })),
+  };
+}
+
 export function selectPublicStats(source: Collected) {
   const run = source.history.find(run => run.status === "completed" && !run.fake);
   const groups = (rows: NonNullable<typeof run>["pairs"]) => rows.map(row => ({
     label: row.label, preserved: row.preserved, total: row.total, severe: row.severe, rate: row.rate,
   }));
-  const selectReading = (row: Collected["cumulative"]) => ({
-      count: publicCount(row.total), translated: publicRate(row.translated, row.total),
-      sources: row.sources.map(item => ({ source: item.source, ...publicRate(item.count, row.total) })),
-      methods: row.methods.map(item => ({ method: item.method, count: publicCount(item.count) })),
-  });
+  const { since, readStartedOn } = source.reading;
+  const measured = readStartedOn <= day(source.now);
+  const weeks = source.reading.weeks.map(row => ({
+    week: row.week, observed: row.readObserved, opensObserved: row.observed, ...selectReading(row, row.readObserved),
+  }));
+  // A single missing week can be recovered by subtraction if every other
+  // week since the start of measurement appears alongside the total.
+  const covered = (start: string | null) => start && weeks.length && start >= weeks[0].week;
+  const hideReads = !!covered(readStartedOn) && weeks.filter(row => row.observed && row.count === null).length === 1;
+  const cumulative = selectReading(source.cumulative, measured, hideReads);
+  if (covered(since) && weeks.filter(row => row.opensObserved && row.opens === null).length === 1) cumulative.opens = null;
   return {
-    reading: { since: source.reading.since, cumulative: selectReading(source.cumulative),
-      weeks: source.reading.weeks.map(row => ({ week: row.week, observed: row.observed, ...selectReading(row) })) },
+    reading: { since, readStartedOn, measured, cumulative, weeks },
     generatedAt: source.now.toISOString(),
     currentWeek: day(observationWeeks(source.now, 1)[0]),
     evaluation: run ? {

@@ -3,7 +3,7 @@ import { createElement } from "react";
 import fs from "node:fs";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chatMessages, chatMessageTranslations, entries, qualityMetricState, readingCounts, translationEvalPoints, translationEvalRuns, translationEvalTexts, translationReports, translations, villages } from "~/lib/db/schema";
+import { chatMessages, chatMessageTranslations, entries, entryReadingMetricState, qualityMetricState, readingCounts, translationEvalPoints, translationEvalRuns, translationEvalTexts, translationReports, translations, villages } from "~/lib/db/schema";
 import type { Db } from "~/lib/db/client.server";
 import { evaluationHistory } from "~/lib/eval/metrics.server";
 import { translationInventory, translationQualitySignals } from "~/lib/eval/signals.server";
@@ -31,8 +31,8 @@ const now = new Date("2026-11-02T12:00:00Z");
 afterEach(() => { vi.unstubAllEnvs(); setTestLocale("en"); });
 
 type CollectedStats = Parameters<typeof selectPublicStats>[0];
-function sample(reading: CollectedStats["reading"] = { since: null, weeks: [] },
-  cumulative: CollectedStats["cumulative"] = { total: 0, translated: 0, sources: [], methods: [] }) {
+function sample(reading: CollectedStats["reading"] = { since: null, readStartedOn: "2026-10-28", weeks: [] },
+  cumulative: CollectedStats["cumulative"] = { opens: 0, reads: 0, translated: 0, sources: [], methods: [] }) {
   const starts = observationWeeks(now);
   return selectPublicStats({ now, history: [], reading, cumulative, inventory: { weekly: starts.map(weekStart => ({ weekStart, count: 3 })), pairs: 4, pairsFrom: "2026-10-05T12:00:00Z" },
     replies: starts.map(weekStart => ({ weekStart, topics: 10, crossArea: 2, rate: 0.2, people: 1 })),
@@ -287,54 +287,92 @@ it("applies shared reading gates before cached HTML and Markdown, including inva
 });
 
 it("suppresses reading buckets and rates and selects no operator language pairs", () => {
-  const snapshot = sample({ since: "2026-10-30", weeks: [{ week: "2026-11-02", observed: true, total: 8, translated: 3,
-    sources: [{ source: "ai", count: 3 }], methods: [{ method: "mcp", count: 4 }],
+  const snapshot = sample({ since: "2026-10-30", readStartedOn: "2026-10-31", weeks: [{
+    week: "2026-11-02", observed: true, readObserved: true, opens: 12, reads: 8, readViews: 12, rate: 8 / 12, translated: 3,
+    sources: [{ source: "ai", reads: 3, readViews: 5, rate: 0.6 }, { source: "search", reads: 5, readViews: 7, rate: 5 / 7 }], methods: [{ method: "mcp", count: 4 }],
     pairs: [{ sourceLang: "ja", readLang: "en", count: 3 }],
   }] });
-  expect(snapshot.reading.weeks[0]).toEqual({ week: "2026-11-02", observed: true, count: 8,
+  expect(snapshot.reading.weeks[0]).toEqual({ week: "2026-11-02", observed: true, opensObserved: true, opens: null, count: 8,
     translated: { numerator: null, denominator: 8, rate: null },
-    sources: [{ source: "ai", numerator: null, denominator: 8, rate: null }], methods: [{ method: "mcp", count: null }],
+    sources: [{ source: "ai", numerator: null, denominator: 8, rate: null },
+      { source: "search", numerator: null, denominator: 8, rate: null }], methods: [{ method: "mcp", count: null }],
   });
   const json = JSON.stringify(snapshot.reading);
   expect(json).not.toContain("sourceLang");
   expect(json).not.toContain("readLang");
   expect(json).not.toContain("pairs");
+  expect(json).not.toContain("readViews");
 });
 
 it.each(["en", "ja"] as const)("distinguishes measured empty reading weeks from unmeasured weeks in %s", locale => {
   setTestLocale(locale);
-  const empty = { total: 0, translated: 0, sources: [{ source: "search" as const, count: 0 }], methods: [{ method: "mcp" as const, count: 0 }], pairs: [] };
-  const snapshot = sample({ since: "2026-10-26", weeks: [
-    { ...empty, week: "2026-10-19", observed: false }, { ...empty, week: "2026-10-26", observed: true },
-    { ...empty, week: "2026-11-02", observed: true, total: 2 },
+  const empty = { opens: 0, reads: 0, readViews: 0, rate: null, translated: 0, observed: true, readObserved: true,
+    sources: [{ source: "search" as const, reads: 0, readViews: 0, rate: null }], methods: [{ method: "mcp" as const, count: 0 }], pairs: [] };
+  const snapshot = sample({ since: "2026-10-19", readStartedOn: "2026-10-28", weeks: [
+    { ...empty, week: "2026-10-12", observed: false, readObserved: false },
+    { ...empty, week: "2026-10-19", opens: 12, readObserved: false },
+    { ...empty, week: "2026-10-26" },
+    { ...empty, week: "2026-11-02", opens: 9, readViews: 9, reads: 2, rate: 2 / 9 },
   ] });
-  const section = readingStatsSection(snapshot.reading, "2026-11-02");
+  const [, , weekly, sources, tools] = readingStatsSection(snapshot.reading, "2026-11-02").tables;
   const trend = publicStatsView(snapshot).reading.preview?.trend;
-  expect(trend?.points.map(point => point.value)).toEqual(["unmeasured", 0, "small"]);
-  expect(section.tables[1].rows[0].slice(1)).toEqual([m.stats_unmeasured(), m.stats_unmeasured()]);
-  expect(section.tables[1].rows[1].slice(1)).toEqual(["0", "—"]);
-  expect(section.tables[2].rows[1].slice(1)).toEqual(["—"]);
-  expect(section.tables[3].rows[1].slice(1)).toEqual(["0"]);
+  expect(trend?.points.map(point => point.value)).toEqual(["unmeasured", "unmeasured", 0, "small"]);
+  expect(weekly.rows[0].slice(1)).toEqual(Array(3).fill(m.stats_unmeasured()));
+  expect(weekly.rows[1].slice(1)).toEqual([m.stats_unmeasured(), m.stats_unmeasured(), "12"]);
+  expect(weekly.rows[2].slice(1)).toEqual(["0", "—", "0"]);
+  expect(weekly.rows[3].slice(1)).toEqual([m.stats_small(), m.stats_small(), "9"]);
+  expect(sources.rows[1].slice(1)).toEqual([m.stats_unmeasured()]);
+  expect(sources.rows[2].slice(1)).toEqual(["—"]);
+  expect(tools.rows[1].slice(1)).toEqual(["0"]);
+  expect(snapshot.reading.weeks[1]).toMatchObject({ count: null, translated: { numerator: null, denominator: null } });
+});
+
+it("withholds small read counts and small differences between reads and opens", () => {
+  for (const n of [1, 2, 3, 4]) {
+    const cumulative = { reads: n, opens: 10, translated: n, sources: [], methods: [] };
+    expect(sample(undefined, cumulative).reading.cumulative).toMatchObject({
+      count: null, opens: 10, translated: { numerator: null, denominator: null, rate: null },
+    });
+    expect(sample(undefined, { ...cumulative, reads: 10 - n }).reading.cumulative).toMatchObject({ count: 10 - n, opens: null });
+  }
+  for (const reads of [0, 5, 10]) {
+    expect(sample(undefined, { reads, opens: 10, translated: 0, sources: [], methods: [] }).reading.cumulative)
+      .toMatchObject({ count: reads, opens: 10 });
+  }
+});
+
+it("does not reveal a withheld week by subtracting the other week from totals", () => {
+  const base = { translated: 0, readObserved: true, observed: true, sources: [], methods: [], pairs: [] };
+  const since = "2026-10-26";
+  const { reading } = sample({ since, readStartedOn: since, weeks: [
+    { ...base, week: since, reads: 5, opens: 7, readViews: 7, rate: 5 / 7 },
+    { ...base, week: "2026-11-02", reads: 3, opens: 9, readViews: 9, rate: 1 / 3 },
+  ] }, { ...base, reads: 8, opens: 16 });
+  expect(reading.weeks).toMatchObject([{ count: 5, opens: null }, { count: null, opens: 9 }]);
+  expect(reading.cumulative).toMatchObject({ count: null, opens: null, translated: { denominator: null, rate: null } });
 });
 
 it("publishes historical totals before the recent weekly tables with direct rates and suppressed small cells", async () => {
   const db = await createTestDb();
   await db.delete(readingCounts);
+  await db.update(entryReadingMetricState).set({ readStartedOn: "2026-07-10" });
   await db.insert(readingCounts).values([
     { day: "2026-07-08", method: "browser", sourceLang: "other", readLang: "other", source: "none", count: 0 },
-    { day: "2026-07-08", method: "browser", sourceLang: "ja", readLang: "ja", source: "none", count: 3 },
-    { day: "2026-07-15", method: "browser", sourceLang: "ja", readLang: "en", source: "social", count: 5 },
-    { day: "2026-11-02", method: "browser", sourceLang: "ja", readLang: "ja", source: "search", count: 7 },
+    { day: "2026-07-08", method: "browser", sourceLang: "ja", readLang: "ja", source: "none", count: 20 },
+    { day: "2026-07-10", method: "browser", sourceLang: "ja", readLang: "ja", source: "none", count: 4, readCount: 3 },
+    { day: "2026-07-15", method: "browser", sourceLang: "ja", readLang: "en", source: "social", count: 9, readCount: 5 },
+    { day: "2026-11-02", method: "browser", sourceLang: "ja", readLang: "ja", source: "search", count: 16, readCount: 7 },
     { day: "2026-11-02", method: "api", sourceLang: "ja", readLang: "ja", source: "none", count: 4 },
   ]);
   const snapshot = await collectPublicStats(db, now);
   expect(snapshot.reading.since).toBe("2026-07-08");
-  expect(snapshot.reading.cumulative).toMatchObject({ count: 15, translated: { numerator: 5, denominator: 15, rate: 5 / 15 } });
+  expect(snapshot.reading.cumulative).toMatchObject({ opens: 49, count: 15, translated: { numerator: 5, denominator: 15, rate: 5 / 15 } });
   expect(snapshot.reading.cumulative.sources.find(row => row.source === "none")).toMatchObject({ numerator: null, rate: null });
   expect(snapshot.reading.cumulative.methods.find(row => row.method === "api")?.count).toBeNull();
-  expect(snapshot.reading.weeks.at(-1)).toMatchObject({ count: 7, translated: { numerator: 0, rate: 0 } });
-  const [summary, weekly] = readingStatsSection(snapshot.reading, snapshot.currentWeek).tables;
+  expect(snapshot.reading.weeks.at(-1)).toMatchObject({ opens: 16, count: 7, translated: { numerator: 0, rate: 0 } });
+  const [summary, context, weekly] = readingStatsSection(snapshot.reading, snapshot.currentWeek).tables;
   expect(summary).toMatchObject({ caption: m.stats_reading_cumulative(), rows: expect.arrayContaining([[m.stats_reading_translated(), "5", "33.3%"]]) });
+  expect(context.rows[0][1]).toBe("49");
   expect(weekly.rows.at(-1)?.[0]).toBe(m.stats_partial({ week: snapshot.currentWeek }));
   const html = await renderInRouter(() => routeElement(Stats, { loaderData: snapshot }), "/stats");
   const markdown = publicStatsMarkdown(snapshot);
@@ -345,5 +383,8 @@ it("publishes historical totals before the recent weekly tables with direct rate
   expect(html).toMatch(new RegExp(`<table[^>]*><caption[^>]*>${caption}</caption>`));
   expect(markdown).toContain(`### ${summary.caption}`);
   expect(markdown.indexOf(`### ${summary.caption}`)).toBeLessThan(markdown.indexOf("33.3%"));
-  for (const output of [html, markdown]) expect(output).toContain("2026-07-08");
+  for (const output of [html, markdown]) {
+    expect(output).toContain("2026-07-08");
+    expect(output).toContain("2026-07-10");
+  }
 });
