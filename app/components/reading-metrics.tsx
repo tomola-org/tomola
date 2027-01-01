@@ -3,30 +3,55 @@ import { LocalTime } from "~/components/local-time";
 import { FoldedMetric, OperatorTable, WeeklyMetric, int, percent } from "~/components/operator-metrics";
 import { Breakdown } from "~/components/stats-figures";
 import type { topArticleReadings, VillageArticleReadingRow, weeklyReadings } from "~/lib/reading-counts.server";
+import type { readingSourceLabels } from "~/lib/reading-stats-view";
 import { villagePath } from "~/lib/village-name";
 import { m } from "~/paraglide/messages.js";
 
-export function ReadingMetrics({ readings, currentWeek }: { readings: Awaited<ReturnType<typeof weeklyReadings>>; currentWeek: string }) {
-  const { weeks, since } = readings;
-  const shares = weeks.map(({ week, observed, total, translated }) => observed && total > 0
-    ? { week, value: translated / total, detail: m.metrics_reading_fraction({ translated: int(translated), total: int(total) }) }
+type WeeklyReadings = Awaited<ReturnType<typeof weeklyReadings>> & { sourceLabels: ReturnType<typeof readingSourceLabels> };
+
+export function ReadingMetrics({ readings, currentWeek }: { readings: WeeklyReadings; currentWeek: string }) {
+  const { weeks, since, readStartedOn, sourceLabels } = readings;
+  const missing = m.metrics_unobserved();
+  const ratio = ({ reads, readViews, rate }: typeof weeks[number]) =>
+    rate === null ? missing : `${percent(rate)} · ${int(reads)} / ${int(readViews)}`;
+  const shares = weeks.map(({ week, readObserved, reads, translated }) => readObserved && reads > 0
+    ? { week, value: translated / reads, detail: m.metrics_reading_fraction({ translated: int(translated), total: int(reads) }) }
     : { week, value: null });
+  const help = m.metrics_reading_share_help({ start: readStartedOn });
   return <>
-    <WeeklyMetric id="browser" title={m.stats_reading_browser()} unit="count" currentWeek={currentWeek}
-      points={weeks.map(row => ({ week: row.week, value: row.observed ? row.total : null }))} />
-    <WeeklyMetric id="translated" title={m.stats_reading_translated()} unit="rate" currentWeek={currentWeek} points={shares} />
+    <div className="grid gap-x-6 sm:grid-cols-2">
+      <WeeklyMetric id="reads" title={m.stats_reading_reads()} unit="count" currentWeek={currentWeek}
+        points={weeks.map(row => ({ week: row.week, value: row.readObserved ? row.reads : null }))} />
+      <WeeklyMetric id="browser" title={m.stats_reading_browser()} unit="count" currentWeek={currentWeek}
+        points={weeks.map(row => ({ week: row.week, value: row.observed ? row.opens : null }))} />
+      <WeeklyMetric id="read-share" title={m.metrics_reading_ratio()} unit="rate" currentWeek={currentWeek}
+        points={weeks.map(row => ({ week: row.week, value: row.rate,
+          detail: row.rate === null ? undefined : `${int(row.reads)} / ${int(row.readViews)}` }))} />
+      <WeeklyMetric id="translated" title={m.stats_reading_translated()} unit="rate" currentWeek={currentWeek} points={shares} />
+    </div>
     <Breakdown id="reading">
       <p className="ui-help text-muted-foreground">{m.stats_reading_help()}</p>
+      <p className="ui-help text-muted-foreground">{m.stats_reading_opens_help()}</p>
       <p className="ui-help text-muted-foreground">{m.stats_reading_translation_help()}</p>
-      <p className="ui-help text-muted-foreground">{since ? m.stats_reading_since({ since }) : m.metrics_unobserved()}</p>
+      <p className="ui-help text-muted-foreground">{m.stats_reading_since({ since: readStartedOn })}</p>
+      <p className="ui-help text-muted-foreground">{help}</p>
+      {since && <p className="ui-help text-muted-foreground">{m.stats_reading_opens_since({ since })}</p>}
       <OperatorTable caption={m.stats_weekly_reads()}
-        headers={[m.metrics_col_week(), m.stats_reading_browser(), m.stats_reading_translated()]}
-        rows={weeks.map(({ week, observed, total }, i) => {
+        headers={[m.metrics_col_week(), m.stats_reading_reads(), m.stats_reading_browser(), m.metrics_reading_ratio(), m.stats_reading_translated()]}
+        rows={weeks.map((row, i) => {
           const share = shares[i];
-          return [week, observed ? int(total) : m.metrics_unobserved(),
-            share.value === null ? m.metrics_unobserved() : `${percent(share.value)} · ${share.detail}`];
+          return [row.week, row.readObserved ? int(row.reads) : missing, row.observed ? int(row.opens) : missing,
+            ratio(row), share.value === null ? missing : `${percent(share.value)} · ${share.detail}`];
         })} />
     </Breakdown>
+    <FoldedMetric title={m.metrics_reading_sources()}>
+      <p className="ui-help text-muted-foreground">{help}</p>
+      <OperatorTable caption={m.metrics_reading_sources()}
+        headers={[m.metrics_col_week(), m.metrics_reading_source(), m.stats_reading_reads(), m.stats_reading_browser(), m.metrics_reading_ratio()]}
+        rows={weeks.filter(row => row.readObserved).flatMap(row => row.sources.map(item => [
+          row.week, sourceLabels[item.source], int(item.reads), int(item.readViews), item.rate === null ? missing : percent(item.rate),
+        ]))} />
+    </FoldedMetric>
     <FoldedMetric title={m.metrics_reading_pairs()}>
       <p className="ui-help text-muted-foreground">{m.metrics_reading_help()}</p>
       <OperatorTable caption={m.metrics_reading_pairs()}

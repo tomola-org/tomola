@@ -29,7 +29,7 @@ it("atomically increments only anonymous UTC buckets and never stores identifyin
   expect(Object.keys(getTableColumns(entryReadingCounts)).sort()).toEqual(["count", "day", "endCount", "entryId", "isTranslated", "method", "readCount"]);
   const weekly = await weeklyReadings(db, new Date("2026-11-13T00:00:00Z"));
   expect(weekly.since).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-  expect(weekly.weeks.at(-1)).toMatchObject({ observed: true, total: 2, translated: 2, pairs: [{ sourceLang: "ja", readLang: "en", count: 2 }] });
+  expect(weekly.weeks.at(-1)).toMatchObject({ observed: true, opens: 2, reads: 0, translated: 0, pairs: [{ sourceLang: "ja", readLang: "en", count: 2 }] });
   expect(weekly.weeks[0].observed).toBe(false);
 });
 it("excludes authors, excluded members, hidden/deleted posts and closed villages", async () => {
@@ -195,6 +195,7 @@ it("excludes hidden, deleted, private, zero-count and out-of-window articles bef
     ...Array.from({ length: 56 }, () => seed),
   ]).returning();
   const day = "2026-10-23";
+  await db.update(entryReadingMetricState).set({ readStartedOn: day });
   const readings = (entryId: number, method: typeof entryReadingCounts.$inferInsert.method, count: number, date = day, isTranslated = false) => ({
     entryId, method, day: date, count, isTranslated,
   });
@@ -381,4 +382,25 @@ it("caps concurrent confirmations on the opening day and rolls back either unmat
   await db.update(entryReadingCounts).set({ count: 2 }).where(eq(entryReadingCounts.day, day));
   expect(await report()).toBe(false);
   expect((await article())[0].readCount).toBe(1);
+});
+
+it("uses only measured opens for weekly and source shares in the partial first week", async () => {
+  const db = await createTestDb();
+  await db.update(entryReadingMetricState).set({ readStartedOn: "2026-10-28" });
+  const bucket = { method: "browser" as const, source: "search" as const, sourceLang: "ja" as const, readLang: "en" as const };
+  await db.insert(readingCounts).values([
+    { ...bucket, day: "2026-10-25", count: 12 },
+    { ...bucket, day: "2026-10-26", count: 100 },
+    { ...bucket, day: "2026-10-28", count: 10, readCount: 3 },
+    { ...bucket, day: "2026-10-29", count: 2, readCount: 1 },
+    { ...bucket, day: "2026-10-30", source: "none", readLang: "ja", count: 8, readCount: 1 },
+    { ...bucket, day: "2026-10-30", source: "none", method: "api", count: 10 },
+  ]);
+  const { weeks } = await weeklyReadings(db, new Date("2026-11-02T00:00:00Z"));
+  expect(weeks.at(-3)).toMatchObject({ observed: true, opens: 12, readObserved: false, rate: null });
+  const week = weeks.at(-2)!;
+  expect(week).toMatchObject({ week: "2026-10-26", opens: 120, readObserved: true, reads: 5, readViews: 20, translated: 4, rate: 0.25 });
+  expect(week.sources.find(item => item.source === "search")).toMatchObject({ reads: 4, readViews: 12, rate: 1 / 3 });
+  expect(week.sources.find(item => item.source === "none")).toMatchObject({ reads: 1, readViews: 8, rate: 1 / 8 });
+  expect(weeks.at(-1)).toMatchObject({ readObserved: true, reads: 0, readViews: 0, rate: null });
 });

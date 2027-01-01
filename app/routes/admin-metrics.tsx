@@ -1,5 +1,6 @@
 import { ArticleReadingMetrics, ReadingMetrics } from "~/components/reading-metrics";
 import { recentMotionDelivery } from "~/lib/motion-delivery.server";
+import { readingSourceLabels } from "~/lib/reading-stats-view";
 import { topArticleReadings, weeklyReadings } from "~/lib/reading-counts.server";
 import { Breakdown } from "~/components/stats-figures";
 import {
@@ -48,7 +49,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     history,
     questionReportsLabel: m.post_ask_reports_title(),
     qualitySignals,
-    reading,
+    reading: { ...reading, sourceLabels: readingSourceLabels() },
     articleReadings: {
       ...articleReadings,
       villages: articleReadings.villages?.map(({ systemLang, name, ...row }) => ({

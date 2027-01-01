@@ -296,20 +296,23 @@ export async function topArticleReadings(db: Db, now: Date, opts?: { includeVill
   return { start, end, startedAt: state?.startedAt ?? null, endStartedOn: state.endStartedOn, readStartedOn: state.readStartedOn, articles, concentration, villages };
 }
 
-const sumReadingCounts = (filter = sql`true`) => sql<number>`coalesce(sum(${readingCounts.count}) filter (where ${filter}), 0)`.mapWith(Number);
-
 export async function cumulativeReadings(db: Db, now: Date) {
+  const measured = sql`${readingCounts.day} >= ${readStart}`;
+  const sumReads = (filter = measured) => sql<number>`coalesce(sum(${readingCounts.readCount}) filter (where ${filter}), 0)`.mapWith(Number);
   const buckets = await db.select({
-    method: readingCounts.method, source: readingCounts.source, count: sumReadingCounts(),
-    translated: sumReadingCounts(sql`${readingCounts.sourceLang} <> ${readingCounts.readLang}`),
+    method: readingCounts.method, source: readingCounts.source,
+    count: sql<number>`sum(${readingCounts.count})`.mapWith(Number),
+    reads: sumReads(),
+    translated: sumReads(sql`${measured} and ${readingCounts.sourceLang} <> ${readingCounts.readLang}`),
   }).from(readingCounts).where(and(lte(readingCounts.day, utcDay(now)), gt(readingCounts.count, 0)))
     .groupBy(readingCounts.method, readingCounts.source);
   const browser = buckets.filter(bucket => bucket.method === "browser");
   return {
-    total: browser.reduce((sum, bucket) => sum + bucket.count, 0),
+    opens: browser.reduce((sum, bucket) => sum + bucket.count, 0),
+    reads: browser.reduce((sum, bucket) => sum + bucket.reads, 0),
     translated: browser.reduce((sum, bucket) => sum + bucket.translated, 0),
     sources: READING_SOURCES.map(source => ({
-      source, count: browser.find(bucket => bucket.source === source)?.count ?? 0,
+      source, reads: browser.find(bucket => bucket.source === source)?.reads ?? 0,
     })),
     methods: READING_METHODS.filter(method => method !== "browser").map(method => ({
       method, count: buckets.find(bucket => bucket.method === method)?.count ?? 0,
@@ -317,29 +320,41 @@ export async function cumulativeReadings(db: Db, now: Date) {
   };
 }
 
+type DailyBucket = typeof readingCounts.$inferSelect;
+const sumOpens = (rows: DailyBucket[]) => rows.reduce((sum, row) => sum + row.count, 0);
+const sumReads = (rows: DailyBucket[]) => rows.reduce((sum, row) => sum + row.readCount, 0);
+function readShare(measured: DailyBucket[]) {
+  const readViews = sumOpens(measured);
+  const reads = sumReads(measured);
+  return { reads, readViews, rate: readViews ? reads / readViews : null };
+}
+
 export async function weeklyReadings(db: Db, now: Date) {
   const starts = observationWeeks(now);
-  // The migration creates one zero bucket to retain the UTC measurement start
-  // even when nobody reads. It never contributes a read or a language pair.
-  const [state] = await db.select({ since: sql<string | null>`min(${readingCounts.day})::text` }).from(readingCounts);
-  const since: string | null = state?.since ?? null;
-  const rows = await db.select().from(readingCounts).where(and(gte(readingCounts.day, starts[0].toISOString().slice(0, 10)), lte(readingCounts.day, now.toISOString().slice(0, 10))));
-  return { since, weeks: starts.map(start => {
-    const week = start.toISOString().slice(0, 10);
-    const end = new Date(start.getTime() + 7 * 86400_000).toISOString().slice(0, 10);
+  const today = utcDay(now);
+  // The zero bucket retains the start of opens and tool requests even on an empty site.
+  const [{ since, readStartedOn }] = await db.select({
+    since: sql<string | null>`(select min(${readingCounts.day})::text from ${readingCounts})`,
+    readStartedOn: entryReadingMetricState.readStartedOn,
+  }).from(entryReadingMetricState);
+  const rows = await db.select().from(readingCounts).where(and(gte(readingCounts.day, utcDay(starts[0])), lte(readingCounts.day, today)));
+  return { since, readStartedOn, weeks: starts.map(start => {
+    const week = utcDay(start);
+    const end = utcDay(new Date(start.getTime() + 7 * 86400_000));
     const buckets = rows.filter(row => row.day >= week && row.day < end && row.count > 0);
     const browser = buckets.filter(row => row.method === "browser");
-    const total = browser.reduce((sum, row) => sum + row.count, 0);
+    const measured = browser.filter(row => row.day >= readStartedOn);
     const pairs = new Map<string, { sourceLang: string; readLang: string; count: number }>();
     for (const row of buckets) {
       const key = `${row.sourceLang}:${row.readLang}`;
       const pair = pairs.get(key) ?? { sourceLang: row.sourceLang, readLang: row.readLang, count: 0 };
       pair.count += row.count; pairs.set(key, pair);
     }
-    return { week, observed: since !== null && since < end, total,
-      translated: browser.filter(row => row.sourceLang !== row.readLang).reduce((sum, row) => sum + row.count, 0),
-      sources: READING_SOURCES.map(source => ({ source, count: browser.filter(row => row.source === source).reduce((sum, row) => sum + row.count, 0) })),
-      methods: READING_METHODS.filter(method => method !== "browser").map(method => ({ method, count: buckets.filter(row => row.method === method).reduce((sum, row) => sum + row.count, 0) })),
+    return { week, observed: since !== null && since < end, opens: sumOpens(browser),
+      readObserved: readStartedOn <= today && readStartedOn < end, ...readShare(measured),
+      translated: sumReads(measured.filter(row => row.sourceLang !== row.readLang)),
+      sources: READING_SOURCES.map(source => ({ source, ...readShare(measured.filter(row => row.source === source)) })),
+      methods: READING_METHODS.filter(method => method !== "browser").map(method => ({ method, count: sumOpens(buckets.filter(row => row.method === method)) })),
       pairs: [...pairs.values()].sort((a, b) => a.sourceLang.localeCompare(b.sourceLang) || a.readLang.localeCompare(b.readLang)),
     };
   }) };
