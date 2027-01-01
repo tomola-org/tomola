@@ -2856,7 +2856,7 @@
   "metrics_article_reading_period": "30 hari terakhir, {start} hingga {end} (UTC, inklusif).",
   "metrics_article_reading_since": "Pengukuran tingkat artikel dimulai {at}.",
   "metrics_article_reading_end": "Akhir artikel terlihat",
-  "metrics_article_reading_end_help": "Menghitung pembukaan saat bagian akhir artikel muncul di layar. Persentase menggunakan pembukaan pada periode yang dipilih sejak {start} (UTC) dan seterusnya. Bagian akhir artikel pendek mungkin langsung terlihat saat dibuka.",
+  "metrics_article_reading_end_help": "Menghitung pembukaan saat bagian akhir teks utama (sebelum catatan kaki) muncul di layar. Persentase menggunakan pembukaan pada periode yang dipilih sejak {start} (UTC) dan seterusnya. Bagian akhir artikel pendek mungkin langsung terlihat saat dibuka.",
   "metrics_article_reading_all": "Tampilan per artikel publik",
   "metrics_article_reading_all_time": "Sepanjang waktu",
   "metrics_article_reading_daily": "Tampilan harian",

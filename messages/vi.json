@@ -2856,7 +2856,7 @@
   "metrics_article_reading_period": "30 ngày gần nhất, từ {start} đến {end} (UTC, bao gồm cả hai ngày).",
   "metrics_article_reading_since": "Bắt đầu đo lường theo từng bài viết từ {at}.",
   "metrics_article_reading_end": "Hiển thị đến cuối bài",
-  "metrics_article_reading_end_help": "Đếm số lượt mở mà phần cuối bài viết xuất hiện trên màn hình. Tỷ lệ phần trăm sử dụng số lượt mở trong khoảng thời gian đã chọn từ {start} (UTC) trở đi. Phần cuối của một bài viết ngắn có thể hiển thị ngay khi mở.",
+  "metrics_article_reading_end_help": "Đếm số lượt mở mà phần cuối của nội dung chính (trước phần chú thích) xuất hiện trên màn hình. Tỷ lệ phần trăm sử dụng số lượt mở trong khoảng thời gian đã chọn từ {start} (UTC) trở đi. Phần cuối của một bài viết ngắn có thể hiển thị ngay khi mở.",
   "metrics_article_reading_all": "Lượt xem theo bài viết công khai",
   "metrics_article_reading_all_time": "Mọi thời điểm",
   "metrics_article_reading_daily": "Lượt xem theo ngày",

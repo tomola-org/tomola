@@ -2911,7 +2911,7 @@
   "metrics_article_reading_period": "Latest 30 days, {start} to {end} (UTC, inclusive).",
   "metrics_article_reading_since": "Article-level measurement began {at}.",
   "metrics_article_reading_end": "End displayed",
-  "metrics_article_reading_end_help": "Counts opens in which the end of the article appeared on screen. The percentage uses opens in the selected period from {start} (UTC) onward. The end of a short article may be visible as soon as it opens.",
+  "metrics_article_reading_end_help": "Counts opens in which the end of the main text, before any footnotes, appeared on screen. The percentage uses opens in the selected period from {start} (UTC) onward. The end of a short article may be visible as soon as it opens.",
   "metrics_article_reading_all": "Views by public article",
   "metrics_article_reading_all_time": "All time",
   "metrics_article_reading_daily": "Daily views",

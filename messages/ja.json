@@ -2119,7 +2119,7 @@
   "metrics_article_reading_period": "直近30日間（UTCの {start} から {end} まで、両日を含む）。",
   "metrics_article_reading_since": "記事別の計測開始は {at} です。",
   "metrics_article_reading_end": "終わりまで表示",
-  "metrics_article_reading_end_help": "本文の終わりが画面に入った回数です。割合は、期間内の {start}（UTC）以降に開かれた回数を分母にしています。短い記事は、開いた時に終わりまで見えることがあります。",
+  "metrics_article_reading_end_help": "本文の終わり（脚注の手前）が画面に入った回数です。割合は、期間内の {start}（UTC）以降に開かれた回数を分母にしています。短い記事は、開いた時に終わりまで見えることがあります。",
   "metrics_article_reading_all": "公開記事ごとの閲覧",
   "metrics_article_reading_all_time": "全期間",
   "metrics_article_reading_daily": "日ごとの閲覧",

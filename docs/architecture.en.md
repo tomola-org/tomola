@@ -202,7 +202,7 @@ On `/admin/metrics`, operators can see separate totals for visible topics and re
 
 An open counts a public article displayed in a browser. Each tab counts the same article, display language and rendition (original or translation) once in 30 minutes. The count omits signed-in authors of the article and members excluded from observation. Members see opens on the article page.
 
-An open also counts as a read once the page has been visible for ten seconds in total and has received input such as a wheel movement, touch or key press while visible. Hidden time and scripted input do not qualify. Browsers that report automation skip read confirmation. Independently, the browser reports when the end of the article enters the viewport. A short article may fit on the first screen.
+An open also counts as a read once the page has been visible for ten seconds in total and has received input such as a wheel movement, touch or key press while visible. Hidden time and scripted input do not qualify. Browsers that report automation skip read confirmation. Independently, the browser reports when the end of the main text, before any footnotes, enters the viewport. Seeing the footnotes after following a footnote link does not count. A short article may fit on the first screen.
 
 The browser keeps the association with the open in memory. Returning to the same display within the document resumes measurement. A reload loses progress. The confirmation carries the signed bucket information without input types, positions or elapsed times. Both totals use the UTC day of the open. Site totals group by original language, display language and source category. Article totals distinguish originals and translations. Neither stores reader identifiers.
 

@@ -2966,7 +2966,7 @@
   "metrics_article_reading_period": "30 derniers jours, du {start} au {end} (UTC, inclus).",
   "metrics_article_reading_since": "La mesure par article a commencé le {at}.",
   "metrics_article_reading_end": "Fin affichée",
-  "metrics_article_reading_end_help": "Compte les ouvertures lors desquelles la fin de l’article est apparue à l’écran. Le pourcentage utilise les ouvertures de la période sélectionnée à partir du {start} (UTC). La fin d’un article court peut être visible dès son ouverture.",
+  "metrics_article_reading_end_help": "Compte les ouvertures lors desquelles la fin du texte principal, avant les notes de bas de page, est apparue à l’écran. Le pourcentage utilise les ouvertures de la période sélectionnée à partir du {start} (UTC). La fin d’un article court peut être visible dès son ouverture.",
   "metrics_article_reading_all": "Vues par article public",
   "metrics_article_reading_all_time": "Toute la période",
   "metrics_article_reading_daily": "Vues par jour",

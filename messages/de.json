@@ -2911,7 +2911,7 @@
   "metrics_article_reading_period": "Letzte 30 Tage, {start} bis {end} (UTC, einschließlich).",
   "metrics_article_reading_since": "Die Messung auf Artikelebene begann am {at}.",
   "metrics_article_reading_end": "Ende angezeigt",
-  "metrics_article_reading_end_help": "Zählt Aufrufe, bei denen das Ende des Artikels auf dem Bildschirm erschien. Der Prozentsatz basiert auf Aufrufen im ausgewählten Zeitraum ab {start} (UTC). Bei einem kurzen Artikel kann das Ende bereits beim Öffnen sichtbar sein.",
+  "metrics_article_reading_end_help": "Zählt Aufrufe, bei denen das Ende des Haupttexts (vor den Fußnoten) auf dem Bildschirm erschien. Der Prozentsatz basiert auf Aufrufen im ausgewählten Zeitraum ab {start} (UTC). Bei einem kurzen Artikel kann das Ende bereits beim Öffnen sichtbar sein.",
   "metrics_article_reading_all": "Aufrufe nach öffentlichem Artikel",
   "metrics_article_reading_all_time": "Gesamter Zeitraum",
   "metrics_article_reading_daily": "Tägliche Aufrufe",

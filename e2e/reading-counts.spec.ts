@@ -123,3 +123,31 @@ for (const scenario of ["wheel", "no input", "webdriver"] as const) {
     expect(confirmations).toEqual(scenario === "wheel" ? [{ intent: "confirm", ids: [], mark: result.confirmMark }] : []);
   });
 }
+
+test("the end of the text is counted above the footnotes, but not when a footnote link leads there", async ({ page }) => {
+  const id = fixtures()[4];
+  const ends: unknown[] = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().includes("/translations") && request.postDataJSON()?.intent === "end") ends.push(request.postDataJSON());
+  });
+  const opening = page.waitForResponse(response => {
+    const request = response.request();
+    return request.method() === "POST" && request.url().includes("/translations") && request.postDataJSON()?.intent === "read";
+  });
+  await page.goto(`/t/${id}?lang=ja`);
+  const { endMark } = await (await opening).json();
+  await waitForClientRoute(page);
+  const body = page.locator("[data-reading-body]");
+  const notes = body.locator("section[data-footnotes]");
+  const afterPaint = () => page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))));
+  await expect(notes).not.toBeInViewport();
+  await body.locator("a[data-footnote-ref]").click();
+  await expect(notes).toBeInViewport();
+  await afterPaint();
+  expect(ends).toEqual([]);
+  await page.goBack();
+  await expect(notes).not.toBeInViewport();
+  await notes.evaluate(element => scrollBy(0, element.getBoundingClientRect().top - innerHeight / 2));
+  await expect.poll(() => ends).toEqual([{ intent: "end", ids: [], mark: endMark }]);
+  await expect(body.locator("a[data-footnote-backref]")).not.toBeInViewport();
+});

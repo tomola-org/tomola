@@ -2265,7 +2265,7 @@
   "metrics_article_reading_period": "最近 30 天，{start} 至 {end}（UTC，含首尾）。",
   "metrics_article_reading_since": "按文章统计开始于 {at}。",
   "metrics_article_reading_end": "显示到文末",
-  "metrics_article_reading_end_help": "统计文章末尾出现在屏幕上的打开次数。百分比以所选时间段内自 {start}（UTC）起的打开次数为分母。较短的文章在打开时就可能直接显示到末尾。",
+  "metrics_article_reading_end_help": "统计正文末尾（脚注之前）出现在屏幕上的打开次数。百分比以所选时间段内自 {start}（UTC）起的打开次数为分母。较短的文章在打开时就可能直接显示到末尾。",
   "metrics_article_reading_all": "各公开文章的浏览次数",
   "metrics_article_reading_all_time": "全部时间",
   "metrics_article_reading_daily": "每日浏览次数",

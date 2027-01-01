@@ -157,15 +157,21 @@ export function markTopicRead(page: string, lang: SourceLang, isTranslated: bool
       return false;
     }
     if (!observer) {
+      // The main text ends where its footnotes start, if it has any. The mark after
+      // the body still applies, such as when the body is replaced.
+      const notes = target.previousElementSibling?.querySelector("section[data-footnotes]");
       const active = new IntersectionObserver(entries => {
         if (observer !== active || document.visibilityState !== "visible" || !current()) return;
-        if (entries.some(entry => entry.isIntersecting)) {
+        // Following a footnote link can show the notes without reaching the end of the text.
+        if (entries.some(entry => entry.isIntersecting && (!notes || entry.target !== notes
+          || (entry.boundingClientRect.top >= 0 && !document.querySelector("section[data-footnotes] :target"))))) {
           open.endSeen = true;
           update();
         }
       });
       observer = active;
       observer.observe(target);
+      if (notes) observer.observe(notes);
     }
     return true;
   }

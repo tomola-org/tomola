@@ -2265,7 +2265,7 @@
   "metrics_article_reading_period": "最近 30 天，{start} 至 {end}（UTC，含起訖日）。",
   "metrics_article_reading_since": "按文章測量始於 {at}。",
   "metrics_article_reading_end": "顯示到文末",
-  "metrics_article_reading_end_help": "計算文章結尾出現在畫面中的開啟次數。百分比的分母是所選期間內從 {start}（UTC）起的開啟次數。較短的文章可能在開啟時就能看到結尾。",
+  "metrics_article_reading_end_help": "計算正文結尾（註腳之前）出現在畫面中的開啟次數。百分比的分母是所選期間內從 {start}（UTC）起的開啟次數。較短的文章可能在開啟時就能看到結尾。",
   "metrics_article_reading_all": "各公開文章的瀏覽次數",
   "metrics_article_reading_all_time": "全部期間",
   "metrics_article_reading_daily": "每日瀏覽次數",
