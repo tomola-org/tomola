@@ -121,6 +121,7 @@ test("rich clipboard preserves a cut block and external plain Markdown", async (
 });
 
 async function leaveFragmentBehind(page: Page) {
+  await waitForClientRoute(page);
   const article = page.locator("[data-reading-body]").first();
   const hidden = article.getByRole("heading", { name: "Enclosed target", includeHidden: true });
   const id = await hidden.getAttribute("id");
@@ -138,6 +139,8 @@ test("switching translations keeps the reading position and leaves closed destin
   await useMember(page, "details_switch@example.com");
   await publish(page, longSource);
   const url = new URL(page.url());
+  // The notice after posting loads late above the article and would move the position being measured.
+  url.searchParams.delete("posted");
   url.searchParams.set("lang", "fr");
   await page.goto(url.href);
   const article = page.locator("[data-reading-body]").first();

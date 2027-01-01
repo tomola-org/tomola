@@ -179,7 +179,8 @@ describe("CIMD production HTTPS transport", () => {
     expect(options).toMatchObject({ agent: false, servername: "clients.example.net", headers: { host: "clients.example.net" } });
     const done = vi.fn();
     options.lookup("rebind.invalid", { all: true }, done);
-    expect(done).toHaveBeenCalledWith(null, [{ address: "8.8.8.8", family: 4 }]);
+    // Like dns.lookup, the transport answers on a later tick.
+    await vi.waitFor(() => expect(done).toHaveBeenCalledWith(null, [{ address: "8.8.8.8", family: 4 }]));
     expect(fake.lookup).toHaveBeenCalledTimes(1);
   });
   it("rejects non-HTTPS fetches", async () => {
