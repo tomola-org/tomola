@@ -2942,7 +2942,7 @@
   "stats_reading_translated": "Read in translation",
   "stats_reading_translation_help": "The translation share is the fraction of reads in a language different from the original.",
   "stats_reading_sources": "How reading reached the site",
-  "stats_reading_source_help": "Each source share uses all reads in the same period as its denominator. Only the first page opened from outside receives an external source or share-link category. Later navigation is internal. Domains and search terms are not retained.",
+  "stats_reading_source_help": "Each source share uses all reads in the same period as its denominator. The first article opened after arriving from outside receives the external source, even when the visit began on another page, such as a village. Articles opened from a list embedded in another website count as other sites. Later navigation is internal. Domains and search terms are not retained.",
   "stats_reading_tools": "Tools and AI crawlers",
   "stats_reading_tools_help": "Weekly successful article reads, counted separately for Markdown, read-token API, MCP and self-declared AI crawlers. Reply pagination and HEAD requests are excluded. These are request counts, not people or verified AI identities; a request for all languages counts once in its resolved display language.",
   "stats_reading_share": "Shared language link",
