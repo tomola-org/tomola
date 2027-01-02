@@ -35,7 +35,8 @@ test("a notice of a saved edit is told to the author of what was edited, and to 
     topicId = await submitPost(writer);
     await writer.goto(`/t/${topicId}?edited=${topicId}`);
     await waitForClientRoute(writer);
-    await expect(writer.getByText(en.edited_saved, { exact: true })).toBeVisible();
+    // While the page streams, a hidden copy of the notice can still be in the document. Only the one shown counts.
+    await expect(writer.getByRole("status").filter({ hasText: en.edited_saved })).toBeVisible();
     // The same address, opened by someone who did not write the post, tells nothing.
     await useMember(reader, "tidy_reader@example.com", `/t/${topicId}?edited=${topicId}`);
     await waitForClientRoute(reader);
