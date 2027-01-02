@@ -23,8 +23,12 @@ export type ClaudeRequestShape = {
 export function claudeRequestShape(model: string): ClaudeRequestShape {
   const m = model.trim().toLowerCase();
   if (/^claude-sonnet-5-5(-|$)/.test(m)) return { thinking: { type: "between_tools" }, extraMaxTokens: 0 };
+  // Sonnet 5.6 rejects both `disabled` and `between_tools`; reduce thinking with effort.
+  if (/^claude-sonnet-5-6(-|$)/.test(m)) return { effort: "low", extraMaxTokens: 4096 };
   if (/^claude-sonnet-5(-|$)/.test(m)) return { thinking: { type: "disabled" }, extraMaxTokens: 0 };
   if (/^claude-(opus-5(-5)?|fable-5(-1)?|mythos-5(-1)?)(-|$)/.test(m)) return { effort: "low", extraMaxTokens: 4096 };
+  // Haiku 5.5 thinks by default; `disabled` is accepted at effort high or below (default: medium).
+  if (/^claude-haiku-5-5(-|$)/.test(m)) return { thinking: { type: "disabled" }, extraMaxTokens: 0 };
   return { extraMaxTokens: 0 };
 }
 
@@ -53,7 +57,7 @@ export type ClaudeCompletion = { text: string; inputTokens: number; outputTokens
 // or empty output throws LlmError for the job to retry. Retain charged usage.
 export async function claudeComplete(
   client: ClaudeClient,
-  opts: { model: string; system: string; user: string; image?: { mimeType: "image/webp"; data: string }; maxTokens: number; signal?: AbortSignal; postTranslation?: boolean },
+  opts: { model: string; system: string; user: string; image?: { mimeType: "image/webp"; data: string }; maxTokens: number; signal?: AbortSignal; postTranslation?: boolean; jsonSchema?: Record<string, unknown> },
 ): Promise<ClaudeCompletion> {
   const shape = claudeRequestShape(opts.model);
   // The SDK clears its fetch timeout when headers arrive. Keep a separate
@@ -66,7 +70,12 @@ export async function claudeComplete(
       model: opts.model,
       max_tokens: opts.maxTokens + shape.extraMaxTokens,
       ...(shape.thinking ? { thinking: shape.thinking } : {}),
-      ...(shape.effort ? { output_config: { effort: shape.effort } } : {}),
+      ...(shape.effort || opts.jsonSchema ? {
+        output_config: {
+          ...(shape.effort ? { effort: shape.effort } : {}),
+          ...(opts.jsonSchema ? { format: { type: "json_schema" as const, schema: opts.jsonSchema } } : {}),
+        },
+      } : {}),
       system: opts.system,
       messages: [{ role: "user", content: opts.image ? [{ type: "image", source: { type: "base64", media_type: opts.image.mimeType, data: opts.image.data } }, { type: "text", text: opts.user }] : opts.user }],
     },

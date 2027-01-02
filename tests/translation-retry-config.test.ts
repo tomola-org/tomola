@@ -120,6 +120,8 @@ describe("the Claude engine with the retry model (request shapes with a fake cli
     for (const model of ["claude-haiku-4-5", "claude-haiku-4-5-20251001", "claude-sonnet-4-6", "claude-opus-4-6", "claude-sonnet-4-5", "claude-opus-4-7", "claude-opus-4-8", "claude-future-9"]) expect(shape(model), model).toEqual({ extraMaxTokens: 0 });
     expect(shape("claude-sonnet-5-5").thinking).toEqual({ type: "between_tools" });
     expect(shape("claude-sonnet-5").thinking).toEqual({ type: "disabled" });
+    expect(shape("claude-sonnet-5-6")).toEqual({ effort: "low", extraMaxTokens: 4096 });
+    expect(shape("claude-haiku-5-5")).toEqual({ thinking: { type: "disabled" }, extraMaxTokens: 0 });
     expect(shape("claude-opus-4-8").thinking).toBeUndefined();
     expect(shape("claude-opus-5-5")).toMatchObject({ effort: "low" });
     expect(shape("claude-sonnet-5-5-20260101").thinking).toEqual({ type: "between_tools" });

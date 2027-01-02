@@ -46,6 +46,7 @@ export function createModerationHandlers(deps: { completer?: JsonCompleter } = {
       const parsed = spamOutput.safeParse(await complete(ctx, {
         system: `${SAFETY} You are a spam classifier for public writing. Classify only unsolicited commercial spam or mechanical abuse. Disagreement, unpopular opinions, criticism and political or religious views are not spam. When uncertain, set spam=false. Schema: {"spam":boolean,"confidence":number from 0 to 1,"reason":short string}.`,
         user: JSON.stringify({ title: entry.title, body: entry.body, lang: entry.lang }), maxOutputTokens: 512,
+        jsonSchema: { type: "object", additionalProperties: false, required: ["spam", "confidence", "reason"], properties: { spam: { type: "boolean" }, confidence: { type: "number" }, reason: { type: "string" } } },
       }, completer));
       if (!parsed.success || !parsed.data.spam || parsed.data.confidence < ABUSE_THRESHOLDS.aiConfidence || !aiSpamEnabled()) return;
       await ctx.db.transaction(tx => automaticallyHideEntry(tx, entry.id, parsed.data.reason, ctx.clock?.() ?? ctx.now, p.sourceHash));
@@ -64,6 +65,7 @@ export function createModerationHandlers(deps: { completer?: JsonCompleter } = {
       try { output = await complete(ctx, {
         system: `${SAFETY} Prepare a preliminary report assessment for a human moderator. Possible rule categories: spam (commercial spam or mechanical abuse), harassment (harassment or discrimination), infohazard (privacy exposure or dangerous information), other. Assess possible rule concerns cautiously; do not decide facts or sanctions. Priority: urgent for imminent harm or exposed personal information, normal for other plausible concerns, low for unclear or minor concerns. Give short independent assessments in both English and Japanese. Schema: {"priority":"urgent"|"normal"|"low","assessment":{"en":string,"ja":string}}.`,
         user: JSON.stringify(evidence), maxOutputTokens: 1024,
+        jsonSchema: { type: "object", additionalProperties: false, required: ["priority", "assessment"], properties: { priority: { type: "string", enum: ["urgent", "normal", "low"] }, assessment: { type: "object", additionalProperties: false, required: ["en", "ja"], properties: { en: { type: "string" }, ja: { type: "string" } } } } },
       }, completer, audit ? () => auditModerationEvidence(ctx.db, audit) : undefined); }
       catch (error) { if (error instanceof ModerationEvidenceUnavailable) return; throw error; }
       const parsed = triageOutput.safeParse(output);

@@ -46,6 +46,10 @@ const FIGURE_READING_JSON_SCHEMA = {
     },
   },
 };
+// Claude structured outputs do not accept numeric bounds; figureReadingSchema still checks them.
+const FIGURE_READING_CLAUDE_SCHEMA = JSON.parse(
+  JSON.stringify(FIGURE_READING_JSON_SCHEMA, (key, value) => (key === "minimum" || key === "maximum" ? undefined : value)),
+) as Record<string, unknown>;
 
 // Allow at most half a percent of edge overshoot; validate order after clamping.
 const coordinate = z.number().int().min(-5).max(1005).transform(value => Math.max(0, Math.min(1000, value)));
@@ -136,7 +140,7 @@ export function createFigureReader(env: LlmEnv = process.env, deps: EngineDeps =
       out = await geminiComplete(deps.geminiClient ?? createGeminiClient(env.GEMINI_API_KEY!), { model, system: FIGURE_READING_PROMPT, user, image, responseJsonSchema: FIGURE_READING_JSON_SCHEMA, maxOutputTokens: FIGURE_READING_OUTPUT_TOKENS, thinking: "off", signal });
     } else {
       if (!deps.claudeClient && !env.ANTHROPIC_API_KEY?.trim()) throw new LlmError("config", "ANTHROPIC_API_KEY is not set");
-      out = await claudeComplete(deps.claudeClient ?? createClaudeClient(env.ANTHROPIC_API_KEY!), { model, system: FIGURE_READING_PROMPT, user, image, maxTokens: FIGURE_READING_OUTPUT_TOKENS, signal });
+      out = await claudeComplete(deps.claudeClient ?? createClaudeClient(env.ANTHROPIC_API_KEY!), { model, system: FIGURE_READING_PROMPT, user, image, maxTokens: FIGURE_READING_OUTPUT_TOKENS, signal, jsonSchema: FIGURE_READING_CLAUDE_SCHEMA });
     }
     return { ...out, model, promptVersion: FIGURE_READING_PROMPT_VERSION };
   } };
