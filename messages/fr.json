@@ -2997,7 +2997,7 @@
   "stats_reading_translated": "Lu en traduction",
   "stats_reading_translation_help": "La part de traduction est la fraction des lectures dans une langue différente de l’original.",
   "stats_reading_sources": "Provenance des lectures",
-  "stats_reading_source_help": "Chaque part de source utilise l’ensemble des lectures de la même période comme dénominateur. Seule la première page ouverte depuis l’extérieur reçoit une catégorie de source externe ou de lien de partage. La navigation ultérieure est interne. Les domaines et les termes de recherche ne sont pas conservés.",
+  "stats_reading_source_help": "Chaque part de source utilise l’ensemble des lectures sur la même période comme dénominateur. Le premier article ouvert après une arrivée depuis l’extérieur reçoit la source externe, même lorsque la visite a commencé sur une autre page, comme un village. Les articles ouverts depuis une liste intégrée dans un autre site web sont comptabilisés comme autres sites. La navigation suivante est interne. Les domaines et les termes de recherche ne sont pas conservés.",
   "stats_reading_tools": "Outils et robots d’indexation IA",
   "stats_reading_tools_help": "Lectures hebdomadaires d’articles réussies, comptabilisées séparément pour Markdown, l’API de jetons de lecture, MCP et les robots d’indexation IA autodéclarés. La pagination des réponses et les requêtes HEAD sont exclues. Il s’agit de nombres de requêtes, pas de personnes ni d’identités d’IA vérifiées ; une requête pour toutes les langues compte une fois dans sa langue d’affichage résolue.",
   "stats_reading_share": "Lien de partage linguistique",

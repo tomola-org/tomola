@@ -2296,7 +2296,7 @@
   "stats_reading_translated": "译文阅读比例",
   "stats_reading_translation_help": "译文占比是指使用与原文不同的语言进行阅读的次数所占的比例。",
   "stats_reading_sources": "访问来源",
-  "stats_reading_source_help": "每个来源的占比均以同一时间段内的总阅读次数为分母。只有从外部首次打开的页面会被归类为外部来源或分享链接；之后的页面跳转计为站内访问。不会保留来源域名和搜索词。",
+  "stats_reading_source_help": "各来源占比均以同一时期的总阅读次数为分母。从外部进入后打开的第一篇文章会归入外部来源，即使访问是从村庄等其他页面开始的。从嵌入在其他网站中的列表打开的文章计入其他网站。此后的浏览计入站内。不保留来源域名和搜索词。",
   "stats_reading_tools": "工具与 AI 爬虫",
   "stats_reading_tools_help": "每周成功读取文章的请求次数，分别统计 Markdown、读取令牌 API、MCP 以及自声明的 AI 爬虫。回复翻页和 HEAD 请求不包含在内。这些是请求次数，不代表人数或经过验证的 AI 身份；请求所有语言时，在其解析出的显示语言中计为一次。",
   "stats_reading_share": "指定语言的分享链接",

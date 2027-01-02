@@ -2887,7 +2887,7 @@
   "stats_reading_translated": "Đọc qua bản dịch",
   "stats_reading_translation_help": "Tỷ lệ bản dịch là phần trăm lượt đọc bằng một ngôn ngữ khác với bản gốc.",
   "stats_reading_sources": "Cách người đọc tiếp cận trang web",
-  "stats_reading_source_help": "Tỷ lệ của từng nguồn sử dụng tất cả lượt đọc trong cùng khoảng thời gian làm mẫu số. Chỉ trang đầu tiên được mở từ bên ngoài mới được phân loại là nguồn bên ngoài hoặc liên kết chia sẻ. Các thao tác điều hướng sau đó là nội bộ. Tên miền và từ khóa tìm kiếm không được lưu lại.",
+  "stats_reading_source_help": "Tỷ lệ của từng nguồn sử dụng tổng số lượt đọc trong cùng khoảng thời gian làm mẫu số. Bài viết đầu tiên được mở sau khi truy cập từ bên ngoài sẽ được tính cho nguồn bên ngoài, ngay cả khi lượt truy cập bắt đầu từ một trang khác, chẳng hạn như một làng. Các bài viết được mở từ danh sách nhúng trên một trang web khác sẽ được tính là trang web khác. Các lượt điều hướng sau đó được tính là nội bộ. Tên miền và từ khóa tìm kiếm không được lưu giữ.",
   "stats_reading_tools": "Công cụ và trình thu thập dữ liệu AI",
   "stats_reading_tools_help": "Lượt đọc bài viết thành công hàng tuần, được tính riêng cho Markdown, API sử dụng read-token, MCP và các trình thu thập dữ liệu tự khai báo là AI. Phân trang trả lời và các yêu cầu HEAD bị loại trừ. Đây là số lượng yêu cầu, không phải số người hay danh tính AI đã xác minh; một yêu cầu cho tất cả các ngôn ngữ được tính một lần theo ngôn ngữ hiển thị được xử lý.",
   "stats_reading_share": "Liên kết chia sẻ theo ngôn ngữ",

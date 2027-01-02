@@ -2296,7 +2296,7 @@
   "stats_reading_translated": "閱讀翻譯的比例",
   "stats_reading_translation_help": "翻譯佔比是指以不同於原文的語言閱讀的次數比例。",
   "stats_reading_sources": "閱讀來源途徑",
-  "stats_reading_source_help": "每個來源的佔比皆以同一期間內的總閱讀次數作為分母。只有從外部開啟的第一個頁面會被歸類為外部來源或分享連結類別；後續的頁面瀏覽則歸類為站內。系統不會保留網域名稱與搜尋字詞。",
+  "stats_reading_source_help": "每個來源的占比皆以同一期間內的總閱讀次數作為分母。從外部進入後開啟的第一篇文章會歸類為該外部來源，即使造訪是從其他頁面（例如村落）開始亦同。從嵌入於其他網站的清單開啟的文章會計入「其他網站」。之後的瀏覽則視為站內。網域和搜尋字詞不會保留。",
   "stats_reading_tools": "工具與 AI 檢索器",
   "stats_reading_tools_help": "每週成功讀取文章的次數，依 Markdown、讀取權杖 API、MCP 與自主宣告的 AI 檢索器分別計算。不計入回覆分頁切換與 HEAD 請求。這些是請求次數，而非人數或經確認的 AI 身分；請求所有語言的存取會在其解析後的顯示語言中計為一次。",
   "stats_reading_share": "指定語言分享連結",

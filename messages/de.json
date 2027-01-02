@@ -2942,7 +2942,7 @@
   "stats_reading_translated": "In Übersetzung gelesen",
   "stats_reading_translation_help": "Der Übersetzungsanteil ist der Anteil der Lesevorgänge in einer anderen Sprache als dem Original.",
   "stats_reading_sources": "Herkunft der Zugriffe",
-  "stats_reading_source_help": "Jeder Quellenanteil verwendet alle Lesevorgänge im selben Zeitraum als Nenner. Nur die erste von außen geöffnete Seite erhält eine externe Quelle oder eine Share-Link-Kategorie. Die weitere Navigation ist intern. Domains und Suchbegriffe werden nicht gespeichert.",
+  "stats_reading_source_help": "Der Anteil jeder Quelle verwendet alle Leseaufrufe im selben Zeitraum als Nenner. Der erste Artikel, der nach einem Besuch von außerhalb geöffnet wird, erhält die externe Quelle, auch wenn der Besuch auf einer anderen Seite, wie einem Dorf, begonnen hat. Artikel, die über eine auf einer anderen Website eingebettete Liste geöffnet werden, zählen zu „Andere Websites“. Die anschließende Navigation gilt als intern. Domains und Suchbegriffe werden nicht gespeichert.",
   "stats_reading_tools": "Tools und KI-Crawler",
   "stats_reading_tools_help": "Wöchentlich erfolgreiche Beitragsabrufe, separat erfasst für Markdown, Lese-Token-API, MCP und sich selbst ausweisende KI-Crawler. Seitenwechsel bei Antworten und HEAD-Anfragen sind ausgeschlossen. Dies sind Anfragenzahlen, keine Personen oder verifizierte KI-Identitäten; eine Anfrage nach allen Sprachen zählt einfach in der aufgelösten Anzeigesprache.",
   "stats_reading_share": "Geteilter Sprachlink",

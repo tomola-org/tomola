@@ -2997,7 +2997,7 @@
   "stats_reading_translated": "Leído en traducción",
   "stats_reading_translation_help": "La cuota de traducción es la fracción de lecturas en un idioma distinto al original.",
   "stats_reading_sources": "Cómo llegó la lectura al sitio",
-  "stats_reading_source_help": "Cada cuota de origen utiliza todas las lecturas del mismo período como denominador. Solo la primera página abierta desde fuera recibe una categoría de origen externo o enlace compartido. La navegación posterior es interna. No se conservan los dominios ni los términos de búsqueda.",
+  "stats_reading_source_help": "La proporción de cada fuente utiliza como denominador todas las lecturas del mismo periodo. El primer artículo abierto tras llegar desde fuera recibe la fuente externa, incluso cuando la visita comenzó en otra página, como una aldea. Los artículos abiertos desde una lista incrustada en otro sitio web cuentan como otros sitios. La navegación posterior es interna. No se conservan los dominios ni los términos de búsqueda.",
   "stats_reading_tools": "Herramientas y rastreadores de IA",
   "stats_reading_tools_help": "Lecturas semanales exitosas de artículos, contabilizadas por separado para Markdown, API con token de lectura, MCP y rastreadores declarados de IA. Se excluyen la paginación de respuestas y las solicitudes HEAD. Estos son recuentos de solicitudes, no de personas o identidades verificadas de IA; una solicitud para todos los idiomas cuenta una vez en el idioma de visualización resuelto.",
   "stats_reading_share": "Enlace compartido con idioma",

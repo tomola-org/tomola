@@ -2887,7 +2887,7 @@
   "stats_reading_translated": "Dibaca dalam terjemahan",
   "stats_reading_translation_help": "Porsi terjemahan adalah bagian dari jumlah dibaca dalam bahasa yang berbeda dari teks asli.",
   "stats_reading_sources": "Bagaimana pembaca menjangkau situs",
-  "stats_reading_source_help": "Setiap porsi sumber menggunakan seluruh jumlah dibaca pada periode yang sama sebagai penyebutnya. Hanya halaman pertama yang dibuka dari luar yang mendapat kategori sumber eksternal atau tautan berbagi. Navigasi berikutnya bersifat internal. Domain dan istilah pencarian tidak disimpan.",
+  "stats_reading_source_help": "Setiap porsi sumber menggunakan seluruh pembacaan pada periode yang sama sebagai penyebutnya. Artikel pertama yang dibuka setelah tiba dari luar mendapatkan sumber eksternal, meskipun kunjungan dimulai dari halaman lain, seperti desa. Artikel yang dibuka dari daftar yang disematkan di situs web lain dihitung sebagai situs lain. Navigasi selanjutnya bersifat internal. Domain dan istilah pencarian tidak disimpan.",
   "stats_reading_tools": "Alat dan perayap AI",
   "stats_reading_tools_help": "Pembacaan artikel yang berhasil setiap minggu, dihitung secara terpisah untuk Markdown, API token baca, MCP, dan perayap AI yang mendeklarasikan diri. Paginasi balasan dan permintaan HEAD tidak disertakan. Ini adalah jumlah permintaan, bukan orang atau identitas AI yang terverifikasi; permintaan untuk semua bahasa dihitung satu kali dalam bahasa tampilan yang ditetapkan.",
   "stats_reading_share": "Tautan berbagi dengan bahasa",
