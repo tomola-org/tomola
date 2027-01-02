@@ -27,11 +27,18 @@ test.describe("public village embeds in the production build", () => {
       await expect(framed.getByRole("link", { name: EMBED_TITLE })).toBeVisible();
       await expect(page.frameLocator('iframe[name="village"]').getByRole("heading", { name: "Garden blog" })).toHaveCount(0);
       const opened = context.waitForEvent("page");
+      const report = context.waitForEvent("response", response => {
+        const request = response.request();
+        return request.method() === "POST" && request.url().includes("/translations") && request.postDataJSON()?.intent === "read";
+      });
       await framed.getByRole("link", { name: EMBED_TITLE }).click();
       const article = await opened;
       await article.waitForLoadState();
       await expect(article).toHaveURL(/\/t\/\d+\?lang=en$/);
       await expect(article.getByRole("heading", { name: EMBED_TITLE })).toBeVisible();
+      const response = await report;
+      expect(response.status()).toBe(200);
+      expect(response.request().postDataJSON()).toMatchObject({ internal: false, embedded: true, referrerHost: "" });
       await expect(framed.getByRole("link", { name: EMBED_TITLE })).toBeVisible();
     } finally {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

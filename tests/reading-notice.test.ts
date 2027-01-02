@@ -44,17 +44,76 @@ it("removes hidden-page callbacks when navigation leaves before the page becomes
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it("treats the first article after a client navigation from a list as internal", async () => {
+async function arrivalTab(referrer: string) {
   vi.resetModules();
-  const history = { state: { key: "list-document" } };
-  vi.stubGlobal("window", { history });
-  vi.stubGlobal("document", { visibilityState: "visible", referrer: "https://www.google.com/search?q=private", addEventListener() {}, removeEventListener() {} });
-  vi.stubGlobal("location", new URL("https://forum.example/t/4"));
-  const fetch = vi.fn().mockResolvedValue({ ok: true }); vi.stubGlobal("fetch", fetch);
+  vi.useFakeTimers();
+  const fetch = vi.fn().mockImplementation(async () => counted());
+  stubTab(fetch, referrer);
   const { markTopicRead } = await import("~/lib/translation-seen");
-  history.state = { key: "article-navigation" };
-  markTopicRead("/t/4", "en", false)();
-  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ internal: true, referrerHost: "" });
+  function open(page: string, direct = false) {
+    if (!direct) vi.stubGlobal("window", { history: { state: { key: page } } });
+    vi.stubGlobal("location", new URL(page, "https://forum.example"));
+    markTopicRead(page, "en", false)();
+  }
+  return { open, fetch, bodies: () => fetch.mock.calls.map(([, init]) => JSON.parse(init.body)) };
+}
+
+const outside = "https://outside.example/private?q=terms";
+const opening = { intent: "read", ids: [], shown: "original", shared: false };
+const externalRead = { ...opening, internal: false, referrerHost: "outside.example" };
+const internalRead = { ...opening, internal: true, referrerHost: "" };
+
+it("keeps only the arrival host for the first article after a list, even with a later share marker", async () => {
+  const { open, bodies } = await arrivalTab(outside);
+  open("/t/4?sl=en");
+  await vi.advanceTimersByTimeAsync(0);
+  open("/t/5");
+  expect(bodies()).toEqual([externalRead, internalRead]);
+});
+
+it.each(["", "https://forum.example/private?q=terms", "https://forum.example/v/garden/embed/more"])(
+  "keeps list navigation internal for an unknown or local arrival (%s)", async referrer => {
+    const { open, bodies } = await arrivalTab(referrer);
+    open("/t/4");
+    expect(bodies()).toEqual([internalRead]);
+  },
+);
+
+it("reserves the arrival for a pending report even if a later report fails first", async () => {
+  const { open, fetch, bodies } = await arrivalTab(outside);
+  const first = delayedOpen();
+  fetch.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error("Offline"));
+  open("/t/4");
+  open("/t/5");
+  await vi.advanceTimersByTimeAsync(0);
+  open("/t/6");
+  first.resolve(opened());
+  await vi.advanceTimersByTimeAsync(0);
+  expect(bodies()).toEqual([externalRead, internalRead, internalRead]);
+});
+
+it.each(["network", "HTTP"])("lets the next article take the arrival after %s failure", async failure => {
+  const { open, fetch, bodies } = await arrivalTab(outside);
+  if (failure === "network") fetch.mockRejectedValueOnce(new Error("Offline"));
+  else fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  open("/t/4");
+  await vi.advanceTimersByTimeAsync(0);
+  open("/t/5");
+  expect(bodies()).toEqual([externalRead, externalRead]);
+});
+
+it.each([true, false])("reports an embedded list without its URL only once (direct: %s)", async direct => {
+  const { open, bodies } = await arrivalTab("https://forum.example/v/garden/embed?lang=en&limit=5");
+  open("/t/4?sl=en", direct);
+  await vi.advanceTimersByTimeAsync(0);
+  open("/t/5");
+  expect(bodies()).toEqual([{ ...opening, internal: false, embedded: true, shared: direct, referrerHost: "" }, internalRead]);
+});
+
+it("does not treat an embed path on another origin as a local embedded list", async () => {
+  const { open, bodies } = await arrivalTab("https://outside.example/v/garden/embed?lang=en");
+  open("/t/4");
+  expect(bodies()).toEqual([externalRead]);
 });
 
 it.each([
@@ -78,10 +137,10 @@ it.each([
 
 });
 
-function stubTab(fetch: ReturnType<typeof vi.fn>) {
+function stubTab(fetch: ReturnType<typeof vi.fn>, referrer = "") {
   const saved = new Map<string, string>();
   vi.stubGlobal("window", { history: { state: null } });
-  vi.stubGlobal("document", { visibilityState: "visible", referrer: "", addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal("document", { visibilityState: "visible", referrer, addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal("location", new URL("https://forum.example/t/6?lang=ja"));
   vi.stubGlobal("fetch", fetch);
   vi.stubGlobal("sessionStorage", {
@@ -139,6 +198,7 @@ it("keeps the actual language and version distinct across reloads with a fixed 3
   ({ markTopicRead } = await import("~/lib/translation-seen"));
   markTopicRead(page, "ja", false)();
   expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body).internal)).toEqual([false, true, true]);
   expect([...saved.keys()]).toEqual(["tomola:read-dedupe:v1"]);
   expect(Object.keys(JSON.parse([...saved.values()][0]))).toEqual(["/t/6:ja:orig", "/t/6:en:tr", "/t/6:fr:tr"]);
   expect([...saved.values()][0]).not.toContain("fixture-mark");

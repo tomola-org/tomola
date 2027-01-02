@@ -13,7 +13,23 @@ const readLifetime = 1_800_000;
 const maxReads = 100;
 const fallbackReads = new Map<string, number>();
 const inFlightReads = new Set<string>();
-let reportedRead = false;
+let arrivalClaimed = false;
+
+function articleSource(url: URL, first: boolean) {
+  const internal = { internal: true, shared: false, referrerHost: "" };
+  if (!first) return internal;
+
+  const direct = (window.history.state?.key ?? "default") === documentKey;
+  const shared = direct && url.searchParams.has(SHARE_LANG_PARAM);
+  let referrer: URL | undefined;
+  try { if (document.referrer) referrer = new URL(document.referrer); } catch { /* No usable referrer. */ }
+  if (referrer && referrer.origin === location.origin && /^\/v\/[^/]+\/embed$/.test(referrer.pathname)) {
+    return { internal: false, shared, embedded: true, referrerHost: "" };
+  }
+  const referrerHost = referrer?.hostname ?? "";
+  if (!direct && (!referrerHost || referrerHost === location.hostname)) return internal;
+  return { internal: false, shared, referrerHost };
+}
 
 function pruneReads(reads: Map<string, number>, now: number) {
   for (const [key, expiry] of reads) if (!(expiry > now)) reads.delete(key);
@@ -70,7 +86,6 @@ export function markTopicRead(page: string, lang: SourceLang, isTranslated: bool
   target?: Element | null, older = false): () => void {
   const url = new URL(page, location.href);
   const key = `${url.pathname}:${lang}:${isTranslated ? "tr" : "orig"}`;
-  const shared = url.searchParams.has(SHARE_LANG_PARAM);
   const displayedPage = topicPageKey(url.pathname, url.search);
   const current = () => topicPageKey(location.pathname, location.search) === displayedPage;
   const post = (body: object) => fetch(`${url.pathname}/translations${location.search}`, {
@@ -79,26 +94,29 @@ export function markTopicRead(page: string, lang: SourceLang, isTranslated: bool
   });
   function report() {
     if (inFlightReads.has(key) || rememberRead(key, Date.now())) return displays.get(key);
-    const internal = reportedRead || (window.history.state?.key ?? "default") !== documentKey;
     inFlightReads.add(key);
     const display: Display = { older, endSeen: false, remaining: 10_000, input: false };
     displays.delete(key);
     displays.set(key, display);
     while (displays.size > maxReads) displays.delete(displays.keys().next().value!);
-    let host = "";
-    try { if (!internal && document.referrer) host = new URL(document.referrer).hostname; } catch { /* No usable host. */ }
+    // Another article can open before this request settles. Only the claimant can release the source.
+    const first = !arrivalClaimed;
+    arrivalClaimed = true;
+    const releaseArrival = () => { if (first) arrivalClaimed = false; };
     void post({
-      intent: "read", internal, shared, referrerHost: host, shown: isTranslated ? "translation" : "original", mark,
+      intent: "read", ...articleSource(url, first), shown: isTranslated ? "translation" : "original", mark,
     }).then(async response => {
-      if (!response.ok) return drain(response);
-      reportedRead = true;
+      if (!response.ok) {
+        releaseArrival();
+        return drain(response);
+      }
       const result = await response.json();
       if (result?.counted === true) {
         rememberRead(key, Date.now(), true);
         display.endMark = result.endMark;
         display.confirmMark = result.confirmMark;
       }
-    }).catch(() => {}).finally(() => {
+    }, releaseArrival).catch(() => {}).finally(() => {
       inFlightReads.delete(key);
       if (!display.endMark && !display.confirmMark) displays.delete(key);
       display.active?.update();

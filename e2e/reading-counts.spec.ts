@@ -67,7 +67,7 @@ test("hidden documents wait for visibility and prefetched HTML never reports a b
   expect(reads).toHaveLength(1);
 });
 
-test("the first article after entering on a list is internal even before another article has been read", async ({ page }) => {
+test("the first article after entering on a list without a referrer is internal", async ({ page }) => {
   const [, , , id] = fixtures();
   await page.goto("/?lang=en");
   await waitForClientRoute(page);
@@ -80,6 +80,20 @@ test("the first article after entering on a list is internal even before another
   expect((await report).status()).toBe(200);
   expect(reads).toHaveLength(1);
   expect(reads[0]).toMatchObject({ internal: true, referrerHost: "" });
+});
+
+test("the first article opened from a village list keeps the external arrival host", async ({ page }) => {
+  const [, , , id] = fixtures();
+  await page.goto("/v/reading-counts-fixture?lang=en", { referer: "https://outside.example/private?q=terms" });
+  await waitForClientRoute(page);
+  const report = page.waitForResponse(response => {
+    const request = response.request();
+    return request.method() === "POST" && new URL(request.url()).pathname === `/t/${id}/translations` && request.postDataJSON()?.intent === "read";
+  });
+  await page.locator(`a[href="/t/${id}"], a[href^="/t/${id}?"]`).click();
+  const response = await report;
+  expect(response.status()).toBe(200);
+  expect(response.request().postDataJSON()).toMatchObject({ internal: false, shared: false, referrerHost: "outside.example" });
 });
 
 test("keeps article-linked counts off public village lists", async ({ request }) => {
