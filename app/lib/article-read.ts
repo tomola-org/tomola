@@ -15,15 +15,25 @@ const fallbackReads = new Map<string, number>();
 const inFlightReads = new Set<string>();
 let arrivalClaimed = false;
 
+// A reload keeps the referrer but forgets the claim. An article already counted in
+// this tab shows that the arrival was used.
+function countedInTab() {
+  try {
+    const saved: Record<string, number> = JSON.parse(sessionStorage.getItem(readStorageKey) ?? "{}");
+    return Object.values(saved).some(expiry => expiry > Date.now());
+  } catch { return false; }
+}
+
 function articleSource(url: URL, first: boolean) {
   const internal = { internal: true, shared: false, referrerHost: "" };
   if (!first) return internal;
 
   const direct = (window.history.state?.key ?? "default") === documentKey;
+  if (!direct && countedInTab()) return internal;
   const shared = direct && url.searchParams.has(SHARE_LANG_PARAM);
   let referrer: URL | undefined;
   try { if (document.referrer) referrer = new URL(document.referrer); } catch { /* No usable referrer. */ }
-  if (referrer && referrer.origin === location.origin && /^\/v\/[^/]+\/embed$/.test(referrer.pathname)) {
+  if (referrer && referrer.origin === location.origin && /^\/v\/[^/]+\/embed\/?$/.test(referrer.pathname)) {
     return { internal: false, shared, embedded: true, referrerHost: "" };
   }
   const referrerHost = referrer?.hostname ?? "";

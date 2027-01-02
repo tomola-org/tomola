@@ -5,6 +5,7 @@ it("classifies only domain boundaries and gives internal navigation precedence o
   const classify = (host?: string, internal = false, shared = false) => readingSource(host, "forum.example", internal, shared);
   expect(classify()).toBe("none");
   expect(classify("accounts.google.com")).toBe("internal");
+  expect(classify("mail.google.com")).toBe("none");
   expect(classify("www.google.com")).toBe("search");
   expect(classify("GEMINI.GOOGLE.COM.")).toBe("ai");
   expect(classify("chatgpt.com")).toBe("ai");

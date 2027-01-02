@@ -29,7 +29,8 @@ export function readingSource(host: string | undefined, ownHost: string, interna
   // A return from sign-in would otherwise match the search domain.
   if (normalized === ownHost.toLowerCase() || normalized === "accounts.google.com") return "internal";
   if (shared) return "share_link";
-  if (!normalized) return "none";
+  // Links in mail, including sign-in links, are not searches.
+  if (!normalized || normalized === "mail.google.com") return "none";
   for (const kind of ["ai", "search", "social"] as const) {
     if (REFERRER_DOMAINS[kind].some(domain => typeof domain === "string" ? normalized === domain || normalized.endsWith(`.${domain}`) : domain.test(normalized))) return kind;
   }

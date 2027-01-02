@@ -110,6 +110,22 @@ it.each([true, false])("reports an embedded list without its URL only once (dire
   expect(bodies()).toEqual([{ ...opening, internal: false, embedded: true, shared: direct, referrerHost: "" }, internalRead]);
 });
 
+it.each(["article", "list"])("does not reuse the arrival after reloading the %s once an article was counted in this tab", async reloaded => {
+  const { open, bodies } = await arrivalTab(outside);
+  open("/t/4");
+  await vi.advanceTimersByTimeAsync(0);
+  vi.resetModules();
+  const page = reloaded === "article" ? "/t/4" : "/v/garden";
+  const history = { state: { key: page } };
+  vi.stubGlobal("window", { history });
+  const { markTopicRead } = await import("~/lib/translation-seen");
+  if (reloaded === "article") markTopicRead(page, "en", false)();
+  history.state = { key: "/t/5" };
+  vi.stubGlobal("location", new URL("https://forum.example/t/5"));
+  markTopicRead("/t/5", "en", false)();
+  expect(bodies()).toEqual([externalRead, internalRead]);
+});
+
 it("does not treat an embed path on another origin as a local embedded list", async () => {
   const { open, bodies } = await arrivalTab("https://outside.example/v/garden/embed?lang=en");
   open("/t/4");
