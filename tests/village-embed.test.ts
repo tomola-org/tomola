@@ -95,6 +95,7 @@ describe("public village embeds", () => {
       expect(calls).toBe(0);
     });
     expect(response.status).toBe(200);
+    expect(response.headers.get("referrer-policy")).toBe("same-origin");
     const text = await response.text();
     const comment = text.match(/^<!doctype html>\s*<!--([\s\S]*?)-->/)?.[1];
     expect(comment).toContain(`${BASE}/help/village-blog.md`);

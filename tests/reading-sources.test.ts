@@ -4,6 +4,7 @@ import { isAiCrawler, isBrowserRobot, readingSource } from "~/lib/reading-source
 it("classifies only domain boundaries and gives internal navigation precedence over shares", () => {
   const classify = (host?: string, internal = false, shared = false) => readingSource(host, "forum.example", internal, shared);
   expect(classify()).toBe("none");
+  expect(classify("accounts.google.com")).toBe("internal");
   expect(classify("www.google.com")).toBe("search");
   expect(classify("GEMINI.GOOGLE.COM.")).toBe("ai");
   expect(classify("chatgpt.com")).toBe("ai");

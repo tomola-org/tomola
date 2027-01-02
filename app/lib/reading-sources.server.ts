@@ -22,10 +22,12 @@ export function isBrowserRobot(agent: string): boolean {
 export function isAiCrawler(agent: string): boolean {
   return AI_CRAWLER_TOKENS.some(token => new RegExp(`(?:^|[^a-z0-9_-])${token}(?:$|[^a-z0-9_-])`, "i").test(agent));
 }
-export function readingSource(host: string | undefined, ownHost: string, internal: boolean, shared: boolean): ReadingSource {
+export function readingSource(host: string | undefined, ownHost: string, internal: boolean, shared: boolean, embedded = false): ReadingSource {
   if (internal) return "internal";
+  if (embedded) return "other_site";
   const normalized = host?.toLowerCase().replace(/\.$/, "");
-  if (normalized === ownHost.toLowerCase()) return "internal";
+  // A return from sign-in would otherwise match the search domain.
+  if (normalized === ownHost.toLowerCase() || normalized === "accounts.google.com") return "internal";
   if (shared) return "share_link";
   if (!normalized) return "none";
   for (const kind of ["ai", "search", "social"] as const) {

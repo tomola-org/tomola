@@ -29,12 +29,20 @@ async function seed() {
   await h.db.insert(translations).values({ entryId: result.id, lang: "en", field: "body", kind: "primary", text: "Read.", sourceHash: topic.sourceHash, engine: "fake" });
   return result.id;
 }
-function post(id: number, search: string, opts: { intent?: "read" | "confirm" | "end" | "seen" | "status" | "request"; ids?: number[]; as?: string; internal?: boolean; shared?: boolean; referrerHost?: string; mark?: string; shown?: "original" | "translation"; headers?: Record<string, string> } = {}) {
+function post(id: number, search: string, opts: { intent?: "read" | "confirm" | "end" | "seen" | "status" | "request"; ids?: number[]; as?: string; internal?: boolean; shared?: boolean; embedded?: boolean; referrerHost?: string; mark?: string; shown?: "original" | "translation"; headers?: Record<string, string> } = {}) {
   const base = h.request(`/t/${id}/translations${search}`, { as: opts.as });
   const headers = new Headers(base.headers);
   Object.entries({ origin: "http://localhost:5173", referer: `http://localhost:5173/t/${id}${search}`, "content-type": "application/json", "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", ...opts.headers }).forEach(([key, value]) => headers.set(key, value));
-  return action(h.args(new Request(base.url, { method: "POST", headers, body: JSON.stringify({ intent: opts.intent ?? "read", ids: opts.ids ?? [], internal: opts["internal"] ?? false, shared: opts.shared ?? new URLSearchParams(search).has("sl"), referrerHost: opts.referrerHost ?? "", mark: opts.mark, shown: opts.shown }) }), { id: String(id) }));
+  return action(h.args(new Request(base.url, { method: "POST", headers, body: JSON.stringify({ intent: opts.intent ?? "read", ids: opts.ids ?? [], internal: opts["internal"] ?? false, shared: opts.shared ?? new URLSearchParams(search).has("sl"), embedded: opts.embedded, referrerHost: opts.referrerHost ?? "", mark: opts.mark, shown: opts.shown }) }), { id: String(id) }));
 }
+it("groups embedded arrivals under other sites ahead of shares but after internal navigation", async () => {
+  const id = await seed();
+  await post(id, "?lang=en&sl=en", { embedded: true });
+  await post(id, "?lang=ja&sl=ja", { embedded: true, internal: true });
+  const rows = await h.db.select().from(readingCounts);
+  expect(rows.find(row => row.source === "other_site")).toMatchObject({ readLang: "en", count: 1 });
+  expect(rows.find(row => row.source === "internal")).toMatchObject({ readLang: "ja", count: 1 });
+});
 it("counts an all-originals read as source text even with a translation available", async () => {
   const id = await seed();
   setTestLocale("en");

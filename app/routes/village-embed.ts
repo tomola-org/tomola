@@ -17,6 +17,7 @@ import { m } from "~/paraglide/messages.js";
 
 const EMBED_HEADERS = {
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors *",
+  "Referrer-Policy": "same-origin",
   Vary: "Accept-Language",
 };
 
